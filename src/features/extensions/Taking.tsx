@@ -114,6 +114,13 @@ export const Taking = ({offered, ...about}: About & {offered: Offered | null}) =
   )
 }
 
+/** Why one that needn't have asked does so now. */
+export const AsksNow = ({roomId, id, name}: {roomId: string; id: string; name: string}) => {
+  const {own} = useExtensions()
+  const {nameOf} = useRoomNames()
+  return own.ofRooms.taking.hasEnded(roomId, {id}) && <p>“<Theirs text={name} />” asks you before it updates now, because you also have it outside “<Theirs text={nameOf(roomId)} />”.</p>
+}
+
 type News = ReturnType<Own['ofRooms']['taking']['news']>[number]
 /** One that came before the last. Its code ran, too. */
 const Between = ({roomId, id, version}: {roomId: string; id: string; version: CameVersion}) => {
@@ -145,10 +152,9 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
       <ol className="people-told">{came.map((version, i) => (
         <li key={version.version}>By <Theirs text={version.name} /> <small className="quiet"><Theirs text={version.by} /></small>{(i < came.length - 1 || !isUntold) && <Between roomId={roomId} id={id} version={version} />}</li>
       ))}</ol>
-      {!isUntold ? <p>You have a different version now.</p> : !before || !now ? <p>achat can’t show what changed, because this device doesn’t have {before ? 'the new code' : 'the version you last looked at'}.</p>
+      {!isUntold ? <p>You have a different version now.</p> : isWaiting && !now ? null : !before || !now ? <p>achat can’t show what changed, because this device doesn’t have {before ? 'the new code' : 'the version you last looked at'}.</p>
         : known === hash ? <p>The code is the same again as in the version you last looked at.</p> : <Changes before={before} now={now} since="the version you last looked at" otherwise={<Code source={now} />} />}
-      {before && isOn && isOther && <p className="quiet">{isOwn ? 'You have the version before as your own, too, and it works here as well. If you go back, only that one does.'
-        : `${isOffThen ? 'If you go back, you’ll have the version before, just for yourself, and it’s off.' : `If you go back, you’ll use the version before in ${isElsewhere ? 'that' : 'this'} chat, just for yourself.`} The chat’s next versions ask you first.`}</p>}
+      {before && isOn && isOther && <p className="quiet">{`${isOffThen ? 'If you go back, you’ll have the version before, just for yourself, and it’s off.' : `If you go back, you’ll use the version before in ${isElsewhere ? 'that' : 'this'} chat, just for yourself.`} The chat’s next versions ask you first.`}</p>}
       {isUntold && isOn && !isWaiting && answers.isPossible(ofRooms.idOf(roomId, {id})) && !answers.rooms(ofRooms.idOf(roomId, {id})).length && <p>It can’t reply by itself until you allow that for this version.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">

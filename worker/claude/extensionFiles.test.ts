@@ -144,6 +144,75 @@ describe('an extension that a session answers with', () => {
   })
 })
 
+describe('pictures of an extension that a session answers with', () => {
+  const PICTURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+  const SHORT = '/** @name Cake */\nexport default () => []\n// End\n'
+  const IN_TEXT = `Here is a cake.\n\`\`\`js\n${SHORT}\`\`\``
+  const shown = () => (world.last().content[FIELD] as {pictures?: Record<string, unknown>[]} | undefined)?.pictures
+  const all = async (count: number) => Promise.all(Array.from({length: count}, async (_, i) => ({...await world.handInPicture(new Uint8Array([...PICTURE, i])) as {id: number}, caption: `Cake ${i}`})))
+
+  it('stand in its message, whether the code is a file or in the words, and go on to the homeserver as they are', async () => {
+    await begin()
+    const pictures = await all(2)
+    await say(await world.handIn(CODE), {pictures})
+    expect(world.last().content).toMatchObject({msgtype: 'm.file', [FIELD]: {hash, name: 'Cake'}})
+    expect(shown()).toEqual(pictures.map(({id: _, ...about}) => ({...about, url: expect.stringMatching(/^mxc:/), mimetype: 'image/png'}))) // eslint-disable-line @typescript-eslint/no-unused-vars
+    expect([...world.media[(shown()![1].url as string).slice('mxc://'.length)]]).toEqual([...PICTURE, 1])
+    await say(undefined, {id: 'two', text: IN_TEXT, pictures: await all(1)})
+    expect(world.last().content.msgtype).toBe('m.text')
+    expect(shown()).toMatchObject([{caption: 'Cake 0', w: 390, h: 844}])
+  })
+
+  it('come with nothing else, not by another number, and only if what’s said of them can be so', async () => {
+    await begin()
+    const code = await world.handIn(CODE) as {id: number}
+    const [good, other] = await all(2)
+    await say(undefined, {id: 'no-code', pictures: [good]})
+    expect(world.last().content).not.toHaveProperty([FIELD])
+    await say(undefined, {id: 'midway', text: IN_TEXT, midway: true, pictures: [good]})
+    expect(world.last().content).not.toHaveProperty([FIELD])
+    const odd = [{id: code.id}, {id: 99}, {id: 'x'}, {hash: 'x'}, {size: 1_000_001}, {size: 0}, {w: 0}, {h: 'x'}].map(over => ({...good, ...over}))
+    for (const [i, one] of odd.entries()) {
+      await say(undefined, {id: `odd${i}`, text: IN_TEXT, pictures: [one]})
+      expect(world.last().content, JSON.stringify(one)).not.toHaveProperty([FIELD])
+    }
+    await say(code, {id: 'last', pictures: [good, null, {...other, caption: 7}]})
+    expect(shown()).toMatchObject([{caption: 'Cake 0'}, {}])
+    expect(shown()![1]).not.toHaveProperty('caption')
+    await say(undefined, {id: 'again', text: IN_TEXT, pictures: [good]})
+    expect(world.last().content, 'other words have brought it').not.toHaveProperty([FIELD])
+  })
+
+  it('always fit into the message, however long the words and the captions are', async () => {
+    await begin()
+    const pictures = (await all(5)).map(each => ({...each, caption: '☃'.repeat(300)}))
+    await say(undefined, {text: `${IN_TEXT}\n${'☃\n'.repeat(7000)}`, pictures})
+    expect(shown()).toHaveLength(4)
+    expect((shown()![0].caption as string).length).toBe(200)
+    expect(Buffer.byteLength(JSON.stringify(world.last().content))).toBeLessThan(65_000)
+  })
+
+  it('are handed in only by a session at work, small, and not without end', async () => {
+    const thread = await begin()
+    expect([await world.handInPicture(PICTURE, {key: 'f'.repeat(64)}), await world.handInPicture(PICTURE, {size: 0}), await world.handInPicture(PICTURE, {size: 1_000_001})]).toEqual([401, 400, 400])
+    await all(80)
+    expect([await world.handInPicture(PICTURE), typeof await world.handIn(CODE)]).toEqual([429, 'object'])
+    await world.write(OWNER, 'stop', inThread(thread))
+    expect(await world.handInPicture(PICTURE)).toBe(401)
+  })
+
+  it('can be looked at by the next session in the thread, as pictures', async () => {
+    const thread = await begin()
+    const [one] = await all(1)
+    await say(await world.handIn(CODE), {pictures: [one]})
+    await world.session({state: 'leaving'})
+    await world.write(OWNER, '@Claude with candles', inThread(thread))
+    const [{said_since: said}] = world.briefs[1].earlier_requests_in_this_thread as {said_since: object[]}[]
+    expect(said).toMatchObject([{who: 'session', pictures: [one.id], extensions: [expect.any(Number)]}])
+    expect((await world.picture(one.id)).status).toBe(200)
+  })
+})
+
 describe('an extension that somebody sends', () => {
   const file = (more: object = {}) => ({msgtype: 'm.file', filename: 'Cake.js', url: 'mxc://x/cake', info: {mimetype: 'text/javascript', size: Buffer.byteLength(CODE)}, [FIELD]: {hash, name: 'Cake'}, ...more})
   const WORDS = '@Claude Please change this extension of a conversation. Answer with an extension.\n\ncandles on it'

@@ -32,7 +32,7 @@ const show = async (load: () => Promise<string | null>) => {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, sendText: sent, extensionFiles: {send: sentFile},
     rooms: () => (known.version === version ? known : known = {version, rooms: all()}).rooms, room: (id: string) => chat.rooms().find(room => room.id === id) ?? null,
   })
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Send name="Quiet" load={load} onClose={closed} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Send name="Quiet" pictures={[]} load={load} onClose={closed} /></AppProvider>))
 }
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

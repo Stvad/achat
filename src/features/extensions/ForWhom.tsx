@@ -72,7 +72,7 @@ const Answers = ({isOn, mayBeNoticed, onAnswer}: {isOn: boolean; mayBeNoticed: b
   <div className="for-whom" {...useSettled<HTMLDivElement>()}>
     <h3 className="sheet-heading">{QUESTION}</h3>
     <ul className="actions">{ANSWERS.map(({kind, label, more}) => (
-      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? !mayBeNoticed && more : isOn ? `${more} Then it’s theirs too, and not only yours any more.` : 'Turn it on for yourself before you share it.'}</small></button></li>
+      <li key={kind}><button disabled={kind === 'all' && !isOn} onClick={() => onAnswer(kind)}>{label}<small>{kind !== 'all' ? !mayBeNoticed && more : isOn ? more : 'Turn it on for yourself before you share it.'}</small></button></li>
     ))}</ul>
   </div>
 )

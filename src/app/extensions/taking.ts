@@ -1,6 +1,6 @@
 import type {ChatApi, ExtensionAbout, ExtensionCode, RoomExtension} from '@/chat/api'
 import {LARGE} from '../../../shared/codeFile'
-import {readClaims} from '../../../shared/extension'
+import {readClaims, versionBefore} from '../../../shared/extension'
 
 /** What it takes to find out about a new version. */
 export type Asked = Pick<ChatApi, 'roomExtensions' | 'identities'>
@@ -8,16 +8,12 @@ export type Asked = Pick<ChatApi, 'roomExtensions' | 'identities'>
 /** How many versions may have come since this device last looked. Each is read. */
 const MOST_BETWEEN = 20
 
-/** Whether it comes after the version that they have. The hashes say so, whoever wrote what's in between: the server can name an
- *  older version again, and any message for any id. */
+/** Whether it comes after the version that they have, whoever wrote what's in between. */
 const comesAfter = async (read: (eventId: string) => Promise<ExtensionAbout>, now: ExtensionAbout, version: string): Promise<boolean> => {
-  let one = now
-  for (let n = 0; n <= MOST_BETWEEN && one.after !== null; n++) {
+  let one: ExtensionAbout | null = now
+  for (let n = 0; n <= MOST_BETWEEN && one; n++) {
     if (one.after === version) return true
-    if (one.afterId === null) return false
-    const before = await read(one.afterId)
-    if (before.version !== one.after) return false
-    one = before
+    one = await versionBefore(read, one)
   }
   return false
 }

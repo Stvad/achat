@@ -9,15 +9,15 @@ export {hasRunExtensions} from './runner'
 
 /** Of the version that the person decided about. */
 export type StateOfOne =
-  /** `new` waits for the person's decision. With `safe` it would be on, but achat was started without
-   *  extensions. The code of one that was turned on elsewhere can still be `missing` on this device, or `lost` if the server has it no more. One of a room is `own` if
+  /** `new` waits for the person's decision. One of a room that's on, but only `waiting` here until they've looked at it, runs on another device. With `safe`
+   *  it would be on, but achat was started without extensions. The code of one that was turned on elsewhere can still be `missing` on this device, or `lost` if the server has it no more. One of a room is `own` if
    *  the person's own of the same code works there already. */
-  | {kind: 'new' | 'off' | 'stuck' | 'safe' | 'missing' | 'lost' | 'own'}
+  | {kind: 'new' | 'waiting' | 'off' | 'stuck' | 'safe' | 'missing' | 'lost' | 'own'}
   | RunState
 export type ExtensionState =
   | StateOfOne
   /** The room has another version than the one that they decided about, which is as `theirs` says. `changed` waits for their decision. With `kept` they
-   *  said no to this one, and theirs is on. */
+   *  said no to this one, and theirs is on, or `waiting`. */
   | {kind: 'changed' | 'kept'; theirs: StateOfOne}
 
 /** Adding this to achat's address starts it without any extension. */

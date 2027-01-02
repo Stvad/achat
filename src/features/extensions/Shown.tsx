@@ -2,6 +2,8 @@ import {Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEven
 import {useAsk, type Question} from '@/app/ask'
 import type {ExtensionState, StateOfOne} from '@/app/context'
 import type {CodePart} from '@/app/extensionPoints'
+import {screenHref} from '@/app/route'
+import {dropSecondTap} from '@/app/settled'
 import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
 import {checkSize, inMB, sizeOf} from '../../../shared/codeFile'
@@ -82,6 +84,7 @@ const NOT_SHOWN: ReturnType<typeof inBoxes> = {isOnPage: true, rows: 0, boxes: [
 
 export const WORDS = {
   new: 'Not on yet.',
+  waiting: 'Waiting for you to look at it.',
   off: 'Off.',
   stuck: 'Off, because achat froze while it was running.',
   safe: 'Paused, because you started achat without extensions.',
@@ -92,7 +95,7 @@ export const WORDS = {
   missing: 'On, but this device doesn’t have its code yet.',
   lost: 'On, but the server lost its code. Open achat on another device that has it, and it comes back by itself. If none has it, add it again from where you got it.',
   on: 'On.',
-  own: 'On, as the one that’s only yours. They’re the same, so only that one runs.',
+  own: 'On.',
 }
 /** What the person says yes to, wherever they turn one on. */
 export const Danger = () => (
@@ -106,16 +109,23 @@ export const Danger = () => (
 export const DangerAsBefore = () => <p><b>Like the version you have, it can do anything you can do in achat.</b> Only take it from someone you’d trust with all of your chats, and with your name.</p>
 /** The page of a room, for those that it carries. */
 export const PANEL = 'extensions'
+/** The person's own page, for all that they have. */
+export const SCREEN = 'extensions'
+/** The page for what a message brings. */
+export const LOOK = 'extension'
+/** Its address names the message, so it's there again after going back or reloading. No id has a space in it. */
+export const lookHref = (roomId: string, eventId: string) => screenHref(LOOK, `${roomId} ${eventId}`)
 /** Where the version that's asked about isn't on. They can still have another one on (`isInUse`). */
-export const OFF = ['new', 'changed', 'kept', 'off', 'stuck']
+export const OFF = ['new', 'waiting', 'changed', 'kept', 'off', 'stuck']
 /** Of the version that they decided about last, whichever one the chat has. */
 export const stateOfTheirs = (state: ExtensionState): StateOfOne => ('theirs' in state ? state.theirs : state)
 /** Whether they have it on, in whichever version. */
 export const isInUse = (state: ExtensionState) => !OFF.includes(stateOfTheirs(state).kind)
-/** For an off on the chat's page or their own. */
-export const offLabelOf = (state: ExtensionState) => (stateOfTheirs(state).kind === 'stuck' ? 'Turn off on all my devices' : isInUse(state) ? 'Turn off' : 'No, thanks')
+/** For an off on the chat's page or their own. What's off or waits only here runs on their other devices. */
+export const offLabelOf = (state: ExtensionState) => (['stuck', 'waiting'].includes(stateOfTheirs(state).kind) ? 'Turn off on all my devices' : isInUse(state) ? 'Turn off' : 'No, thanks')
 /** What becomes of theirs while the chat has another version, or is getting one. */
 export const aboutTheirs = ({kind}: StateOfOne, theirs = 'yours') => (kind === 'new' || kind === 'off' ? 'It’s off for you.'
+  : kind === 'waiting' ? 'Yours is waiting for you to look at it.'
   : ['on', 'own', 'starting'].includes(kind) ? `You’re still using ${theirs}.` : `The one you have: ${WORDS[kind]}`)
 /** `isShown` where the version that the chat has is on the page, and `isNext` if that surely comes right after theirs. */
 export const statusOf = (state: ExtensionState, {isShown = false, isNext = false} = {}) => {
@@ -125,6 +135,14 @@ export const statusOf = (state: ExtensionState, {isShown = false, isNext = false
   const says = isNew ? 'New version.' : kind === 'changed' && isShown ? 'This is another version.' : 'The chat has another version.'
   return `${says} ${aboutTheirs(theirs, isNew ? 'the one before' : undefined)}`
 }
+
+/** How often a chat has one. */
+export const timesInWords = (n: number) => (n === 2 ? 'twice' : `${n} times`)
+/** Where a yes is about more than what's on the page. */
+export const UPDATES_YOURS = 'This updates yours, wherever you have it.'
+
+/** `than` is whose the version is that they have. Anybody can give theirs the same name. */
+export const FromAnother = ({than}: {than: OwnExtension['from']}) => <p className="error"><b>This version is from someone else.</b> {than ? <>Yours is from <Theirs text={than.name} /> <small><Theirs text={than.id} /></small></> : 'Yours didn’t come from them, as far as achat knows.'}</p>
 
 /** Words that aren't achat's. */
 export const Claim = ({title, children}: {title: string; children: ReactNode}) => <figure className="claim"><figcaption>{title}</figcaption><blockquote>{children}</blockquote></figure>
@@ -136,6 +154,29 @@ export const Heading = ({isNext = false, children}: {isNext?: boolean; children:
   return <h3 ref={heading} tabIndex={isNext ? -1 : undefined}>{children}</h3>
 }
 export const Named = ({name, isNext}: {name: string; isNext?: boolean}) => <Heading isNext={isNext}>{name ? <>“<Theirs text={name} />”</> : 'An extension without a name'}</Heading>
+
+/** In rows, about as many as a phone shows. */
+const A_SCREEN = 30
+/** What there is to read, and below it the buttons, with every warning about whose it is: “Skip to the end” leads there past all the rest. `rows` says how long the code or the
+ *  comparison in there is. */
+export const ToDecide = ({rows, decision, children}: {rows: number; decision: ReactNode; children: ReactNode}) => {
+  const end = useRef<HTMLDivElement>(null)
+  return (
+    <>
+      <div className="to-read">
+        {children}
+        {rows > A_SCREEN && <div className="then-decide">
+          <button className="chip" onClick={event => {
+            dropSecondTap(event) // the button that says yes can come right under it
+            end.current!.focus()
+            end.current!.scrollIntoView()
+          }}>Skip to the end</button>
+        </div>}
+      </div>
+      <div className="decision" tabIndex={-1} ref={end}>{decision}</div>
+    </>
+  )
+}
 
 /** Its id is on a line of its own, where no name can pass for it. */
 export const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | undefined; isAdded?: boolean}) => from && (

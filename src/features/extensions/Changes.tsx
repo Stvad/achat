@@ -1,5 +1,5 @@
 import {useEffect, useState, type ReactNode} from 'react'
-import {MOST_DRAWN, MOST_ON_PAGE, rowsIn} from './code'
+import {countLines, MOST_DRAWN, MOST_ON_PAGE, rowsIn} from './code'
 import type {Part, Piece} from './compare'
 import {Code, inLines, LaterOnly, Theirs} from './Shown'
 import {useChanges} from './useChanges'
@@ -36,15 +36,23 @@ const Pieces = ({pieces, since, onRows}: {pieces: readonly Piece[]; since: strin
 }
 const Comparing = () => <p className="quiet" role="status">Comparing…</p>
 
+const AllOfIt = ({source, onRows}: {source: string; onRows?: (rows: number) => void}) => {
+  useEffect(() => {
+    onRows?.(countLines(source))
+    return () => onRows?.(0)
+  }, [onRows, source])
+  return <Code source={source} />
+}
+
 const MUCH = 'Too much is different to compare'
 /** What changed, or all of the code, one press apart. Nobody may say yes before there's something to read, and it mustn't change under their finger. So what
  *  isn't compared yet begins with all of it, and stays so until they press. */
-const Either = ({pieces, since, all}: {pieces: readonly Piece[] | undefined; since: string; all: ReactNode}) => {
+const Either = ({pieces, since, all, onRows}: {pieces: readonly Piece[] | undefined; since: string; all: ReactNode; onRows?: (rows: number) => void}) => {
   const [isAll, setAll] = useState(pieces === undefined)
   return (
     <>
       {pieces ? <div className="choices"><button className="chip" onClick={() => setAll(!isAll)}>{isAll ? 'Show only what changed' : 'Show all the code'}</button></div> : <Comparing />}
-      {pieces && !isAll ? <Pieces pieces={pieces} since={since} /> : all}
+      {pieces && !isAll ? <Pieces pieces={pieces} since={since} onRows={onRows} /> : all}
     </>
   )
 }
@@ -60,8 +68,8 @@ export const Changes = ({before, now, since = NOW, otherwise, onRows}: {before: 
   return pieces ? <Pieces pieces={pieces} since={since} onRows={onRows} /> : <Comparing />
 }
 
-/** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */
-export const ChangesOrAll = ({before, now}: {before: string; now: string}) => {
+/** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. `onRows` as above. */
+export const ChangesOrAll = ({before, now, onRows}: {before: string; now: string; onRows?: (rows: number) => void}) => {
   const pieces = useChanges(before, now)
-  return pieces === null ? <><p>{MUCH}, so here’s all the code.</p><Code source={now} /></> : <Either pieces={pieces} since={NOW} all={<Code source={now} />} />
+  return pieces === null ? <><p>{MUCH}, so here’s all the code.</p><AllOfIt source={now} onRows={onRows} /></> : <Either pieces={pieces} since={NOW} all={<AllOfIt source={now} onRows={onRows} />} onRows={onRows} />
 }

@@ -48,7 +48,7 @@ type AccessTo<Part> = Access | (Part extends (...given: never[]) => unknown ? ne
  * address needs a tap. Closed is what could lead around that or around the keys: extensions, notifications, verifying, devices, and what isn't sent.
  */
 export const ACCESS = {
-  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', happenings: 'open', media: 'message', sendText: 'tap',
+  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', oneMessage: 'closed', happenings: 'open', media: 'message', sendText: 'tap',
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', limit: 'open', smallerPhotos: 'open', send: 'tap', preview: 'message', tiny: 'message', blur: 'open'},
   linkPreviews: 'closed',
   places: {of: 'open', send: 'tap'},
@@ -77,7 +77,7 @@ export const ACCESS = {
     allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open', isOpenToAll: 'open',
     rename: 'tap', setTopic: 'tap', setPicture: 'tap', setRole: 'tap',
   },
-  roomExtensions: 'closed', ownExtensions: 'closed', extensionFiles: 'closed',
+  roomExtensions: 'closed', ownExtensions: 'closed', extensionFiles: 'closed', extensionPictures: 'closed',
   search: {messages: 'open', index: 'open'},
   shared: {list: 'open', trustIssue: 'message'},
   values: {of: 'open', put: 'tap'},
@@ -138,7 +138,7 @@ const NO: {readonly not: false} = {not: false}
 const NOTHING: {readonly not: readonly []} = {not: []}
 /** Like `ACCESS`, whole: what's new has to be decided about here, too. */
 export const SCOPE = {
-  subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, happenings: NOTHING, media: 'later', sendText: 'later',
+  subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, oneMessage: 'neverLater', happenings: NOTHING, media: 'later', sendText: 'later',
   attachments: {location: {look: 'any', isKept: 'later', keep: 'later'}, refusal: 'any', limit: 'any', smallerPhotos: 'any', send: 'later', preview: 'later', tiny: 'later', blur: {not: null}},
   linkPreviews: 'never',
   places: {of: {not: null}, send: 'later'},
@@ -170,7 +170,7 @@ export const SCOPE = {
     isOpenToAll: {not: true}, allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',
     rename: 'later', setTopic: 'later', setPicture: 'later', setRole: 'later',
   },
-  roomExtensions: 'never', ownExtensions: 'never', extensionFiles: 'never', arrivals: 'never', answers: {sentBy: 'later', send: 'neverLater'},
+  roomExtensions: 'never', ownExtensions: 'never', extensionFiles: 'never', extensionPictures: 'never', arrivals: 'never', answers: {sentBy: 'later', send: 'neverLater'},
   search: {messages: itsSearch, index: {not: null}},
   shared: {list: 'later', trustIssue: 'later'},
   values: {of: {not: null}, put: 'later'},

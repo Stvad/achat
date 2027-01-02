@@ -3,8 +3,10 @@ import {sizeOf} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionAbout, RoomExtension} from './api'
 import {addressOf, createCodeFiles, fitsInEvent, goOut, parseCodeFile, type CodeFile} from './codeFiles'
-import {fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
+import {contentOf, fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
 import {inDiffs} from './diffs'
+import {parsePictures, withPictures} from './extensionPictures'
+import {fewAtOnce} from './fewAtOnce'
 import {hashOf} from './hash'
 import {changeLevels, levelFor} from './levels'
 import {isOfState} from './ofState'
@@ -24,6 +26,8 @@ const [APART_MS, LONGEST_APART_MS] = [1000, 30_000]
 const ANSWERED_WITHIN_MS = 30_000
 /** How many times the wait doubles while answers take longer than that. */
 const MOST_DOUBLINGS = 4
+/** Each message that achat wrote about an extension is looked up once it's on the screen, which can have many. */
+const LOOKED_UP_AT_ONCE = 3
 /** Goes on evenly, also when somebody sets the clock. */
 const now = () => performance.now()
 
@@ -52,10 +56,17 @@ const bodyOf = (name: string, isNew: boolean) => (isNew ? `Shared the extension 
   : `Shared a new version of the extension “${name}” with this chat. In achat, everyone can look at it and decide whether to update.`)
 /** What's in older messages, which go on counting. */
 const formerBodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
+const WORDS = [bodyOf, formerBodyOf]
+const isBodyFor = (name: string | null, body: unknown, {isNew}: {isNew: boolean}) => name !== null && WORDS.some(words => body === words(name, isNew))
+/** Whether it's one of these, whatever the name in it. */
+const isBody = (body: string) => WORDS.some(words => [true, false].some(isNew => {
+  const [before, after] = words('\n', isNew).split('\n')
+  return body.startsWith(before) && body.endsWith(after)
+}))
 const isAsWritten = ({'m.mentions': mentions = {}, ...content}: Record<string, unknown>, source: string): boolean => {
   const {name} = readClaims(source)
   const mentionsNobody = JSON.stringify(mentions) === '{}' // the engine puts that into every message
-  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && [bodyOf, formerBodyOf].some(words => [true, false].some(isNew => content.body === words(name, isNew)))
+  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && [true, false].some(isNew => isBodyFor(name, content.body, {isNew}))
 }
 
 interface Carried {
@@ -79,6 +90,8 @@ interface Carried {
   /** The last one that the server answered, and the one that it has to, or a later one, before no look is needed. */
   settled: number
   needed: number
+  /** How many questions there had been when something last said that the list can be old. Only the server's answer to a later one settles that. */
+  doubted: number
   /** How many times in a row the server took too long. */
   late: number
   /** When a look last asked the server, and how long after that the next one may. */
@@ -92,8 +105,10 @@ interface Carried {
   isOut: boolean
 }
 const nothingYet = (): Carried => ({
-  list: NONE, shown: NONE, replaced: [], told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
+  list: NONE, shown: NONE, replaced: [], told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, doubted: -1, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
 })
+
+const isSettled = ({answered, settled, doubted, told}: Carried) => answered > 0 && settled > doubted && !told.size
 
 export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
   const {engine, changed, rooms, onDispose} = core
@@ -115,12 +130,14 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     return carried
   }
   const isIn = (roomId: string) => rooms().some(({room_id: id, state}) => id === roomId && state === 'joined')
-  const show = async (carried: Carried) => {
+  /** Whether that told of a change. */
+  const show = async (carried: Carried): Promise<boolean> => {
     const shown = carried.list.filter(({id, eventId}) => !carried.told.has(id) || carried.told.get(id)!.event === eventId)
     const replaced = carried.list.filter(one => !shown.includes(one) && carried.told.get(one.id)!.event !== null).map(({id}) => id)
-    if (JSON.stringify([shown, replaced]) === JSON.stringify([carried.shown, carried.replaced])) return
+    if (JSON.stringify([shown, replaced]) === JSON.stringify([carried.shown, carried.replaced])) return false
     Object.assign(carried, {shown, replaced})
     await changed()
+    return true
   }
   let news = 0
   const hearOf = (carried: Carried, id: string, event: string | null, asked = carried.asked, nth = ++news) => {
@@ -136,12 +153,13 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     return within(ANSWERED_WITHIN_MS, answer.then(async state => {
       if (nth < carried.answered) return
       const found = toExtensions(state)
+      const wasSettled = isSettled(carried)
       Object.assign(carried, {list: found, answered: nth, gapsSeen: gapsNow})
       if (isOfServer) {
         carried.settled = nth
         carried.told.forEach(({asked}, id) => { if (nth > asked) carried.told.delete(id) })
       } else if (found.length) plan(roomId, NOW_AND_THEN_MS)
-      await show(carried)
+      if (!await show(carried) && !wasSettled && isSettled(carried)) await changed()
     }), LATE)
   }
   /** One that carries something goes on running it, also when it isn't on the screen. The others are read when they open. */
@@ -190,16 +208,21 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     unplan(roomId)
     planned.set(roomId, {at, timer: setTimeout(() => {
       unplan(roomId)
-      if (carried.settled < carried.needed) catchUp(roomId)
+      if (carried.settled < carried.needed) askAgain(roomId)
     }, ms)})
   }
   const askServer = (roomId: string) => {
     carriedIn(roomId).behind = true
     return read(roomId)
   }
-  const catchUp = (roomId: string) => {
+  const askAgain = (roomId: string) => {
     carriedIn(roomId).behind = true
     if (matters(roomId)) refresh(roomId)
+  }
+  const doubt = (carried: Carried) => Object.assign(carried, {behind: true, doubted: carried.asked})
+  const catchUp = (roomId: string) => {
+    doubt(carriedIn(roomId))
+    askAgain(roomId)
   }
 
   core.onState((roomId, changes, isNewest) => {
@@ -256,6 +279,8 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
 
   /** Ids of those that were added with an error. It may have worked all the same, so trying again takes the same one. */
   const unfinished = new Map<string, string>()
+  /** What was sent, but the chat wasn't told that it has it. Trying again tells it, and sends no second message. */
+  const untold = new Map<string, {eventId: string; code: InMessage; after: string | null}>()
 
   const point = async (roomId: string, id: string, event: string | null) => {
     await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
@@ -285,8 +310,8 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   const files = createCodeFiles(engine)
   const messageOf = async (roomId: string, {id: asked, eventId, addedBy}: RoomExtension): Promise<{about: ExtensionAbout; content: Record<string, unknown>; code: InMessage}> => {
     const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; file?: unknown; name?: unknown; after?: unknown; afterId?: unknown} | undefined>}
-    const {id: itsId, source, file: given, name, after: before, afterId} = content?.[FIELD] ?? {}
+    const {sender, origin_server_ts: at, content} = JSON.parse(found.source) as {sender?: unknown; origin_server_ts?: unknown; content?: Record<string, {id?: unknown; source?: unknown; file?: unknown; name?: unknown; after?: unknown; afterId?: unknown; pictures?: unknown} | undefined>}
+    const {id: itsId, source, file: given, name, after: before, afterId, pictures: shown} = content?.[FIELD] ?? {}
     const file = parseCodeFile(given)
     const code = isText(source) ? {source} : file && isText(name) ? {file, name} : null
     if (!isText(sender) || !code) throw new Error('achat can’t read its code. It was deleted, or this device doesn’t have the key to that message.')
@@ -295,14 +320,21 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const find = (id: string) => there.find(person => person.id === id)
     const nameOf = (id: string) => find(id)?.name ?? id
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
+    const pictures = parsePictures(shown)
+    const itsName = code.file ? code.name : readClaims(code.source).name
+    const isFirst = id === asked && after === null && isBodyFor(itsName, content!.body, {isNew: true})
     const about = {
-      name: code.file ? code.name : readClaims(code.source).name, hash: code.file ? code.file.hash : await hashOf(code.source), size: code.file ? code.file.size : sizeOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+      name: itsName, hash: code.file ? code.file.hash : await hashOf(code.source), size: code.file ? code.file.size : sizeOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
-      trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
+      trustIssue: trustIssueIn(core, roomId, found, {strict: true}), ...(pictures.length && {pictures}),
+      ...(code.source !== undefined && {source: code.source}), ...(isFirst && {isFirst}), ...(typeof at === 'number' && {sentAt: at}),
     }
     return {about, content: content!, code}
   }
+  /** By message. */
+  const idsPut = new Map<string, Promise<string | null>>()
+  const inTurn = fewAtOnce(LOOKED_UP_AT_ONCE, ANSWERED_WITHIN_MS)
   const look: ChatApi['roomExtensions']['look'] = async (roomId, extension) => (await messageOf(roomId, extension)).about
 
   return {
@@ -329,16 +361,27 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       return {events: {...fields(events), [POINTER]: level}}
     }, async () => isForEveryone(await members.powerLevels({room_id: roomId})) === isOn),
     list: roomId => (isIn(roomId) && known.get(roomId)?.shown) || NONE,
+    isSettled: roomId => isIn(roomId) && known.has(roomId) && isSettled(known.get(roomId)!),
     replaced: roomId => (isIn(roomId) && known.get(roomId)?.replaced) || [],
     open: roomId => {
       onScreen = roomId
       const carried = carriedIn(roomId)
-      if (carried.gapsSeen !== gaps) carried.behind = true
+      if (carried.gapsSeen !== gaps) doubt(carried)
       refresh(roomId)
     },
     current,
     ask: async roomId => toExtensions(await room_state.fullState({room_id: roomId}) as readonly unknown[]),
     look,
+    putBy: ({kind, roomId, eventId, body}) => {
+      if (kind !== 'm.notice' || eventId === null || !isBody(body)) return Promise.resolve(null)
+      const found = idsPut.get(eventId) ?? inTurn(() => contentOf(engine, roomId, eventId)).then(content => {
+        const {id} = fields(content[FIELD])
+        return isId(id) ? id : null
+      })
+      idsPut.set(eventId, found)
+      found.catch(() => idsPut.delete(eventId))
+      return found
+    },
     isLost: async (roomId, extension) => {
       const {code} = await messageOf(roomId, extension)
       return !!code.file && await engine.hasMedia(addressOf(code.file)) === false
@@ -349,27 +392,35 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       if (code.file && readClaims(source).name !== code.name) throw new Error('The file doesn’t match its message, so achat won’t show it.')
       return {...about, source, isAsWritten: isAsWritten(content, source)}
     },
-    put: async (roomId, {name, source}, replacing, seen, following = {}) => {
+    put: async (roomId, {name, source, pictures}, replacing, seen, following = {}) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const before = known.get(roomId)?.list.find(extension => extension.id === id)
       const isNew = !before
       const after = before && await look(roomId, before).then(({version}) => version, () => undefined) // deleted, or without its key
-      const contentWith = (code: InMessage) => ({
-        msgtype: 'm.notice', [FIELD]: {id, ...code, ...(after && {after, afterId: before!.eventId})},
-        body: bodyOf(name, isNew),
-      })
-      const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId), following), name}
-      goOut(following)
-      const content = contentWith(code)
-      if (!replacing) unfinished.set(adding, id)
-      const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
+      const which = JSON.stringify([roomId, id, before?.eventId, source, !!pictures?.length])
+      const sentBefore = untold.get(which)
+      // It can have been deleted since.
+      if (!sentBefore || !(await contentOf(engine, roomId, sentBefore.eventId))[FIELD]) {
+        const contentWith = (code: InMessage) => ({
+          msgtype: 'm.notice', [FIELD]: {id, ...code, ...(after && {after, afterId: before!.eventId})},
+          body: bodyOf(name, isNew),
+        })
+        // The version doesn't count them, so they're the first thing to go if it gets too long.
+        const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId), following), name}
+        goOut(following)
+        const content = withPictures(contentWith(code), pictures, pictures => ({[FIELD]: {...contentWith(code)[FIELD], pictures}}), following)
+        if (!replacing) unfinished.set(adding, id)
+        untold.set(which, {eventId: await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content}), code, after: after ?? null})
+      } else goOut(following)
+      const {eventId: sent, code, after: named} = untold.get(which)!
       const isOvertaken = () => new Error('Someone else changed this chat’s extensions at the same moment. Yours was sent as a message, but the chat isn’t using it. Look at theirs first.')
       if (seen && JSON.stringify(await current(roomId)) !== JSON.stringify(seen)) throw isOvertaken()
       await point(roomId, id, sent)
       if (!known.get(roomId)?.list.some(extension => extension.id === id && extension.eventId === sent)) throw isOvertaken()
       if (!replacing) unfinished.delete(adding)
-      return {id, eventId: sent, addedBy: core.userId, version: await versionOf(id, code, after ?? null)}
+      untold.delete(which)
+      return {id, eventId: sent, addedBy: core.userId, version: await versionOf(id, code, named)}
     },
     remove: (roomId, id) => point(roomId, id, null),
   }

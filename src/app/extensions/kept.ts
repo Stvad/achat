@@ -1,4 +1,5 @@
-import type {OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
+import type {ExtensionPicture, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
+import {asEarlier} from '../../../shared/extension'
 import {isOn} from './merge'
 
 // What a device keeps of the person's extensions, and what follows from one entry by itself. `own.ts` decides.
@@ -22,6 +23,17 @@ export interface Kept extends OwnExtension {
    *  it waits here until they've looked at it, wherever that is. */
   waits: string | null
 }
+/** Where the account has the pictures of a version, which this device hasn't asked for yet. That isn't the same as none. `isEarlier` if they stand for those of another
+ *  version, which has none. */
+export type PicturesAt = Pick<OwnExtension, 'at' | 'hash'> & {isEarlier?: true}
+export type Shown = readonly ExtensionPicture[] | PicturesAt
+export const isKnown = (pictures: Shown): pictures is readonly ExtensionPicture[] => Array.isArray(pictures)
+/** The same, also if they aren't known yet. */
+export const shownAsEarlier = (pictures: Shown): Shown => (isKnown(pictures) ? asEarlier(pictures) : {...pictures, isEarlier: true})
+export interface Known {
+  name: string
+  bare: string
+}
 export interface Copy {
   /** This device's name among the person's devices, for what's switched off here. */
   device: string
@@ -35,12 +47,23 @@ export interface Copy {
   code: Readonly<Record<string, string>>
   /** Those of them that are too long for an entry of the account's data. */
   longCode: Readonly<Record<string, string>>
+  /** What came with code of their own, by its hash, until nothing has that code any more. The account has it beside the code, but perhaps not yet. */
+  pictures: Readonly<Record<string, Shown>>
   /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]
+  /** What this device has read in code, by its hash: what it calls itself, and the hash of it without what sending adds (`asBeforeSending`). Older entries of chats'
+   *  extensions don't have their name, and one that an older achat changed can have that of another version. Not told to other devices: it would count as a
+   *  change, and weigh as much as a decision. */
+  known: Readonly<Record<string, Known>>
 }
+/** After so many versions that nobody looked at, the next one asks. */
+export const MOST_UNTOLD = 10
+/** How much a decision by hand about one of a room counts as a change (`merge`): more than all that can come to a device by itself before somebody presses “OK”
+ *  there, which is each version, and for each and the one before them where its code is by now. So what only came never outweighs it. */
+export const BY_HAND = 2 * (MOST_UNTOLD + 1)
 export const NOWHERE: readonly string[] = []
-const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, leftOver: []}
+const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, pictures: {}, leftOver: [], known: {}}
 /** Long code stands apart. An achat from before there was any would try to save it, fail, and then tell the other devices nothing any more, not even an off. */
 export const toStore = (copy: Copy): string => JSON.stringify({...copy, code: Object.fromEntries(Object.entries(copy.code).filter(([hash]) => !copy.longCode[hash]))})
 
@@ -68,7 +91,9 @@ export const hasNews = (extension: Pick<OwnExtension, 'came'>) => untold(extensi
 /** Whether nobody has looked yet at the code that it has. */
 export const isUntold = (extension: Pick<OwnExtension, 'came' | 'hash'>) => untold(extension).some(({hash}) => hash === extension.hash)
 export const isWaiting = (extension: Kept) => extension.waits !== null && extension.waits === extension.hash && (isUntold(extension) || !extension.version)
-const isOnHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.unseen && !isWaiting(extension)
+/** Whether it doesn't run here before they've looked at it, though it may on another device. */
+export const waitsHere = (extension: Kept) => extension.unseen || isWaiting(extension)
+const isOnHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !waitsHere(extension)
 export const mayRunHere = (extension: Kept) => isOnHere(extension) && !extension.stuck
 /** One of a room that's off leaves no copy here. The room has the code. One that achat got stuck in does: by then, the server may have lost it. */
 export const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : isOnHere(extension))
@@ -79,8 +104,6 @@ export const stillAnswering = (extension: Kept): Kept['answers'] => {
   const left = answers.rooms.filter(roomId => rooms === null || rooms.includes(roomId))
   return left.length === answers.rooms.length ? answers : left.length ? {...answers, rooms: left} : null
 }
-/** One that goes because another takes its place, and the hash of its code as the person saw it. */
-export type InsteadOf = Pick<OwnExtension, 'id' | 'hash'>
 export const UNKNOWN: Omit<Kept, 'id'> = {carried: null, name: '', from: null, hash: '', at: '', rooms: null, removed: false, changes: 0, offs: {}, stuck: false, stuckIn: null, unseen: false, answers: null, previous: null, waits: null}
 /** What becomes the version before once there's other code. Never code that they hadn't agreed to, and for one of a room the last one
  *  that they know. */

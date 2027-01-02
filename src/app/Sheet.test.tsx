@@ -72,3 +72,19 @@ it('is open when it’s opened again before the browser has said that the last o
   await act(async () => root.unmount())
   vi.unstubAllGlobals()
 })
+
+it('stays open when one that was opened in it closes', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const page = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(page)
+  const [outer, inner] = [vi.fn(), vi.fn()]
+  await act(async () => root.render(<Sheet label="Share" onClose={outer}>{() => <Sheet label="A picture" onClose={inner}>{() => null}</Sheet>}</Sheet>))
+  const [first, second] = page.querySelectorAll('dialog')
+  await act(async () => second.dispatchEvent(new Event('close')))
+  expect([outer.mock.calls.length, inner.mock.calls.length]).toEqual([0, 1])
+  await act(async () => first.dispatchEvent(new Event('close')))
+  expect(outer).toHaveBeenCalledOnce()
+  await act(async () => root.unmount())
+  page.remove()
+  vi.unstubAllGlobals()
+})

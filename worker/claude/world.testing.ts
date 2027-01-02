@@ -415,7 +415,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], dailyLimit, ownerSkipsApproval}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET, MERGE_PAGE: PAGE,
   }
-  const post = async (path: string, body: string, headers: Record<string, string> = {}, over: object = {}) => {
+  const post = async (path: string, body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}, over: object = {}) => {
     const later: Promise<unknown>[] = []
     const request = new Request(`https://achat.example${path}`, {method: 'POST', body, headers: {'content-type': 'application/json', ...headers}})
     const response = await worker.fetch(request, {...env, ...over}, {waitUntil: work => void later.push(work)})
@@ -433,6 +433,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const handIn = async (code: string, {key = world.briefs.at(-1)!.chat_key as string, size = Buffer.byteLength(code), hash = createHash('sha256').update(code).digest('hex')} = {}) => {
     const response = await post('/claude/extension/new', code, {authorization: `Bearer ${key}`, 'achat-size': String(size), 'achat-hash': hash})
     return response.ok ? {...await response.json() as {id: number}, size, start: code.slice(0, 100)} : response.status
+  }
+  /** The same with a picture of it. */
+  const handInPicture = async (picture: Uint8Array<ArrayBuffer>, {key = world.briefs.at(-1)!.chat_key as string, size = picture.length} = {}) => {
+    const response = await post('/claude/extension/picture/new', picture, {authorization: `Bearer ${key}`, 'achat-size': String(size)})
+    return response.ok ? {...await response.json() as {id: number}, size, hash: createHash('sha256').update(picture).digest('hex'), w: 390, h: 844} : response.status
   }
   /** It asks for one. */
   const extension = (id: unknown, key = world.briefs.at(-1)!.chat_key) => post('/claude/extension', JSON.stringify({key, extension: id}))
@@ -527,7 +532,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
       return String((edit ?? content).body)
     },
-    env, fakeFetch, post, session, picture, handIn, extension, push, put, write, edit, react, button, openPage, sign, webhook, openPull, finishChecks, runId,
+    env, fakeFetch, post, session, picture, handIn, handInPicture, extension, push, put, write, edit, react, button, openPage, sign, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     /** What happens every minute. */
     nextMinute: () => {

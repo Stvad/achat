@@ -1,8 +1,9 @@
 // A running session and its thread. Nothing can call a session, so the session calls us, between
 // any two things it does (scripts/cloud-hook.mjs): it says what it's doing, and gets what was
 // written in the thread meanwhile. It works for any builder whose sessions can make a web request.
-import {CODE_TYPE, fileNameFor, IN_FILE, MOST_IN_FILE} from '../../shared/codeFile'
+import {CODE_TYPE, fileNameFor, IN_FILE, isHash, MOST_IN_FILE} from '../../shared/codeFile'
 import {extensionsIn, readClaims} from '../../shared/extension'
+import {MOST_IN_CAPTION, MOST_IN_PICTURE, MOST_PICTURES} from '../../shared/extensionPicture'
 import {hex, sha256} from './hash'
 import {fields, type Fields} from './matrix'
 import {codeIn} from './pictures'
@@ -19,7 +20,7 @@ const SILENCE = 20 * MINUTE
 const KEY_LASTS = 3 * 24 * 60 * MINUTE
 const MAX_STEP = 200
 
-/** With the key, a session can write in its request's thread, put an extension there as a file, and read what's written there for it. Nothing else.
+/** With the key, a session can write in its request's thread, put an extension there as a file, with pictures of it, and read what's written there for it. Nothing else.
  *  The database has only its hash. */
 export const createKey = async () => {
   const key = hex(crypto.getRandomValues(new Uint8Array(32)))
@@ -110,7 +111,7 @@ const isInMessage = async (desk: Desk, run: Run, seen: number): Promise<boolean>
  *  those. `asked`: false if the hook knows of nobody who started it. Then it depends on what we know. `goes_on`: something that
  *  it started still runs, and wakes it. Returns whether they were withheld, by `isInMessage`. */
 const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Promise<boolean> => {
-  const {id, text, midway, asked, goes_on: goesOn, extension: given} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
+  const {id, text, midway, asked, goes_on: goesOn, extension: given, pictures: shown} = typeof said === 'object' && said !== null ? said as Record<string, unknown> : {}
   if (typeof text !== 'string' || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)) return false
   const bare = withinMessage(withoutInvisible(text).trim())
   const isMidway = midway === true
@@ -118,13 +119,14 @@ const postWords = async (desk: Desk, run: Run, said: unknown, seen: number): Pro
   const isLost = !isMidway && given !== undefined && brought === null
   /** Before the words, or a question at their end wouldn't be known as one. */
   const words = bare && isLost ? `(An extension belongs here, but it didn’t get through. Ask for it again.)\n\n${bare}` : bare
+  const pictures = brought || (!isMidway && extensionsIn(quote(words)).length === 1) ? await picturesOf(desk, run, id, shown) : []
   // Our answer got lost, or something failed after they were kept. By now they'd count as said before themselves.
   const kept = await desk.runs.keptAs(run, id)
   // No other message has a question of its, nor the code of an extension.
   const isNew = !isMidway && (await asksNow(desk, run, words, asked) || brought !== null || isLost || extensionsIn(quote(words)).length > 0)
   if (!words || (!kept && !isMidway && asked === false && !isNew && !await desk.runs.hasHeard(run, seen))) return false
   const isWithheld = !isMidway && (kept ? kept === 'withheld' : !isNew && await isInMessage(desk, run, seen))
-  if (!isWithheld) await post(desk, run, id, words, isMidway, seen, brought)
+  if (!isWithheld) await post(desk, run, id, words, isMidway, seen, brought, pictures)
   const saidAt = await desk.runs.keepWords(run, id, brought ? `${codeIn([brought.number])}\n${words}` : words, {inPassing: isMidway, withheld: isWithheld, goesOn: goesOn === true}, desk.now)
   if (isMidway) return false // or it would count as done with what a review found
   await desk.proposals.lookAfterReview(run.id, desk.now)
@@ -144,22 +146,36 @@ const broughtIn = async (desk: Desk, run: Run, saidId: string, given: unknown): 
   const {id, size, start} = fields(given)
   const name = typeof start === 'string' ? readClaims(start).name : null
   if (!Number.isSafeInteger(id) || !Number.isSafeInteger(size) || (size as number) < 1 || (size as number) > MOST_IN_FILE || name === null) return null
-  const file = await desk.runs.bring(run, saidId, id as number)
+  const file = await desk.runs.bring(run, saidId, id as number, false)
   return file?.hash ? {number: id as number, url: file.url, hash: file.hash, size: size as number, name} : null
+}
+/** The pictures of it, in the same way. They always fit: `inWords` leaves enough room for so few short captions. */
+const picturesOf = async (desk: Desk, run: Run, saidId: string, given: unknown): Promise<Fields[]> => {
+  const isSide = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0
+  const pictures: Fields[] = []
+  for (const each of Array.isArray(given) ? given.slice(0, MOST_PICTURES) : []) {
+    const {id, hash, size, w, h, caption} = fields(each)
+    if (!Number.isSafeInteger(id) || !isHash(hash) || !isSide(size) || (size as number) > MOST_IN_PICTURE || !isSide(w) || !isSide(h)) continue
+    const file = await desk.runs.bring(run, saidId, id as number, true)
+    const words = line(caption, MOST_IN_CAPTION - 1)
+    if (file) pictures.push({url: file.url, hash, size, w, h, mimetype: 'image/png', ...(words && {caption: words})})
+  }
+  return pictures
 }
 /** A file with the words beside it. */
 const asFile = ({url, hash, size, name}: Brought): Fields => ({
   msgtype: 'm.file', filename: fileNameFor(name), url, info: {mimetype: CODE_TYPE, size}, [IN_FILE]: {hash, name},
 })
 
-const post = async (desk: Desk, run: Run, id: string, words: string, isMidway: boolean, seen: number, brought: Brought | null): Promise<void> => {
+const post = async (desk: Desk, run: Run, id: string, words: string, isMidway: boolean, seen: number, brought: Brought | null, pictures: Fields[]): Promise<void> => {
+  const more = brought ? asFile(brought) : {}
   const quoted = quote(words)
   // Without formatting there's no bar beside it, only a sign where each line begins, and one line can fill the screen.
   const all = brought || extensionsIn(quoted).length ? `${quoted}\n${await behindIt(desk, run)}` : quoted
   const body = 'formatted_body' in inWords(all) ? all : `The session says:\n${all}`
   const writers = await desk.runs.writers(run, seen)
   if (isMidway && writers.length) await say(desk, run.thread_id, `${run.id}-said-${id}`, body, writers)
-  else await tellAsker(desk, run, `said-${id}`, body, writers, brought ? asFile(brought) : {})
+  else await tellAsker(desk, run, `said-${id}`, body, writers, pictures.length ? {...more, [IN_FILE]: {...fields(more[IN_FILE]), pictures}} : more)
 }
 
 /** The numbers of the pictures and extensions that a message brought, as a session gets them: nothing at all if there are none. */
@@ -190,15 +206,16 @@ export const extension = async (desk: Desk, {key, extension: id}: Record<string,
 }
 
 /** Of one session. Each can be large, and the homeserver keeps it. */
-const MOST_HANDED_IN = 20
+const [MOST_HANDED_IN, MOST_PICTURES_HANDED_IN] = [20, 20 * MOST_PICTURES]
 /** An extension that a session hands in, for its last words. It goes on to the homeserver as it arrives, and nothing of it stays here. Gives the number by which
- *  they bring it. Null if the key is wrong or too old, or the session was told to stop, also meanwhile. */
-export const handIn = async (desk: Desk, key: string, code: ReadableStream<Uint8Array>, size: number, hash: string): Promise<{id: number} | 'enough' | null> => {
+ *  they bring it. Null if the key is wrong or too old, or the session was told to stop, also meanwhile.
+ *  Without a `hash` it's a picture of one. Like those that people send, the next session in the thread can have it, too. */
+export const handIn = async (desk: Desk, key: string, file: ReadableStream<Uint8Array>, size: number, hash: string | null): Promise<{id: number} | 'enough' | null> => {
   const run = await runOf(desk, key)
   if (!run || run.stop_at !== null) return null
-  if (await desk.runs.handedIn(run) >= MOST_HANDED_IN) return 'enough'
+  if (await desk.runs.handedIn(run, hash === null) >= (hash === null ? MOST_PICTURES_HANDED_IN : MOST_HANDED_IN)) return 'enough'
   await desk.runs.heard(run, desk.now) // it can't say anything else meanwhile
-  const url = await desk.matrix.upload(code, 'application/octet-stream', size)
+  const url = await desk.matrix.upload(file, 'application/octet-stream', size)
   const now = await runOf(desk, key) // that can take minutes
   return now && now.stop_at === null ? {id: await desk.runs.addHandedIn(run, {url, hash})} : null
 }

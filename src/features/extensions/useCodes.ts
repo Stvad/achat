@@ -1,6 +1,9 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
-import type {OwnExtension} from '@/chat/api'
+import type {OwnExtension, RoomExtension} from '@/chat/api'
+import {hashOf} from '@/chat/hash'
+import {isSameCode, isSameName} from '../../../shared/extension'
+import {codeIdOf} from './codeId'
 import {inTime, SOON_MS} from './inTime'
 
 /** Reads something about each of these, again when they're others, or for another `version`. Undefined until all of it is there, and null for what
@@ -21,13 +24,27 @@ const useEach = <Read,>(wanted: readonly string[], read: (one: string) => Promis
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, version])
-  return wanted.every(one => found.has(one)) ? found : undefined
+  return useMemo(() => {
+    const each = JSON.parse(all) as string[]
+    return each.every(one => found.has(one)) ? new Map(each.map(one => [one, found.get(one)!])) : undefined // without those of before
+  }, [found, all])
 }
 
 /** The person's own code by its hash, without what isn't on this device yet. */
 export const useCodes = (hashes: readonly string[]) => {
   const {own} = useExtensions()
   return useEach(hashes.filter(own.hasCode), own.code)
+}
+/** By hash, because long code takes a while to read and count. */
+const codeIds = new Map<string, string>()
+/** The code IDs of the person's own code, by its hash. */
+export const useCodeIds = (hashes: readonly string[]) => {
+  const {own} = useExtensions()
+  return useEach(hashes.filter(own.hasCode), async hash => {
+    const source = codeIds.has(hash) ? null : await own.code(hash)
+    if (source !== null) codeIds.set(hash, await codeIdOf(source))
+    return codeIds.get(hash) ?? null
+  })
 }
 /** The code that they agreed to of one that they have, to compare another version with. Null if there's none here. */
 export const useAgreed = (id: string | undefined): string | null | undefined => {
@@ -36,11 +53,63 @@ export const useAgreed = (id: string | undefined): string | null | undefined => 
   const codes = useCodes(hash === null ? [] : [hash])
   return codes && (hash === null ? null : codes.get(hash) ?? null)
 }
+/** What a yes to this code does where they have one with its name besides the one that it's said about (`id`): `updated` if that's another version somewhere. Null
+ *  if they have none. */
+export const useElsewhere = (name: string | null, source: string, id?: string): 'updated' | 'stays' | null => {
+  const {own} = useExtensions()
+  const others = own.placesOf(name).filter(({id: its, carried, isOn}) => its !== id && (!carried || isOn))
+  const codes = useCodes(others.map(({hash}) => hash))
+  const isHere = others.every(({hash}) => own.hasCode(hash))
+  /** Of this code, where that's all there is to compare: one that another device added can come without its code. */
+  const [hashed, setHashed] = useState<{source: string; hash: string} | null>(null)
+  useEffect(() => {
+    let left = false
+    if (!isHere) void hashOf(source).then(hash => left || setHashed({source, hash}))
+    return () => { left = true }
+  }, [isHere, source])
+  if (!others.length || !codes || (!isHere && hashed?.source !== source)) return null
+  return others.every(({hash}) => isSameCode(codes.get(hash) ?? '', source) || (!isHere && hash === hashed!.hash)) ? 'stays' : 'updated'
+}
+/** Which of these chats, by their ids, surely have other code by now than what the person has there (`hash`). */
+export const useHavingOther = (all: readonly {carried: NonNullable<OwnExtension['carried']>; hash: string}[]): readonly string[] => {
+  const {own} = useExtensions()
+  const {roomExtensions} = useWholeChat()
+  const asked = all.map(({carried, hash}) => ({roomId: carried.roomId, hash, about: JSON.stringify([carried.roomId, own.ofRooms.now(carried)])}))
+  const found = useEach(asked.map(({about}) => about), async about => (await roomExtensions.look(...JSON.parse(about) as [string, RoomExtension])).hash)
+  return asked.flatMap(({roomId, hash, about}) => {
+    const its = found?.get(about)
+    return its && !own.isSameVersion(its, hash) ? [roomId] : []
+  })
+}
+/** What a chat's extensions call themselves, as far as they can be read. Undefined until that's known. */
+export const useNamesIn = (roomId: string, carried: readonly RoomExtension[]): readonly string[] | undefined => {
+  const {roomExtensions} = useWholeChat()
+  const found = useEach(carried.map(each => JSON.stringify(each)), async each => roomExtensions.look(roomId, JSON.parse(each) as RoomExtension))
+  return found && [...found.values()].flatMap(about => about?.name ?? [])
+}
+/** Ids of the chats that were opened and have one with this name. Undefined until that's known, and none without a name. */
+export const useOpenedWith = (name: string | null): readonly string[] | undefined => {
+  const {roomExtensions} = useWholeChat()
+  const {own} = useExtensions()
+  const all = name === null ? [] : [...own.ofRooms.opened()].flatMap(([roomId, carried]) => carried.map(each => JSON.stringify([roomId, each])))
+  const found = useEach(all, async one => {
+    const [roomId, extension] = JSON.parse(one) as [string, RoomExtension]
+    return {roomId, name: (await roomExtensions.look(roomId, extension)).name}
+  })
+  return found && [...new Set(all.flatMap(one => (isSameName(found.get(one)?.name ?? null, name) ? [found.get(one)!.roomId] : [])))]
+}
 /** Has the server asked what these conversations have by now, where that isn't known. Again when others are on there, such as once another device's list came. */
 export const useKnownRooms = (on: readonly NonNullable<OwnExtension['carried']>[]) => {
   const {own} = useExtensions()
   const all = JSON.stringify(on.map(({roomId, eventId}) => [roomId, eventId]))
   useEffect(() => void own.ofRooms.look((JSON.parse(all) as [string, string][]).map(([roomId]) => roomId)), [own, all])
+}
+/** Names that several of a chat's extensions have, with who shared each. `by` is null for oneself. Two people can add the same one at the same moment. */
+export const useTwice = (roomId: string, carried: readonly RoomExtension[]): readonly {name: string; by: readonly (string | null)[]}[] => {
+  const {roomExtensions} = useWholeChat()
+  const found = useEach(carried.length > 1 ? carried.map(each => JSON.stringify(each)) : [], async each => roomExtensions.look(roomId, JSON.parse(each) as RoomExtension))
+  const all = [...found?.values() ?? []].flatMap(about => (about?.name ? [{name: about.name, by: about.writer.mine ? null : about.writtenBy}] : []))
+  return all.filter((each, i) => all.findIndex(({name}) => isSameName(name, each.name)) === i).map(({name}) => ({name, by: all.filter(each => isSameName(each.name, name)).map(({by}) => by)})).filter(({by}) => by.length > 1)
 }
 /** Goes up whenever something in the chat changes, to ask again then: a room can be there before the engine has its roles, and until then nobody may do anything. */
 const useVersion = (roomId: string | null) => useChatData(chat => (roomId === null ? 0 : chat.version()), [roomId])

@@ -35,7 +35,8 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Look at this version of “X” | Says neither that you have one, nor that it’s different code | Card: X. You have another version. [See what changed] | 4 |
 | You have this version. [Your extensions] / [Its extensions] | “Its” refers to nothing | You have this version. [Open] | 4 |
 | You have this version. It’s off. | Fine | You have this version. It’s off. [Open] | 4 |
-| You have this version, but it doesn’t work. | Sounds final | You have this version, but it isn’t working. [Open] |  |
+| (Yours runs on another device, and waits here) | New | You have this version. It’s waiting for you to look at it. [Open] | 4 |
+| You have this version, but it doesn’t work. | Sounds final | You have this version, but it isn’t working. [Take a look] |  |
 | You have this version, with your own changes. [Look at this one] | “This one” could be either | You have this version, with your own changes. [Compare] | 4 |
 | You have a newer version. [Look at this one] | Newer only by the server’s clock | You have another version. [Compare] | 4 |
 | Back to the one you had before | Which one? | Go back to the version from 29 December |  |
@@ -43,7 +44,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | That’s the one you had before. | Reads like a remark, not like something that just happened | You’re back on the version from 29 December. |  |
 | (One in a chat that isn’t on for you) Look at this extension | Doesn’t say that a chat of yours has it | It’s in Garden club, but not on for you. [Take a look] | 4 |
 | (The message isn’t decrypted yet, or the file isn’t there yet) | No text today | achat can’t tell yet whether you have this. | 4 |
-| (Under an older version, in a chat that has another one now) | Says nothing of it | This chat has another version now. You have that one. [Open] / You don’t have that one yet. [Take a look] | 7 |
+| (Under a version that the chat doesn’t use, an older one or one that it never had) | Says nothing of it | This chat uses another version. You have that one. [Open] / You don’t have that one yet. [Take a look] | 7 |
 | 12 MB of 48 MB [Cancel] |  | 12 of 48 MB [Cancel] |  |
 | It has 0.1 MB and takes about 25,000 rows on a phone |  | The code is 0.1 MB, about 25,000 lines on a phone |  |
 
@@ -125,7 +126,10 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Like the one you have, it can do everything that you can do in achat. Only take it from someone you’d trust with all of your chats, and with your name. |  | Like the version you have, it can do anything you can do in achat. Only take it from someone you’d trust with all of your chats, and with your name. |  |
 | Use this one |  | Use this version |  |
 | (The chats that have it) | Nothing says today that they keep the old version | This updates yours, wherever you have it. Share it with these chats too? Each person there decides. / [✓] Garden club: has the version you have now / [ ] Balcony: has another version, from Tom. You haven’t said yes to that one. [Take a look] | 4 |
-| (What one press does) |  | The code is sent to these chats in your name. People who update without asking get it before they’ve seen it. Check it for private things first. | 4 |
+| (What one press does) |  | The code goes out in your name to each chat you tick. People who update without asking get it before they’ve seen it. Check it for private things first. | 4 |
+| (A chat whose one you haven’t decided about) |  | For you, the one in Balcony is on right away. | 4 |
+| (A chat that can’t be asked) |  | achat couldn’t find out what Pond has, so it won’t get this version. [Try again] | 4 |
+| (Another name for yours) |  | With another name it’s another extension. Garden club keeps “X”. | 4 |
 | (A place where you may not) |  | You can’t change extensions in Street party. There, the new one is only for you. [Send a copy there] | 4 |
 | (One of them failed) |  | Garden club has it. Balcony couldn’t be updated. [Try Balcony again] | 4 |
 | (Hardly anything of yours is left) |  | This looks like a different extension with the same name. | 4 |
@@ -188,7 +192,8 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (One of them) |  | Where you have it: Every chat, just for you / Garden club, shared with everyone there | 3 |
 | (A chat has one you haven’t agreed to) |  | Balcony has another version, from Tom. Until you decide, yours goes on there. [See what changed] | 3 |
 | (The code ID) | No way to see whether two people have the same code | Code ID 3F9A C271 [Show all]. If somebody else’s is different, their code is different. / The same code as in Garden club. / Different code from yours. | 7 |
-| (Versions) |  | Versions: 1 January, from Claude. You have this one. / 29 December, from Claude. You had this one before. | 7 |
+| (Versions) |  | Versions: 1 January, from Claude. You have this one. / 29 December, from Claude. You had this one before. / This chat isn’t encrypted, so its server could have changed who these are from, and the code. | 7 |
+| (Below the last of them) |  | Its message says that it’s the first one. / You have or had a version here that isn’t in this list. / achat can’t find the ones before. | 7 |
 
 ## A chat’s extensions
 
@@ -207,6 +212,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Only in X, where everyone can choose to turn it on |  | Only in X, where each person decides whether to turn it on |  |
 | Everyone here is an admin, so this can’t be limited. |  | Unchanged |  |
 | This is another version. It’s off until you turn it on. |  | This is another version. You’re still using yours. (If you said no or turned it off: This is another version. It’s off for you.) | 2 |
+| This is another version. It’s off for you. (While yours runs on another device, and this one waits until you’ve looked at it) | It isn’t off, and there was no way to look at it | This is another version. Yours is waiting for you to look at it. / You have another version than this chat. It doesn’t run on this device until you’ve looked at it. [Use this version] / [No, thanks] is [Turn off on all my devices] then. Above the chat: An extension in this chat is waiting for you · Take a look | 2 |
 | achat can’t tell whether this is newer than the one you had on. It can be an older one, or one or more versions came in between. |  | achat can’t tell whether this is newer than yours. It may be older, or you may have missed versions in between. |  |
 | New versions needn’t ask you here, but achat couldn’t be sure enough about this one. |  | You chose to update without asking, but achat couldn’t confirm this version. So it asks. |  |
 | The server has other code for this by now, or says that it’s another version. What runs is what you turned on, and that’s what is shown here. |  | The server now gives other code for this, or calls it another version. You’re still running what you turned on, and that’s what you see here. |  |
@@ -216,11 +222,12 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | It runs only as you see it here. A new version asks again. |  | Only this exact code will run. A new version asks you first. |  |
 | You also have the version before as your own. That one stays on here, too, until you turn it off in “Your extensions”. |  | Gone: yours is one version | 3 |
 | [Leave off] [Turn on] | “Leave off” fits neither | [No, thanks] [Turn on] for one you don’t have. [Keep mine] [Update] for one you have | 2 |
+| (Another chat has it, too) | Updates only this chat and you, and doesn’t say so | This updates yours, wherever you have it. On the next page, you choose which other chats get it, too. [Keep mine] [Update…] | 4 |
 | Suggest a change | Doesn’t say to whom | Ask Claude to change it |  |
 | Make it yours | Makes a copy that gets no updates, and doesn’t say so | Use it everywhere. Then: “So far, achat gave “X” only this chat. Now it gets all your chats.” | 3 |
 | New version / Remove for everyone | The button opens an empty box. It should begin with the code that’s there | Edit the code / Remove for everyone here | 4 |
 | Remove this extension from the conversation, for everyone? | Doesn’t name it | Remove “X” for everyone in this chat? It stops for everyone who uses it from here. People who also have it for themselves keep theirs. [Cancel] [Remove] |  |
-| This changed while you were looking. What you see isn’t what the conversation has now. [Show the new version] |  | The chat got another version while you were reading. What you see is the one before. [Show the new one] |  |
+| This changed while you were looking. What you see isn’t what the conversation has now. [Show the new version] |  | The chat got another version while you were reading. What you see is the one before. [Show the new one] / (If theirs is the new one by now) You’re using the new one. It came without asking. |  |
 | This sends the code to the conversation as a message, where everybody can look at it and turn it on for themselves. For you it’s on at once. / For you it stays off. |  | This sends the code to the chat as a message. Everyone there can look at it and decide. For you it’s on right away. / For you it stays off. |  |
 | This conversation got another version meanwhile, from X. Yours isn’t sent yet. If you update it now, yours takes the place of that one. |  | X shared another version here since you started. Yours hasn’t been sent yet. If you go on, yours replaces theirs. |  |
 | Somebody removed this extension from the conversation meanwhile. You can add yours as a new one. |  | Someone removed this extension from the chat since you started. You can still share yours. |  |
@@ -251,7 +258,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Read it first. Code can have private things in it, such as the name or the address of a conversation. |  | Check the code first. It can contain private things, such as the name or address of a chat. |  |
 | This is sent to “X”, and nothing else. Everyone there can read it. | Nothing else is sent, or to nobody else? | All of this code is sent to “X”, and nothing else. (Then the same three endings as today: Everyone there can read it. / It isn’t encrypted: everyone there and its server can read it. / achat doesn’t know yet whether it’s encrypted. If it isn’t, everyone there and its server can read it.) |  |
 | You may not change which extensions “X” has. An admin can allow it for everyone, on the conversation’s page “Extensions”. |  | You can’t change extensions in “X”. An admin can allow it for everyone there, on the chat’s page “Extensions”. |  |
-| What this conversation has changed meanwhile. Pick it again. |  | The extensions in this chat just changed. Choose the chat again. |  |
+| What this conversation has changed meanwhile. Pick it again. |  | The extensions in this chat just changed, so nothing was sent. Look at what happens now, and try again. |  |
 | Line in the chat: Added the extension “X” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves. |  | Shared the extension “X” with this chat. In achat, everyone can look at it and decide whether to turn it on. |  |
 | Line in the chat: Changed the extension “X” of this conversation. … | Same text as for a new one. And it’s sent before anybody has the new version, so “changed” isn’t true yet | Shared a new version of the extension “X” with this chat. In achat, everyone can look at it and decide whether to update. |  |
 | (Adding one of yours that’s on everywhere) | You can’t pick it there today | On for you already. Share it with everyone here? | 5 |
@@ -376,4 +383,6 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (From before) |  | From an earlier version | 6 |
 | (It can’t be loaded, or the server lost it) |  | This picture couldn’t be loaded. | 6 |
 | (While sharing) |  | [✓] Send the pictures along | 6 |
+| (Afterwards, if the message had no room for them) |  | Sent without its pictures: the message would have been too long. | 6 |
+| (Afterwards, if some couldn’t be had or sent) |  | Sent without one of its pictures: achat couldn’t get or upload it. / Sent without 2 of its pictures: achat couldn’t get or upload them. | 6 |
 | (For screen readers, without a caption) |  | Picture 2 of 3 from the author | 6 |

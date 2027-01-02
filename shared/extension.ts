@@ -56,11 +56,16 @@ export const messageWith = (source: string, before = ''): string | null => {
   return `${closed(before)}An extension for achat:\n\n${fence}\n${whole}\n${fence}`
 }
 
-/** Whether two are the same code. One that was sent may have got its last line only then (`messageWith`). */
-export const isSameCode = (one: string, other: string): boolean => {
-  const [a, b] = [one, other].map(source => source.trimEnd().replace(/\n[^\n]*$/, last => (END.test(last) ? '' : last)).trimEnd())
-  return a === b
-}
+/** Code without what sending may add to it: one that was sent may have got its last line only then (`messageWith`). */
+export const asBeforeSending = (source: string): string => source.trimEnd().replace(/\n[^\n]*$/, last => (END.test(last) ? '' : last)).trimEnd()
+export const isSameCode = (one: string, other: string): boolean => asBeforeSending(one) === asBeforeSending(other)
+
+type From = Readonly<{id: string; isSure: boolean}> | null
+/** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
+export const isFromSame = <It extends From>(before: It, now: It): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
+
+/** What pictures of a version are to the next one, if that comes without any. */
+export const asEarlier = <Picture extends object>(pictures: readonly Picture[]) => pictures.map(picture => ({...picture, isEarlier: true as const}))
 
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
@@ -85,4 +90,24 @@ export const readClaims = (source: string): {name: string | null; description: s
     return beginning === text ? text || null : `${beginning}…`
   }
   return {name: claim('name'), description: claim('description')}
+}
+
+/** The same for all that count as one name. */
+export const keyOfName = (name: string): string => name.normalize('NFC').toLocaleLowerCase('en')
+/** Whether two are the same extension, in whichever version. Anybody can choose any name, so it decides where a version is shown and what it's compared with, and
+ *  never what runs. One without a name is never the same as another. */
+export const isSameName = (one: string | null, other: string | null): boolean => !!one && !!other && keyOfName(one) === keyOfName(other)
+
+/** What a version says of itself and the one before (`ExtensionAbout`). */
+interface Followed {
+  version: string
+  after: string | null
+  afterId: string | null
+}
+/** The version that this one took the place of. The hashes say so: the server can name an older version again, and any message for any id. Null if there's
+ *  none, or if it's surely another one that the message has now. */
+export const versionBefore = async <About extends Followed>(read: (eventId: string) => Promise<About>, {after, afterId}: Pick<Followed, 'after' | 'afterId'>): Promise<About | null> => {
+  if (after === null || afterId === null) return null
+  const before = await read(afterId)
+  return before.version === after ? before : null
 }
