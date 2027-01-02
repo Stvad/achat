@@ -11,6 +11,7 @@ import type {EngineReply, EngineRequest} from './messages'
 import {askAgainAfterNewIdentity} from './newIdentity'
 import {holdNewsWhileAsking} from './newsAfterAsking'
 import {createSavedSession} from './savedSession'
+import {answerForLinkPictures, previewFor} from './linkPictures'
 import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
 import {askAgainIfOvertaken} from './overtaken'
@@ -69,7 +70,8 @@ const heard = keepListCopies(watchReceipts(watched, receipts => send({receipts})
 const braked = brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))
 // `sayWhoMayHaveChanged` reads an answer to its end, so it's around the brake, which goes by what still comes in. What waits for a question has been through it.
 const news = holdNewsWhileAsking(sayWhoMayHaveChanged(braked))
-self.fetch = answerOnlineAsks(news.fetch) // the engine looks it up each time
+const linkPictures = answerForLinkPictures(answerOnlineAsks(news.fetch))
+self.fetch = linkPictures.fetch // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {
@@ -143,6 +145,8 @@ const run = async (request: EngineRequest, id: number): Promise<{value: unknown;
     }
     case 'upload':
       return {value: await core.uploadMedia(request.mime, request.bytes)}
+    case 'linkPicture':
+      return {value: await linkPictures.lend(request.bytes, image => core.call('messages.prepare_preview_images', JSON.stringify({room_id: request.roomId, previews: [previewFor({url: '', title: null, description: null, image})]})))}
     case 'hasMedia':
       return {value: await largeFiles.has(request.address)}
     case 'getFile': {
