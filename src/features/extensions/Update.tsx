@@ -1,9 +1,10 @@
 import type {MouseEvent} from 'react'
 import {useExtensions} from '@/app/context'
-import type {OwnExtension} from '@/chat/api'
+import type {ExtensionPicture, OwnExtension} from '@/chat/api'
 import {isSameCode, readClaims} from '../../../shared/extension'
 import {ChangesOrAll} from './Changes'
 import {Where} from './ForWhom'
+import {Pictures} from './Pictures'
 import {Claim, DangerAsBefore, Named, OFF, Theirs, Whose} from './Shown'
 import {useCodes} from './useCodes'
 
@@ -22,11 +23,12 @@ export const WasThere = ({id, source}: {id: string; source: string}) => {
 
 /** Another version of one that the person has, surely from the same person: what changed, and one button. It stays where it is.
  *  It never says that it's newer, because the server says when a message was sent. */
-export const Update = ({extension, extension: {id, name, rooms}, source, have, from, besides, isMore, busy, error, onUpdate, onCancel, onChange}: {
+export const Update = ({extension, extension: {id, name, rooms}, source, have, pictures, from, besides, isMore, busy, error, onUpdate, onCancel, onChange}: {
   extension: OwnExtension
   source: string
   /** The code that they have. */
   have: string
+  pictures: readonly ExtensionPicture[]
   /** Whose message it's from. */
   from: NonNullable<OwnExtension['from']>
   /** What the message says besides, such as who asked for it. */
@@ -51,6 +53,7 @@ export const Update = ({extension, extension: {id, name, rooms}, source, have, f
       <p>{isThere ? 'You have this version.' : 'This takes the place of the version you have, at once and on all of your devices.'}{isMore && ' This updates yours, wherever you have it.'}{isOlder && <b> This was sent before the version you have.</b>}</p>
       <WasThere id={id} source={source} />
       {description && <Claim title="What the author says">{description}</Claim>}
+      <Pictures pictures={pictures} />
       <Whose from={from} />
       {besides && <Claim title="The rest of the message"><Theirs text={besides} /></Claim>}
       <Where rooms={rooms} />

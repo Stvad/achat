@@ -2,6 +2,7 @@
 // the homeserver, a webhook from GitHub, and checks every minute and every hour.
 import {workOnLeft, type Door} from '../../merge/door'
 import {isHash, MOST_IN_FILE} from '../../shared/codeFile'
+import {MOST_IN_PICTURE} from '../../shared/extensionPicture'
 import {MOST_SAID, markOfRoom} from '../../shared/workshop'
 import type {Database} from '../database'
 import {appTokens, parseApp} from './app'
@@ -171,22 +172,27 @@ export const extensionWanted = async (env: ClaudeEnv, request: Request): Promise
   const {status, body} = await called(env, request, extension)
   return body ? {status, body: body.file, hash: body.hash} : {status: status === 401 ? 404 : status}
 }
-/** The body is the code itself, which can be far larger than what a session says, so only its length is looked at. That has a header of its own, because a proxy
+/** The body is the file itself, which can be far larger than what a session says, so only its length is looked at. That has a header of its own, because a proxy
  *  on the way may send the body without one. */
-export const extensionHandedIn = async (env: ClaudeEnv, request: Request): Promise<{status: number; body?: {id: number}}> => {
+const handedIn = async (env: ClaudeEnv, request: Request, most: number, hash: string | null): Promise<{status: number; body?: {id: number}}> => {
   const desk = openDesk(env)
   if (!desk) return {status: 503}
   const [, key] = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('authorization') ?? '') ?? []
-  const [size, hash] = [Number(request.headers.get('achat-size')), request.headers.get('achat-hash')]
-  if (!key || !isHash(hash) || !request.body || !Number.isSafeInteger(size) || size < 1 || size > MOST_IN_FILE) return {status: 400}
+  const size = Number(request.headers.get('achat-size'))
+  if (!key || !request.body || !Number.isSafeInteger(size) || size < 1 || size > most) return {status: 400}
   try {
     const body = await handIn(desk, key, request.body, size, hash)
     return body === 'enough' ? {status: 429} : body ? {status: 200, body} : {status: 401}
   } catch (error) {
-    console.error('Claude couldn’t hand on an extension', error)
+    console.error('Claude couldn’t hand on an extension or a picture of one', error)
     return {status: error instanceof TooLarge ? 413 : 502}
   }
 }
+export const extensionHandedIn = async (env: ClaudeEnv, request: Request) => {
+  const hash = request.headers.get('achat-hash')
+  return isHash(hash) ? handedIn(env, request, MOST_IN_FILE, hash) : {status: 400}
+}
+export const extensionPictureHandedIn = (env: ClaudeEnv, request: Request) => handedIn(env, request, MOST_IN_PICTURE, null)
 
 /** The owner's own Claude sessions read along. Without the right key, the answer is the one for an address that isn't there. */
 const readAlong = async <T>(env: ClaudeEnv, request: Request, read: (desk: Desk) => Promise<T | null>): Promise<{status: number; body?: T}> => {

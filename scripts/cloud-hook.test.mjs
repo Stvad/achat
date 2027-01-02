@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {afterEach, beforeEach, describe, expect, it} from 'vitest'
 import {MOST_IN_FILE} from '../shared/codeFile'
+import {MOST_IN_CAPTION, MOST_IN_PICTURE} from '../shared/extensionPicture'
 import {MOST_CODE, MOST_SAID} from '../shared/workshop'
 
 const KEY = 'a'.repeat(64)
@@ -24,7 +25,7 @@ beforeEach(async () => {
     let body = ''
     for await (const chunk of request.setEncoding('utf8')) body += chunk
     const {authorization: by, 'achat-size': size, 'achat-hash': hash} = request.headers
-    reports.push(request.url === '/claude/extension/new' ? {handedIn: body, by, hash, size: Number(size)} : JSON.parse(body))
+    reports.push(request.url === '/claude/extension/picture/new' ? {picture: hash, by, size: Number(size)} : request.url === '/claude/extension/new' ? {handedIn: body, by, hash, size: Number(size)} : JSON.parse(body))
     const answer = answers.shift() ?? NOTHING
     if (answer === 'none') return // it hangs
     if (answer === 'late') await new Promise(done => setTimeout(done, 300)) // eslint-disable-line tests/no-waiting -- another process asks, which has real clocks
@@ -920,6 +921,70 @@ describe('an extension', () => {
     expect((await hook('PostToolUse')).answer.hookSpecificOutput.additionalContext).toContain('no longer goes along')
     await end('Which blue?')
     expect([handedIn(), said().at(-1).text]).toEqual([[], 'Which blue?'])
+  })
+
+  describe('with pictures', () => {
+    const png = (...more) => Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452000001860000034c', 'hex'), Buffer.from(more)])
+    const keep = (name, bytes) => {
+      writeFileSync(join(folder, name), bytes)
+      return join(folder, name)
+    }
+    const showing = (...given) => run(['extension-pictures', ...given], '')
+    const two = () => showing(keep('a.png', png(1)), 'Seeds', keep('b.png', png(2)), '')
+    const handed = () => reports.filter(report => 'picture' in report)
+    const SHOWN = [{id: 8, hash: hashOf(png(1)), size: 25, w: 390, h: 844, caption: 'Seeds'}, {id: 9, hash: hashOf(png(2)), size: 25, w: 390, h: 844, caption: ''}]
+
+    it('hands them in as they were, after its file or for the code in its words, and only once', async () => {
+      await begin()
+      await give(SHORT)
+      expect((await two()).code).toBe(0)
+      writeFileSync(join(folder, 'a.png'), 'changed since')
+      answers = [{id: 7}, {id: 8}, {id: 9}]
+      await end('Here it is.')
+      expect(said()).toMatchObject([{text: 'Here it is.', extension: {id: 7}, pictures: SHOWN}])
+      expect(handed()).toEqual(SHOWN.map(({hash, size}) => ({picture: hash, by: `Bearer ${KEY}`, size})))
+      reports.length = 0
+      await two()
+      await end('Which colour?') // they wait for the code
+      answers = [{id: 8}, {id: 9}]
+      await end(`Here it is.\n\`\`\`\n${SHORT}// End\n\`\`\``)
+      await end(`And again.\n\`\`\`\n${SHORT}// End\n\`\`\``)
+      expect(said().map(({pictures}) => pictures)).toEqual([undefined, SHOWN, undefined])
+    })
+
+    it('goes without those that don’t get through', async () => {
+      await begin()
+      await give(SHORT)
+      await two()
+      answers = [{id: 7}, {id: 8}, 502, 502]
+      await end('Here it is.')
+      expect(said()).toMatchObject([{extension: {id: 7}, pictures: [SHOWN[0]]}])
+    })
+
+    it('drops them once somebody has written something else, and when Claude takes them back', async () => {
+      await begin()
+      await two()
+      answers = [{follow_ups: [followUp(1, 'wait, in blue')], stop: false}]
+      expect((await hook('PostToolUse')).answer.hookSpecificOutput.additionalContext).toContain('pictures of your extension no longer go along')
+      await end(`In blue.\n\`\`\`\n${SHORT}// End\n\`\`\``)
+      expect([handed(), said().at(-1).pictures]).toEqual([[], undefined])
+      await two()
+      expect((await showing('none')).code).toBe(0)
+      await end(`Here it is.\n\`\`\`\n${SHORT}// End\n\`\`\``)
+      expect([handed(), said().at(-1).pictures]).toEqual([[], undefined])
+    })
+
+    it('takes only one to four small ones with what they show, that Claude made itself', async () => {
+      await begin()
+      const good = keep('a.png', png(1))
+      writeFileSync(join(folder, 'state', 'picture-3.png'), png(3))
+      const refused = [
+        [], [good], Array(5).fill([good, 'x']).flat(), [keep('x.png', 'no picture at all, but long enough'), 'x'], [keep('large.png', Buffer.concat([png(), Buffer.alloc(MOST_IN_PICTURE)])), 'x'],
+        [keep('theirs.png', png(3)), 'x'], [good, 'x'.repeat(MOST_IN_CAPTION + 1)], [join(folder, 'missing.png'), 'x'],
+      ]
+      for (const given of refused) expect(await showing(...given), given.join().slice(0, 99)).toEqual({code: 1, answer: expect.stringContaining('They don’t go along')})
+      expect((await showing(good, 'x'.repeat(MOST_IN_CAPTION))).code).toBe(0)
+    })
   })
 
   it('can begin with a comment of any length, of which only the name goes into the report', async () => {

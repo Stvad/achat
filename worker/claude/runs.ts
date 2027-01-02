@@ -240,8 +240,9 @@ export const connectRuns = (db: Database) => {
             text, CASE WHEN from_achat THEN '[]' ELSE refers_to END AS refers_to, is_aside, written_at AS at,
             (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id AND hash IS NULL) AS pictures,
             (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = f.event_id AND hash IS NOT NULL) AS extensions FROM claude_follow_ups f WHERE run_id = ?1
-          UNION ALL SELECT 'session', CASE in_passing WHEN ${WITHHELD} THEN '${UNREAD}' ELSE '' END || text, '[]', 0, said_at, '[]',
-            (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = ${SAID_IN('?1', 'said_id')}) FROM claude_said WHERE run_id = ?1) ORDER BY at
+          UNION ALL SELECT 'session', CASE in_passing WHEN ${WITHHELD} THEN '${UNREAD}' ELSE '' END || text, '[]', 0, said_at,
+            (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = ${SAID_IN('?1', 'said_id')} AND hash IS NULL),
+            (SELECT json_group_array(id) FROM claude_pictures WHERE event_id = ${SAID_IN('?1', 'said_id')} AND hash IS NOT NULL) FROM claude_said WHERE run_id = ?1) ORDER BY at
       `, id, asker, owner)
       return rows.map(({who, text, refers_to: others, is_aside: isAside, pictures, extensions}) => ({
         isAside: isAside === 1,
@@ -288,15 +289,15 @@ export const connectRuns = (db: Database) => {
       return numbersOf(eventId)
     },
     numbersOf,
-    /** How many a session has handed in. */
-    handedIn: async ({id}: Run): Promise<number> =>
-      (await first<{count: number}>(`SELECT count(*) AS count FROM claude_pictures WHERE event_id = ${HANDED_IN('?1')} OR event_id LIKE 'said ' || ?1 || ' %'`, id))!.count,
+    /** How many extensions a session has handed in, or how many pictures of them. */
+    handedIn: async ({id}: Run, arePictures: boolean): Promise<number> =>
+      (await first<{count: number}>(`SELECT count(*) AS count FROM claude_pictures WHERE (event_id = ${HANDED_IN('?1')} OR event_id LIKE 'said ' || ?1 || ' %') AND (hash IS NULL) = ?2`, id, arePictures ? 1 : 0))!.count,
     /** What a session hands in, until its words bring it. Gives its number. */
     addHandedIn: async ({id, thread_id: thread}: Run, {url, hash}: Passed): Promise<number> =>
       (await first<{id: number}>(`INSERT INTO claude_pictures (thread_id, event_id, url, hash) VALUES (?, ${HANDED_IN('?')}, ?, ?) RETURNING id`, thread, id, url, hash))!.id,
     /** What these words of the session bring, also for the next one in the thread. Null if this session has handed in nothing by that number, or other words have brought it. */
-    bring: ({id: run}: Run, saidId: string, number: number) => first<Passed>(
-      `UPDATE claude_pictures SET event_id = ${SAID_IN('?1', '?2')} WHERE id = ?3 AND event_id IN (${HANDED_IN('?1')}, ${SAID_IN('?1', '?2')}) RETURNING url, hash`, run, saidId, number),
+    bring: ({id: run}: Run, saidId: string, number: number, isPicture: boolean) => first<Passed>(
+      `UPDATE claude_pictures SET event_id = ${SAID_IN('?1', '?2')} WHERE id = ?3 AND event_id IN (${HANDED_IN('?1')}, ${SAID_IN('?1', '?2')}) AND (hash IS NULL) = ?4 RETURNING url, hash`, run, saidId, number, isPicture ? 1 : 0),
     /** All of a thread, in one query, like the others here: there's a limit on how many a call may make. */
     files: (thread: string) => all<{id: number; event_id: string; hash: string | null}>('SELECT id, event_id, hash FROM claude_pictures WHERE thread_id = ? ORDER BY id', thread),
     /** Null unless it was meant for a session in the same thread. */

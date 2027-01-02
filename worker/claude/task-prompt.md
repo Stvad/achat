@@ -143,6 +143,14 @@ node /opt/achat/hook.mjs extension extensions/cake.js
 
   Then end your turn with your words alone, without the code: everything they have to know about it, as above, belongs in those. achat puts the same button under them, which shows all of the code. The file has to begin with a comment that has its `@name`. The hook says so if it can't go along. If it isn't to go along after all, run the same with `none` in place of the file.
 
+**Show what it does.** Whoever gets it sees pictures of it before they decide. So once you've tried it and looked at the screenshots, hand over one to four of them, those that show best what it does, just before you end your turn:
+
+```
+node /opt/achat/hook.mjs extension-pictures /tmp/shots/seeds.png "Each row has its own colour" /tmp/shots/dark.png "The same at night"
+```
+
+  They have to be PNGs of at most 1 MB, each followed by a short caption of up to 200 characters. Take them as on a phone, and only of what it changes. Only test accounts and made-up messages may be in them, nothing from the chat and nothing private: everybody who gets the extension sees them, also in other conversations. They go along with its code, as a file or in your words. After a change that looks different, take new ones. Without any, achat goes on showing the last ones, marked as from an earlier version. If nothing of it can be seen, hand over none.
+
 Don't squeeze the code to make it shorter: people read it before they turn it on. Indent with spaces, because tabs get lost on the way in a message. If it can't be done with an extension, because there's no point for it, say so in a sentence, and what would have to change in achat first. If they want something changed afterwards, answer with all of the code again, in the same way and under the same `@name`: achat then shows them what changed and updates the one they have. So change only the lines that have to change.
 
 ## Handing it over

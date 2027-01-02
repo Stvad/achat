@@ -1,4 +1,4 @@
-import type {CameVersion, ChatApi, ExtensionCode, Fetching, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
+import type {CameVersion, ChatApi, ExtensionCode, ExtensionPicture, Fetching, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {hashOf} from '@/chat/hash'
 import {Another, Gone, Refused} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
@@ -34,6 +34,9 @@ const isCostly = () => {
   const {type, saveData} = (navigator as {connection?: {type?: string; saveData?: boolean}}).connection ?? {}
   return type === 'cellular' || saveData === true
 }
+/** What's shown from before isn't worth more of anybody's time. */
+const PICTURES_MS = 3000
+const asEarlier = (pictures: readonly ExtensionPicture[]): readonly ExtensionPicture[] => pictures.map(picture => ({...picture, isEarlier: true}))
 const LOST = 'The server lost this code. Someone who has it on and may change extensions here can share it again from this page.'
 const CHANGED = 'This changed while you were looking. Take another look.'
 type Carried = NonNullable<OwnExtension['carried']>
@@ -128,7 +131,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const used = new Set(next.extensions.flatMap(each => [...(keepsCopy(each) ? [each.hash] : []), ...(each.previous ? [each.previous.hash] : [])]))
     const code = Object.fromEntries(Object.entries(next.code).filter(([hash]) => used.has(hash)))
     const named = new Set([...used, ...next.extensions.map(({hash}) => hash)])
-    const after: Copy = {...next, code, known: Object.fromEntries([...known].filter(([hash]) => named.has(hash))), longCode: Object.fromEntries(Object.entries(code).filter(([hash]) => long.has(hash)))}
+    const pictures = Object.fromEntries(Object.entries(next.pictures).filter(([hash]) => used.has(hash)))
+    const after: Copy = {...next, code, pictures, known: Object.fromEntries([...known].filter(([hash]) => named.has(hash))), longCode: Object.fromEntries(Object.entries(code).filter(([hash]) => long.has(hash)))}
     let failed: {why: unknown} | null = null
     try {
       localStorage.setItem(place, toStore(after))
@@ -254,7 +258,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     })
   }
   /** Noted before, so that it goes at the next start if nothing names it by then. */
-  const saveAt = async ({save}: ChatApi['ownExtensions'], at: string, source: string, signal?: AbortSignal) => {
+  const saveAt = async ({save}: ChatApi['ownExtensions'], at: string, source: string, signal?: AbortSignal, pictures?: readonly ExtensionPicture[]) => {
     try {
       if (!copy.leftOver.includes(at)) set({leftOver: [...copy.leftOver, at]})
     } catch (error) {
@@ -262,7 +266,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     }
     tried.add(at)
     try {
-      await save(at, source, {signal})
+      await save(at, source, {signal}, pictures)
     } catch (error) {
       if (error instanceof Refused) refused.add(at)
       throw error
@@ -277,7 +281,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const secure = async (own: ChatApi['ownExtensions'], {at, hash}: Kept, isKept: boolean, mayGo: (source: string) => boolean, signal?: AbortSignal) => {
     if (isKept) return void saved.add(at)
     const source = await codeOf(hash)
-    if (source !== null && mayGo(source)) await saveAt(own, at, source, signal)
+    if (source !== null && mayGo(source)) await saveAt(own, at, source, signal, copy.pictures[hash])
   }
   /** Where the code of a conversation's ones is by now, until the list says so. It counts as a change, as every achat has it, and would weigh as much as what
    *  another device decides meanwhile. So it's put in only with the newest list at hand. */
@@ -460,7 +464,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   /** What the person decides counts here at once. The other devices hear of it when they can. With `yes` it's for all places where they have one
    *  with that name, in the same step. */
-  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, {keepFirst = false, yes}: {keepFirst?: boolean; yes?: Yes} = {}) => {
+  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, {keepFirst = false, yes, pictures}: {keepFirst?: boolean; yes?: Yes; pictures?: Copy['pictures']} = {}) => {
     const known = copy.extensions.find(each => each.id === id)
     const now = known ?? {id, ...UNKNOWN}
     waits = 0
@@ -469,7 +473,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const all = known ? copy.extensions.map(each => (each.id === id ? after : each)) : [...copy.extensions, after]
       const extensions = yes ? inAllPlaces(all, yes, id) : all
       if (keepFirst) checkLength(extensions.map(plain))
-      set({code: {...copy.code, ...code}, extensions}, keepFirst)
+      set({code: {...copy.code, ...code}, pictures: {...copy.pictures, ...pictures}, extensions}, keepFirst)
     } finally {
       void sync()
     }
@@ -656,18 +660,25 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     }, {}, {keepFirst: true, yes}))
   }
 
+  /** From the account where this device doesn't know. That says so if it can't be asked. */
+  const picturesOf = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[]> => copy.pictures[hash] ?? (at && chat ? chat.ownExtensions.pictures({at, hash}) : [])
+
   /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one,
    *  as it was on the screen (`onto`): another device can have removed it or changed where it counts. With `isOff`, it's there but
-   *  doesn't run. It's a yes for all places where they have one with this name. */
-  const put = async ({name, source, rooms, from = null, isOff = false}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']; isOff?: boolean}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>, except?: string) => {
+   *  doesn't run. It's a yes for all places where they have one with this name.
+   *  Without `pictures`, those of the one before stay, as what they are. */
+  const put = async ({name, source, rooms, from = null, isOff = false, pictures}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']; isOff?: boolean; pictures?: readonly ExtensionPicture[]}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>, except?: string) => {
     if (!name || !source.trim()) throw new Error('There’s no code here, or it has no name.')
     checkLength(source)
     checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
     const at = crypto.randomUUID()
+    const had = copy.extensions.find(each => each.id === id)
+    const shown = pictures ?? (had ? await within(PICTURES_MS, picturesOf(had), 'That took too long.').catch(() => []) : [])
     await withCopy(source, async (hash, address) => {
       const yes = await forAll({name, hash, from, at}, id, except)
       if (onto && copy.extensions.find(each => each.id === id)?.changes !== onto.changes) throw new Error(CHANGED)
-      decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, stuckIn: now.stuckIn === hash && !isOff ? null : now.stuckIn, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address}, {keepFirst: true, yes})
+      decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, stuckIn: now.stuckIn === hash && !isOff ? null : now.stuckIn, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
+        {keepFirst: true, yes, pictures: {[hash]: pictures || had?.hash === hash ? shown : asEarlier(shown)}})
     })
   }
   /** Of the version that they decided about, whatever the room names now. */
@@ -757,6 +768,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Whether code of it that doesn't run now has run in this page. */
     hasRunOther: (id: string) => runner.hasRunOther(keyOf(id)),
     code: codeOf,
+    pictures: picturesOf,
     hasCode: (hash: string) => hash in copy.code,
     /** The hash of the last code that they know, if it's here, for comparing. */
     agreedHash: (id: string): string | null => {
@@ -801,8 +813,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Puts the version before in the place of the one that's there, which is the one before then. It's off if it was. */
     goBack: async (id: string) => {
       const now = copy.extensions.find(each => each.id === id)
-      const {source, name, from, wasOff: isOff} = await sourceBefore(id)
-      await put({name, source, rooms: now!.rooms, from, isOff}, id, now)
+      const {source, hash, name, from, wasOff: isOff} = await sourceBefore(id)
+      await put({name, source, rooms: now!.rooms, from, isOff, pictures: copy.pictures[hash] ?? []}, id, now)
     },
     /** `offered` is what was on the screen: another device can bring a new version under a finger. `read` is the hash of the code that
      *  the person was shown, for one that's `new` here. */

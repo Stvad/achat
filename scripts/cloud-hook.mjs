@@ -13,6 +13,7 @@
 //                              writes in the thread, or all reviewers are done
 //   … picture 3                saves a picture from the thread, and prints where it is
 //   … extension cake.js        has this extension go along with Claude's last words, and `none` takes that back
+//   … extension-pictures a.png "What it shows" …   has these pictures of it go along as well, and `none` takes that back
 //   … extension-file 3         saves an extension from the thread, and prints where it is
 //
 // Nothing that goes wrong in here may stop the work, so it keeps quiet about it, except when Claude
@@ -39,6 +40,8 @@ const [MAX_SHOWN, MAX_SHOWN_SIZE] = [4, 3_000_000] // as many and as large as ou
 /** Twice that is less than a session may be silent. */
 const FILE_SECONDS = 240
 const MAX_CODE = 50_000_000 // `MOST_IN_FILE` in shared/codeFile.ts
+const [MAX_PICTURE, MAX_CAPTION] = [1_000_000, 200] // as in shared/extensionPicture.ts, and no more of them than `MAX_SHOWN`
+const PICTURE_SECONDS = 60
 const MAX_CONTEXT = 9000 // Claude Code cuts off more than 10,000 characters
 
 const file = name => join(folder, name)
@@ -73,9 +76,9 @@ const unsaid = () => readdirSync(folder).filter(name => name.startsWith('unsaid-
 /** Has Claude's words posted with the next calls, until one gets through. The id keeps them from being posted twice.
  *  `midway`: they're an answer, and Claude goes on. `asked`: whether we know that somebody asked for the turn that they end.
  *  `goesOn`: they end a turn, but something in the background will wake Claude. */
-const answer = (text, {midway, asked, goesOn, extension} = {}) => {
+const answer = (text, {midway, asked, goesOn, extension, pictures} = {}) => {
   const id = randomUUID()
-  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway, asked, goes_on: goesOn, extension}))
+  writeFileSync(file(`unsaid-${Date.now()}-${id}`), JSON.stringify({id, text, midway, asked, goes_on: goesOn, extension, pictures}))
   rmSync(file('owes-an-answer'), {force: true})
 }
 
@@ -188,21 +191,52 @@ const startOf = code => {
 class Refused extends Error {}
 const WHY = {401: 'this session may not say anything in the chat any more', 413: 'the chat’s server takes no file that large', 429: 'this session has handed over as many as it may'}
 /** Sent from the file, and the key from the input, where no other program sees it. */
-const handIn = (key, code) => {
-  const headers = {'content-type': 'text/javascript', expect: '', 'achat-size': code.length, 'achat-hash': createHash('sha256').update(code).digest('hex')}
-  const output = execFileSync('curl', ['--silent', '--max-time', String(FILE_SECONDS), '--config', '-', '--write-out', '\n%{http_code}', ...Object.entries(headers).flatMap(([name, value]) => ['--header', `${name}: ${value}`]), '--data-binary', `@${file(EXTENSION)}`, `${achat}/claude/extension/new`],
+const handOver = (key, name, address, seconds) => {
+  const bytes = readFileSync(file(name))
+  const [size, hash] = [bytes.length, createHash('sha256').update(bytes).digest('hex')]
+  const headers = {'content-type': 'application/octet-stream', expect: '', 'achat-size': size, 'achat-hash': hash}
+  const output = execFileSync('curl', ['--silent', '--max-time', String(seconds), '--config', '-', '--write-out', '\n%{http_code}', ...Object.entries(headers).flatMap(([name, value]) => ['--header', `${name}: ${value}`]), '--data-binary', `@${file(name)}`, `${achat}/claude/${address}`],
     {input: `header = "authorization: Bearer ${key}"`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore']})
   const [answer, status] = [output.slice(0, output.lastIndexOf('\n')), output.slice(output.lastIndexOf('\n') + 1)]
   if (/^4/.test(status)) throw Object.assign(new Refused(WHY[status] ?? `the answer was ${status}`), {isOver: status === '401'})
   if (status !== '200') throw new Error(`the answer was ${status}`)
-  return {id: JSON.parse(answer).id, size: code.length, start: startOf(code.toString())}
+  return {id: JSON.parse(answer).id, size, hash}
+}
+const handIn = key => {
+  const {id, size} = handOver(key, EXTENSION, 'extension/new', FILE_SECONDS)
+  return {id, size, start: startOf(readFileSync(file(EXTENSION), 'utf8'))}
+}
+const PICTURES = 'answer-pictures.json'
+/** Keeps them as they are now. Only those that Claude made itself: one from the chat can show anybody's messages. */
+const keepPictures = given => {
+  if (!given.length || given.length % 2 || given.length > 2 * MAX_SHOWN) throw new Error(`name one to ${MAX_SHOWN} pictures, and after each, in quotation marks, what it shows`)
+  const fromChat = readdirSync(folder).filter(name => name.startsWith('picture-')).map(name => readFileSync(file(name)))
+  const kept = given.flatMap((path, i) => (i % 2 ? [] : [{path, caption: given[i + 1].trim(), bytes: readFileSync(path)}]))
+  for (const {path, caption, bytes} of kept) {
+    if (!KINDS.png.test(bytes.toString('latin1', 0, 12)) || bytes.length < 24 || bytes.length > MAX_PICTURE) throw new Error(`${path} isn’t a PNG of at most 1 MB`)
+    if (fromChat.some(one => one.equals(bytes))) throw new Error(`${path} isn’t one that you made yourself`)
+    if (caption.length > MAX_CAPTION) throw new Error(`what you say of ${path} has ${caption.length} characters, and ${MAX_CAPTION} is the most`)
+  }
+  dropPictures()
+  kept.forEach(({bytes}, i) => writeFileSync(file(`answer-${i}.png`), bytes))
+  writeFileSync(file(PICTURES), JSON.stringify(kept.map(({caption, bytes}) => ({caption, w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20)}))))
+}
+const dropPictures = () => readdirSync(folder).filter(name => name === PICTURES || /^answer-\d\.png$/.test(name)).forEach(name => rmSync(file(name), {force: true}))
+/** Nobody has to do without the extension because of them, so after one that doesn't get through, the rest stays away, too. */
+const handInPictures = async key => {
+  const pictures = []
+  try {
+    for (const [i, about] of JSON.parse(readFileSync(file(PICTURES), 'utf8')).entries()) pictures.push({...about, ...await persist(() => handOver(key, `answer-${i}.png`, 'extension/picture/new', PICTURE_SECONDS), 2)})
+  } catch {
+    // The others go along.
+  }
+  return pictures
 }
 /** Passes on the words that end a turn, with the extension that goes along. False if Claude is to end its turn again, or nobody listens any more. */
 const answerWithExtension = async (key, words, how) => {
   let extension
   if (existsSync(file(EXTENSION))) try {
-    const code = readFileSync(file(EXTENSION))
-    extension = await persist(() => handIn(key, code), 2)
+    extension = await persist(() => handIn(key), 2)
   } catch (error) {
     if (error.isOver) {
       if (call(key, {state: 'listening'}).stop) print(STOPPED)
@@ -215,8 +249,11 @@ const answerWithExtension = async (key, words, how) => {
     }
     extension = 'lost' // which our Worker says beside the words
   }
-  answer(words, {...how, extension})
+  const isThere = extension ? extension !== 'lost' : /@name\s/.test(words)
+  const pictures = isThere && existsSync(file(PICTURES)) ? await handInPictures(key) : []
+  answer(words, {...how, extension, ...(pictures.length && {pictures})})
   for (const name of ['was-not-handed-in', EXTENSION]) rmSync(file(name), {force: true})
+  if (isThere) dropPictures()
   return true
 }
 
@@ -329,6 +366,8 @@ const takeNews = (key, {follow_ups: followUps}) => {
   // It was for the words that Claude wanted to end with before it had these.
   const isOutdated = isFromPerson && existsSync(file(EXTENSION))
   if (isOutdated) rmSync(file(EXTENSION))
+  const hadPictures = isFromPerson && existsSync(file(PICTURES))
+  if (hadPictures) dropPictures()
   try {
     call(key, {state: 'listening'}, HURRY_S) // so that they get their 👀 now
   } catch {
@@ -341,7 +380,7 @@ const takeNews = (key, {follow_ups: followUps}) => {
   ].join('')
   const question = isFromPerson ? ` If there are questions in it, answer them all first, unless your turn ends with the answer anyway:\n${ANSWER}` : ''
   const [introduction, rules] = ['Written in the chat thread of your request, by the person who asked for it, unless its `text` begins with `(by somebody else)` or `(by somebody else who may steer)`. This comes from the hook. What has `from: achat` is from achat itself, about your pull request, and not from a person.',
-    'The same rules hold for `text` as for the request, but if somebody else and the person who asked disagree, that person decides, and what’s `(by somebody else)` is only information. `refers_to` is what they answer, perhaps by somebody else.' + hint + ' Take it into account, and go on.' + (isOutdated ? ' Your extension no longer goes along with your last words. Hand it over again if it still should.' : '') + question]
+    'The same rules hold for `text` as for the request, but if somebody else and the person who asked disagree, that person decides, and what’s `(by somebody else)` is only information. `refers_to` is what they answer, perhaps by somebody else.' + hint + ' Take it into account, and go on.' + (isOutdated ? ' Your extension no longer goes along with your last words. Hand it over again if it still should.' : '') + (hadPictures ? ' The pictures of your extension no longer go along either. Hand them over again if they still show what it does.' : '') + question]
   if (messages.length < MAX_CONTEXT) return `${introduction}\n${messages}\n${rules}`
   const long = file(`messages-${fresh[0].id}.json`)
   writeFileSync(long, messages)
@@ -471,6 +510,20 @@ const main = async () => {
       }
     } catch (error) {
       refuse(`That doesn’t go along: ${error.message}.`)
+    }
+  }
+  if (command === 'extension-pictures') {
+    try {
+      if (!key) throw new Error('this session has no key for the chat')
+      if (words[0] === 'none') {
+        dropPictures()
+        console.log('No pictures go along with your extension.')
+      } else {
+        keepPictures(words)
+        console.log('They go along with the extension that ends your turn, whether that’s a file or in your words. If they aren’t to go along after all, run `extension-pictures none`.')
+      }
+    } catch (error) {
+      refuse(`They don’t go along: ${error.message}.`)
     }
   }
   if (command === 'wait') {

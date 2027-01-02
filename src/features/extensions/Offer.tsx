@@ -7,6 +7,7 @@ import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {lookIn, offer, type Offered, type There} from './offering'
+import {Pictures, SendPictures} from './Pictures'
 import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useElsewhere} from './useCodes'
@@ -25,6 +26,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const [found, setFound] = useState<{asked: object; there: There; offered: Offered} | null>(null)
   const {error, attempt} = useAttempt()
   const [isSending, setSending] = useState(false)
+  const [sendsPictures, setSendsPictures] = useState(true)
   const transfer = useTransfer()
   useEffect(() => {
     if (asked === null) return
@@ -44,12 +46,12 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const known = asked !== null && found?.asked === asked && room ? found.there : null
   const there = known && known.several.length ? {...known, before: known.several.find(({id}) => id === chosen) ?? null} : known
   return {
-    room, there, choose: setChosen, isSending, transfer, error: asked === null ? '' : error,
+    room, there, choose: setChosen, isSending, sendsPictures, setSendsPictures, transfer, error: asked === null ? '' : error,
     send: async (onSent: () => void) => {
       const from = hrefNow()
       setSending(true)
       await attempt(async () => {
-        await offer(chat, extensions, about, found!.offered, there!, transfer.follow) // as it was when they were told what happens
+        await offer(chat, extensions, about, {...found!.offered, pictures: sendsPictures ? offered!.pictures : undefined}, there!, transfer.follow) // as it was when they were told what happens
         onSent()
         if (!isThere && hrefNow() === from) location.hash = panelHref(about.id, PANEL)
       })
@@ -60,7 +62,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
 type Offering = ReturnType<typeof useOffer>
 
 /** `writer` is somebody else whose code it is, as far as achat knows. */
-export const WhatHappens = ({offering: {room, there, error, choose, isSending}, offered: {name, source}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
+export const WhatHappens = ({offering: {room, there, error, choose, isSending, sendsPictures, setSendsPictures}, offered: {name, source, pictures}, writer}: {offering: Offering; offered: Offered; writer: string | null}) => {
   const {own} = useExtensions()
   const elsewhere = useElsewhere(name, source, there?.before && room ? own.ofRooms.idOf(room.id, there.before) : undefined)
   if (!there || !room) return !error && <p className="quiet" role="status">Checking what this chat has…</p>
@@ -79,6 +81,7 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending}, 
       <p className="quiet">Some things work only in your own extensions. If this needs one of them, it won’t work in a chat. Its page there says what doesn’t work.</p>
       {!same && <>
         {writer !== null && <p>They’ll see that you shared it, but not that it came from <Theirs text={writer} />.</p>}
+        {!!pictures?.length && <SendPictures isOn={sendsPictures} disabled={isSending} onChange={setSendsPictures} />}
         <p>{CHECK_FIRST}</p>
         <p><WhoReads room={room} what="All of this code" /></p>
       </>}
@@ -94,7 +97,7 @@ export const OfferButton = ({offering: {isSending, there, send}, label = 'Share'
 )
 
 type About = Omit<Offered, 'source'> & {writer: string | null; load: () => Promise<string | null>}
-const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {roomId: string; about: About; onOther: () => void; onSent: () => void}) => {
+const Ready = ({roomId, about: {load, writer, pictures, ...about}, onOther, onSent}: {roomId: string; about: About; onOther: () => void; onSent: () => void}) => {
   const [offered, setOffered] = useState<Offered | null>(null)
   const loading = useAttempt()
   const prepare = async () => {
@@ -105,11 +108,13 @@ const Ready = ({roomId, about: {load, writer, ...about}, onOther, onSent}: {room
   // Once: what's shown is what will be offered.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void loading.attempt(prepare), [])
-  const offering = useOffer(roomId, offered)
+  const withPictures = offered && {...offered, pictures}
+  const offering = useOffer(roomId, withPictures)
   const error = loading.error || offering.error
   return (
     <>
-      {offered && <WhatHappens offering={offering} offered={offered} writer={writer} />}
+      {pictures && <Pictures pictures={pictures} />}
+      {withPictures && <WhatHappens offering={offering} offered={withPictures} writer={writer} />}
       {offered && offering.there && <Code source={offered.source} isFolded />}
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}

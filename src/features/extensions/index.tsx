@@ -19,6 +19,8 @@ import {CalledOff, Progress, useTransfer} from './transfer'
 import {useUnsentCode} from './unsent'
 import {fromOf, isNextOf} from './versions'
 import {useOrder} from './useOrder'
+import {Pictures} from './Pictures'
+import {useRoomPictures} from './usePictures'
 import {ForEveryone} from './ForEveryone'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
@@ -92,6 +94,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const source = !shown || (shown.before?.isNext && isLooking) ? null : isCopy ? shown.approved : shown.code.source
   const {name, description} = readClaims(source ?? '')
   const id = extensions.own.ofRooms.idOf(roomId, extension)
+  const pictures = useRoomPictures(roomId, extension, shown?.code)
   /** It's compared only while they decide about it. */
   const before = isTheirsOn ? shown?.before ?? null : null
   /** Their own of this name that works here, while the chat's isn't on for them. */
@@ -137,7 +140,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   }
   const makeOwn = () => {
     const {writtenBy, writer, encrypted, trustIssue} = shown!.code
-    void fillIn(wholeChat, extensions.own.list(), {source: source!, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!, isOnlyHere: shown!.isLost}, here: roomId, onlyIn: roomId})
+    void fillIn(wholeChat, extensions.own.list(), {source: source!, pictures, from: {name: writtenBy, ...writer, encrypted, trustIssue, original: source!, isOnlyHere: shown!.isLost}, here: roomId, onlyIn: roomId})
   }
   const settled = useSettled<HTMLDivElement>() // “Turn off” comes where “Keep mine” was
   const mayKeep = state.kind === 'changed' && isTheirsOn
@@ -147,6 +150,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
     <section>
       <h3>{name ? `“${name}”` : source === null ? 'An extension' : 'An extension without a name'}</h3>
       {description && <Claim title="What the author says">{description}</Claim>}
+      {source !== null && <Pictures pictures={pictures} />}
       {!hasNewer && <p role="status">{hasMine ? 'You have this version.' : statusOf(isMineOther ? {kind: 'changed', theirs: {kind: 'on', problems: []}} : state, {isShown: true, isNext: before?.isNext})}</p>}
       {isTaking && !isOn && !hasNewer && source !== null && <p>You chose to update without asking, but achat couldn’t confirm this version. So it asks.</p>}
       {isMaybeOlder && <p><b>achat can’t tell whether this is newer than yours.</b> It may be older, or you may have missed versions in between.</p>}

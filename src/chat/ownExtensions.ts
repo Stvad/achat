@@ -1,6 +1,7 @@
 import type {CameVersion, ChatApi, OwnExtension} from './api'
 import {addressOf, createCodeFiles, fitsInEvent, parseCodeFile} from './codeFiles'
 import type {ChatCore} from './core'
+import {parsePictures, withPictures} from './extensionPictures'
 import {hashOf} from './hash'
 import {fieldsOf} from './raw'
 import {askSealed, saveSealed} from './sealed'
@@ -80,10 +81,11 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
   const entry = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>) => {
     const {state, content, can_seal} = await askSealed(account, codeAt(at))
     if (state === 'locked' || !can_seal) throw new Error(LOCKED) // it may be there
-    const {source, file} = fieldsOf(state === 'sealed' ? content : null)
-    if (isText(source)) return await hashOf(source) === hash ? {source} : null
+    const {source, file, pictures: shown} = fieldsOf(state === 'sealed' ? content : null)
+    const pictures = parsePictures(shown)
+    if (isText(source)) return await hashOf(source) === hash ? {source, pictures} : null
     const kept = parseCodeFile(file)
-    return kept?.hash === hash ? {file: kept} : null
+    return kept?.hash === hash ? {file: kept, pictures} : null
   }
   return {
     list: saved.whole,
@@ -98,15 +100,17 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
       // Not knowing isn't a no, or each start without a good connection would upload it again.
       return !!kept && (!kept.file || await core.engine.hasMedia(addressOf(kept.file)) !== false)
     },
-    save: async (at, source, following) => {
+    pictures: async from => (await entry(from))?.pictures ?? [],
+    save: async (at, source, following, pictures) => {
       checkLength(source)
       const place = codeAt(at)
       let asked = await askSealed(account, place)
-      if (!isLong(source)) return saveSealed(account, place, {source}, asked, LOCKED)
+      const shown = pictures ?? parsePictures(fieldsOf(asked.state === 'sealed' ? asked.content : null).pictures)
+      if (!isLong(source)) return saveSealed(account, place, withPictures({source}, shown), asked, LOCKED)
       if (!asked.can_seal) throw new Error(LOCKED) // before minutes of uploading
       const file = await files.keep(source, true, following)
       asked = await askSealed(account, place)
-      await saveSealed(account, place, {file}, asked, LOCKED)
+      await saveSealed(account, place, withPictures({file}, shown), asked, LOCKED)
     },
     forget: async at => void await account.setData({event_type: codeAt(at), content: {}}), // Matrix can't delete it
     dropUnreadable: saved.dropUnreadable,

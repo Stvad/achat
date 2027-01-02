@@ -36,6 +36,7 @@ import {createOutbox} from './outbox'
 import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
 import {createExtensionFiles} from './extensionFiles'
+import {createExtensionPictures} from './extensionPictures'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
@@ -396,6 +397,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const outbox = createOutbox(core, {...loaded, edits})
   const uploads = createUploads(core, loaded)
   const deliveries = createDeliveries(core, loaded)
+  const extensionFiles = createExtensionFiles(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe,
     version: () => version,
@@ -455,7 +457,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     roomExtensions: createRoomExtensions(core),
     replaced,
     ownExtensions: createOwnExtensions(core),
-    extensionFiles: createExtensionFiles(core),
+    extensionFiles,
+    extensionPictures: createExtensionPictures(core, extensionFiles),
     arrivals: createArrivals(core),
     answers: createAnswers(unguarded, checkMayWrite),
     ownProfile: createOwnProfile(core),

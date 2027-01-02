@@ -5,6 +5,7 @@ import type {ChatCore} from './core'
 import {Gone} from './codeFiles'
 import {keepFiles} from './codeFiles.testing'
 import {fakeEngine} from './engine.testing'
+import {pictureOf} from './extensionPictures.testing'
 import {createOwnExtensions} from './ownExtensions'
 
 const LIST = 'dev.achat.extensions'
@@ -62,6 +63,25 @@ it('gives exactly the code that’s asked for, and none that the server could ha
   kept.set(place, code)
   await own.forget('p1')
   await expect(own.load(from)).rejects.toThrow('doesn’t have its code yet')
+})
+
+it('has the pictures beside the code, which stay when only the code is saved again, and go if it gets too long with them', async () => {
+  const {device, kept} = setUp()
+  const own = device()
+  const pictures = [await pictureOf(new Uint8Array([1]), undefined, {caption: 'x'.repeat(200)})]
+  const from = (at: string, source: string) => ({at, hash: createHash('sha256').update(source).digest('hex')})
+  const [LONG, TIGHT] = ['x'.repeat(50_000), 'x'.repeat(44_900)]
+  for (const [at, source] of [['p1', 'code'], ['p2', LONG]]) {
+    await own.save(at, source, {}, pictures)
+    await own.save(at, source)
+    expect(await own.pictures(from(at, source))).toEqual(pictures)
+    expect(await own.load(from(at, source))).toBe(source)
+  }
+  expect(await own.pictures(from('p1', 'other'))).toEqual([])
+  await own.save('p1', 'code', {}, [])
+  expect(await own.pictures(from('p1', 'code'))).toEqual([])
+  await own.save('p3', TIGHT, {}, pictures)
+  expect(kept.get('dev.achat.extension.p3')?.content).toEqual({source: TIGHT})
 })
 
 it('leaves out entries it can’t make sense of, above all about where they may run', async () => {

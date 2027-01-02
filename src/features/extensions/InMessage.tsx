@@ -1,15 +1,16 @@
 import {useEffect, useMemo, useState, type ReactNode} from 'react'
 import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import {panelHref, screenHref} from '@/app/route'
-import type {Fetching, Message, TrustIssue} from '@/chat/api'
+import type {ExtensionPicture, Fetching, Message, TrustIssue} from '@/chat/api'
 import {inMB, LARGE} from '../../../shared/codeFile'
 import {besidesQuotes, extensionsIn, isSameCode, isSameName, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {useRoomNames} from '../roomNames'
 import {Back} from './Back'
-import {inTime} from './inTime'
+import {inTime, SOON_MS} from './inTime'
 import {fillIn, SCREEN} from './Own'
 import {OFF, PANEL, Theirs} from './Shown'
+import {InMessagePictures} from './Pictures'
 import {Progress, useTransfer} from './transfer'
 import {useCodes, useKnownRooms, useMayChange} from './useCodes'
 import {standingOf} from './versions'
@@ -62,15 +63,19 @@ const Version = ({brought, message, words}: {brought: Brought; message: Message;
   const {busy, error, attempt} = useAttempt()
   /** Whoever goes elsewhere while a file is fetched stays there: that ends it. */
   const transfer = useTransfer()
-  const open = (source: string, trustIssue: TrustIssue | null) => void fillIn(chat, own.list(), {
-    source, here: roomId, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(words), original: source, sentAt, isMessageChanged: edited},
+  const open = (source: string, trustIssue: TrustIssue | null, pictures: readonly ExtensionPicture[]) => void fillIn(chat, own.list(), {
+    source, pictures, here: roomId, from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue, besides: besidesQuotes(words), original: source, sentAt, isMessageChanged: edited},
     updating: found?.extension.carried ? {roomId: found.extension.carried.roomId, id: found.extension.id} : undefined,
   })
   const {source} = brought
-  const press = () => (typeof source === 'string' ? open(source, message.trustIssue) : void attempt(async () => {
-    const found = await transfer.follow(following => source.load({...following, most: source.size}))
-    open(found.source, worse(message.trustIssue, found.trustIssue))
-  }))
+  const press = () => void attempt(async () => {
+    const here = location.hash
+    const [code, pictures] = await Promise.all([
+      typeof source === 'string' ? {source, trustIssue: null} : transfer.follow(following => source.load({...following, most: source.size})),
+      inTime(chat.extensionPictures.in(message), SOON_MS).catch(() => []),
+    ])
+    if (location.hash === here) open(code.source, worse(message.trustIssue, code.trustIssue), pictures)
+  })
   const button = (label: ReactNode) => <button className="chip" disabled={busy} onClick={press}>{busy ? 'One moment…' : <>{label}{typeof source !== 'string' && source.size > LARGE && ` (${inMB(source.size)})`}</>}</button>
   const problem = <><Progress transfer={transfer} />{error && <span className="error" role="alert">{error}</span>}</>
   if (!found) return <p className="extension-version" data-unknown={found === undefined || undefined}>{button('Look at this extension')}{problem}</p>
@@ -114,14 +119,14 @@ const useInFile = (message: Message): Brought | null => {
 const InFile = ({message}: {message: Message}) => {
   const words = message.caption ?? ''
   const brought = useInFile(message)
-  return brought && !extensionsIn(words).length && <Version brought={brought} message={message} words={words} />
+  return brought && !extensionsIn(words).length && <><InMessagePictures message={message} /><Version brought={brought} message={message} words={words} /></>
 }
 const InText = ({message, message: {body}}: {message: Message}) => {
   const brought = useMemo((): Brought | null => {
     const [source, another] = extensionsIn(body)
     return source === undefined || another !== undefined ? null : {name: readClaims(source).name, isSame: (_, code) => code !== null && isSameCode(code, source), source}
   }, [body])
-  return brought && <Version brought={brought} message={message} words={body} />
+  return brought && <><InMessagePictures message={message} /><Version brought={brought} message={message} words={body} /></>
 }
 
 /** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */

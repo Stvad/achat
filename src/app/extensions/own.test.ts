@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {Another, Refused} from '@/chat/codeFiles'
+import {pictureOf} from '@/chat/extensionPictures.testing'
 import {hashOf} from '@/chat/hash'
 import {Larger} from '../../../shared/codeFile'
 import {forgetExtensions} from './code'
@@ -2530,5 +2531,72 @@ describe('long code, which the account has as a file', () => {
     extensions.turnOff(ROOM, poll)
     await settle()
     expect(places()).toEqual([])
+  })
+})
+
+describe('pictures of one’s own', () => {
+  const seeds = () => pictureOf(new Uint8Array([1]), undefined, {caption: 'Seeds'})
+  const earlier = {isEarlier: true}
+
+  it('are on the person’s other devices, and not in the list', async () => {
+    const [phone, tablet] = [account.createDevice(), account.createDevice()]
+    const pictures = [await seeds()]
+    await (await phone.open()).own.put({...put('code'), pictures}, 'one')
+    await settle()
+    expect(JSON.stringify(account.server.lists)).not.toContain('Seeds')
+    const there = await tablet.open()
+    await agree(there)
+    expect(await there.own.pictures(shownIn(there))).toEqual(pictures)
+  })
+
+  it('are there at once, and get to the account once there’s a connection, also after achat was closed', async () => {
+    const phone = account.createDevice()
+    const pictures = [await seeds()]
+    account.server.online = false
+    const first = await phone.open()
+    await first.own.put({...put('code'), pictures}, 'one')
+    expect(await first.own.pictures(shownIn(first))).toEqual(pictures)
+    account.server.online = true
+    const {own} = await phone.open()
+    await settle()
+    expect(account.server.pictures.get(shownIn({own}).at)).toEqual(pictures)
+  })
+
+  it('stay with a version that comes without any, as what they are, until one brings its own', async () => {
+    const {phone, tablet} = await sharing()
+    const pictures = [await seeds()]
+    const first = await phone.open()
+    await first.own.put({...put('2'), pictures}, 'one')
+    await settle()
+    const there = await tablet.open()
+    await there.own.put(put('3'), 'one') // which this device has to ask the account about
+    expect(await there.own.pictures(shownIn(there))).toEqual([{...pictures[0], ...earlier}])
+    await there.own.put(put('4'), 'one')
+    expect(await there.own.pictures(shownIn(there))).toEqual([{...pictures[0], ...earlier}])
+    const others = [{...pictures[0], caption: 'More'}]
+    await there.own.put({...put('5'), pictures: others}, 'one')
+    expect(await there.own.pictures(shownIn(there))).toEqual(others)
+  })
+
+  it('are those of the version that somebody goes back to, and not those of the one they leave', async () => {
+    const {own} = await account.createDevice().open()
+    const pictures = [await seeds()]
+    await own.put(put('1'), 'one')
+    await own.put({...put('2'), pictures}, 'one')
+    await own.goBack('one')
+    expect(await own.pictures(shownIn({own}))).toEqual([])
+    await own.goBack('one')
+    expect(await own.pictures(shownIn({own}))).toEqual(pictures)
+  })
+
+  it('don’t keep a new version waiting while the account doesn’t answer', async () => {
+    const {tablet} = await sharing()
+    const {own} = await tablet.open()
+    vi.useFakeTimers()
+    vi.spyOn(account.chat.ownExtensions, 'pictures').mockReturnValue(new Promise(() => {}))
+    const putting = own.put(put('2'), 'one')
+    await vi.advanceTimersByTimeAsync(3000)
+    await putting
+    expect(shownIn({own}).name).toBe('2')
   })
 })
