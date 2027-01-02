@@ -2,7 +2,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {createEngineChat} from './engineChat'
 import {fakeEngine, item, offline, refusal, tooOften} from './engine.testing'
-import {createValues} from './values'
+import {createValues, withoutOurs} from './values'
 
 const ROOM = '!r:x'
 const [ME, BEA, CEM] = ['@me:x', '@bea:x', '@cem:x']
@@ -364,6 +364,27 @@ it('keeps what another device set, if the answer to an older send comes later', 
   answer.resolve('$one')
   await put
   expect(of()).toEqual([[ME, 9]])
+})
+
+it('says with each that it’s no sign of having read anything', async () => {
+  const {values, sendRawEvent} = open()
+  await values.put(ROOM, 'n', 1)
+  expect(sendRawEvent.mock.calls[0][0].content).toMatchObject({'dev.achat.by_extension': {}})
+})
+
+it('gives extensions all but what achat says itself, which can be longer', async () => {
+  const [ours, long] = ['dev.achat.extensions', 'x'.repeat(4000)]
+  const {values, of, sent} = open([event(BEA, {n: {[BEA]: 1}, [ours]: {[BEA]: long}})])
+  const given = withoutOurs(values)
+  expect([given.of(ROOM, ours), given.of(ROOM, 'n')]).toEqual([null, null])
+  await settle()
+  expect([given.of(ROOM, ours), given.of(ROOM, 'n'), of(ours)]).toEqual([[], [{personId: BEA, value: 1}], [[BEA, long]]])
+  await expect(given.put(ROOM, ours, 'x')).rejects.toThrow('only for achat itself')
+  await expect(given.put(ROOM, 'n', long)).rejects.toThrow('at most 1000 characters')
+  await expect(values.put(ROOM, ours, `${long}x`)).rejects.toThrow('at most 4000 characters')
+  expect(sent()).toEqual([])
+  await given.put(ROOM, 'n', 2)
+  expect(sent(), 'and hands it on').toEqual([{n: {[ME]: 2, [BEA]: 1}, [ours]: {[BEA]: long}}])
 })
 
 it('sends nothing after signing out', async () => {

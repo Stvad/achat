@@ -2,8 +2,8 @@ import type {Arrival, ChatApi} from './api'
 import {contentOf, fields, type ChatCore} from './core'
 import {threadIn} from './lockedReplies'
 
-/** On a message that an extension sent without anybody tapping something. */
-const MARK = 'dev.achat.by_extension'
+/** On a message that an extension sent without anybody tapping something. The engine doesn't take one with it for a sign that its sender has read anything. */
+export const MARK = 'dev.achat.by_extension'
 const MOST_LETTERS = 2000
 const LONGEST_NAME = 60
 

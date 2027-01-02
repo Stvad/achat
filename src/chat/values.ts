@@ -1,5 +1,6 @@
 import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
+import {MARK} from './answers'
 import type {ChatApi, PersonValue} from './api'
 import {isRefused, type ChatCore} from './core'
 import {handOut} from './handedOut'
@@ -13,8 +14,14 @@ export const VALUE = 'dev.achat.value'
  * (docs/decisions/0028-values-that-people-share.md).
  */
 const RELATION = 'm.replace'
+/** The engine takes whatever somebody sends for having read all before it, except with this (`answers.ts`). One of these can go out while nobody reads. */
+const READS_NOTHING = {[MARK]: {}}
 const PAGE = 100
 const [LONGEST_NAME, LONGEST_VALUE] = [100, 1000]
+/** What achat says itself begins with this (`whoHas.ts`). No extension may set or read it, or one could pass its own words off as achat's. */
+const OURS = 'dev.achat.'
+const isOurs = (name: unknown) => typeof name === 'string' && name.startsWith(OURS)
+const LONGEST_OF_OURS = 4000
 /** An event may have 64 KB, and encrypting makes it a third longer. */
 const MOST_BYTES = 45_000
 /** Synapse lets nobody send faster than that for long, and messages count for that, too. */
@@ -38,14 +45,15 @@ type Values = Map<string, Map<string, Known>>
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 const isName = (value: unknown): value is string => isText(value) && value.length <= LONGEST_NAME
-const isValue = (value: unknown): value is Value => (typeof value === 'string' ? value.length <= LONGEST_VALUE : typeof value === 'boolean' || Number.isFinite(value))
+const longestOf = (name: string) => (isOurs(name) ? LONGEST_OF_OURS : LONGEST_VALUE)
+const isValueOf = (name: string, value: unknown): value is Value => (typeof value === 'string' ? value.length <= longestOf(name) : typeof value === 'boolean' || Number.isFinite(value))
 
 /** As JSON in a text, because an event can't have a number such as 1.5. */
 const written = ({at, value}: Known) => JSON.stringify([at, value])
-const read = (text: unknown): Pick<Known, 'at' | 'value'> | null => {
+const read = (name: string, text: unknown): Pick<Known, 'at' | 'value'> | null => {
   try {
     const [at, value] = JSON.parse(text as string) as unknown[]
-    return Number.isSafeInteger(at) && isValue(value) ? {at: at as number, value} : null
+    return Number.isSafeInteger(at) && isValueOf(name, value) ? {at: at as number, value} : null
   } catch {
     return null
   }
@@ -68,7 +76,7 @@ export const learnFrom = (values: Values, event: unknown) => {
   for (const [name, byPerson] of Object.entries(fieldsOf(fieldsOf(content).values))) {
     if (!isName(name)) continue
     for (const [person, text] of Object.entries(fieldsOf(byPerson))) {
-      const found = read(text)
+      const found = read(name, text)
       if (found) learn(values, name, person, {...found, isOwnWord: person === sender})
     }
   }
@@ -228,7 +236,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       }
       const content = toContent(values, userId)
       const relation = {rel_type: RELATION, event_id: await beginningOf(engine, roomId)}
-      await within(SEND_MS, messages.sendRawEvent({room_id: roomId, event_type: VALUE, content: {...content, 'm.relates_to': relation}}), 'This couldn’t be sent in time.')
+      await within(SEND_MS, messages.sendRawEvent({room_id: roomId, event_type: VALUE, content: {...content, 'm.relates_to': relation, ...READS_NOTHING}}), 'This couldn’t be sent in time.')
       learnFrom(room.values, {type: VALUE, sender: userId, content})
     } finally {
       // Unless there's a newer one meanwhile. After a failure, what was there before shows again.
@@ -254,7 +262,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
     },
     put: async (roomId, name, value) => {
       if (!isName(name)) throw new Error(`A value needs a name of at most ${LONGEST_NAME} characters.`)
-      if (!isValue(value)) throw new Error(`Only a number, true, false or a text of at most ${LONGEST_VALUE} characters can be shared.`)
+      if (!isValueOf(name, value)) throw new Error(`Only a number, true, false or a text of at most ${longestOf(name)} characters can be shared.`)
       const room = follow(roomId)
       room.own.set(name, {value})
       show(room)
@@ -273,3 +281,15 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
     },
   }
 }
+
+/** What extensions get of it: all but what achat says itself. */
+export const withoutOurs = ({of, put}: ChatApi['values']): ChatApi['values'] => ({
+  of: (roomId, name) => {
+    const there = of(roomId, name)
+    return there && isOurs(name) ? NONE : there
+  },
+  put: async (roomId, name, value) => {
+    if (isOurs(name)) throw new Error(`A name that begins with “${OURS}” is only for achat itself.`)
+    await put(roomId, name, value)
+  },
+})

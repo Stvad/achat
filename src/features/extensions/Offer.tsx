@@ -8,7 +8,7 @@ import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {JustChanged, lookIn, offer, type Offered, type There} from './offering'
 import {Pictures, SendPictures, useLeftOut} from './Pictures'
-import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs, timesInWords, UPDATES_YOURS} from './Shown'
+import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs, timesInWords, TOLD, UPDATES_YOURS} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useElsewhere} from './useCodes'
 import {momentOf} from './versions'
@@ -95,6 +95,7 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending, s
         : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, shared by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
           : `The chat gets a message.${several.length ? '' : ' Each person decides whether to turn it on.'}`}</p>
       <p>For you it’s on there right away.{elsewhere === 'stays' ? ' Yours stays as it is.' : elsewhere && ` ${UPDATES_YOURS}`}</p>
+      <p>{TOLD}</p>
       {unread > 0 && <p>achat can’t read {unread === 1 ? 'one of this chat’s extensions. If it’s' : `${unread} extensions in this chat. If one of them is`} “<Theirs text={name} />” too, the chat will have it twice.</p>}
       {isLess && <p>Part of this works only in your own extensions, and not in a chat’s. Its page there says what.</p>}
       {!same && <>

@@ -873,6 +873,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     },
     /** Null when there's nothing to agree to. */
     asking,
+    /** Whether the account's list was there since achat started, and this device goes by it. */
+    isFollowing: () => hasHeard && !asking(),
     /** Whether this device followed a list of the account before. That can get another one, and then it asks again. */
     hasFollowed: () => (copy.follows?.revision ?? 0) > 0,
     isPutOff: () => copy.notNow === account()?.id,
@@ -1051,6 +1053,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       has: (roomId: string, {id}: Pick<RoomExtension, 'id'>): boolean | undefined => idsIn(roomId)?.includes(id),
       /** Theirs, where the room is getting another version and nobody knows yet which one that is. */
       betweenVersions: (roomId: string): readonly RoomExtension[] => decidedIn(roomId).flatMap(({carried}) => (inOpened(carried!) ? [] : {id: carried!.id, eventId: carried!.eventId, addedBy: ''})),
+      /** What the person has on of each room that they decided anything about, as their account has it, so that all of their devices say the same: whichever version, and the
+       *  message that has it. Without what a room surely doesn't have any more. Null where this device waits for their word on one that the others may have on. */
+      inUse: (): ReadonlyMap<string, ReadonlyMap<string, string | null> | null> => {
+        const byRoom = Map.groupBy(copy.extensions.filter(each => each.carried && !isGone(each.carried) && idsIn(each.carried.roomId)?.includes(each.carried.id) !== false), each => each.carried!.roomId)
+        return new Map([...byRoom].map(([roomId, all]) => [roomId, all.some(({unseen}) => unseen) ? null
+          : new Map(all.map(each => [each.carried!.id, isOn(each) && hasAgreedCode(each) ? each.carried!.eventId : null]))]))
+      },
       /** What each room that was opened carries, as far as this knows. */
       opened: (): ReadonlyMap<string, readonly RoomExtension[]> => new Map(carriedBy),
       /** Runs what the room carries and the person agreed to, and nothing else there. */

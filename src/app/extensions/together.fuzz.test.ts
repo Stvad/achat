@@ -13,7 +13,7 @@ import {createAccount, createRecord} from './own.testing'
 import {createExtensions} from './running'
 
 // Two devices of one person, open at the same time, that hear of the account's changes late, one after the other, while
-// the server now and then refuses to save. In the end both have every decision, the account has all the code, and it's quiet.
+// the server now and then refuses to save. In the end both have every decision, the account has all the code, the conversation knows what's on there, and it's quiet.
 
 const LIST = 'dev.achat.extensions'
 const step = fc.record({
@@ -29,6 +29,9 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
   /** Everything that was saved in the account, in that order. */
   const saved: {type: string; state: 'sealed' | 'plain'; content: unknown}[] = []
   let refuses = false
+  /** What the conversation was told last that they have on there, if anything. */
+  let told: ReadonlyMap<string, string> | undefined
+  let timesTold = 0
   /** Of the extension that a room carries. */
   let version = 1
   const carried = () => ({id: 'poll', eventId: `$${version}`, addedBy: '@bob:x'})
@@ -53,11 +56,42 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       session: {syncStatus: async () => ({state: 'live'})},
     })
     const changed = async () => void setImmediate(() => listeners.forEach(listener => listener()))
+    /** What it's just telling, which shows at once (`src/chat/values.ts`). One goes out after the other, and only the last of those that wait. */
+    let telling: ReadonlyMap<string, string> | undefined
+    let before = Promise.resolve()
+    const whoHas = {
+      in: () => new Map((telling ?? told) && [['@me:x', (telling ?? told)!]]),
+      tell: (_: string, on: ReadonlyMap<string, string>) => {
+        telling = on
+        const sending = before.then(async () => {
+          if (telling !== on) return
+          await wait(1)
+          try {
+            if (refuses) throw new Error('refused')
+            told = on
+            timesTold++
+          } finally {
+            if (telling === on) telling = undefined
+            await changed()
+          }
+        })
+        before = sending.catch(() => {})
+        return sending
+      },
+    }
     const ownExtensions = createOwnExtensions({engine, changed, onDispose: () => {}} as unknown as ChatCore)
     const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId, safe: false, load: async () => ({default: () => []})})
-    const disconnect = extensions.connect(standIn({ownExtensions, roomExtensions: {list: roomId => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_, {eventId}) => ({source: eventId}), look: async () => ({hash: '', name: null})}, roomSettings: {isOpenToAll: () => false}, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))}))
+    let isLive = true
+    const disconnect = extensions.connect(standIn({ownExtensions, whoHas, live: () => isLive, room: id => ({id, invited: false, replaced: false, unreadInRoom: 0, quietNews: false, newOnlyInThreads: 0}), roomExtensions: {list: roomId => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_, {eventId}) => ({source: eventId}), look: async () => ({hash: '', name: null})}, roomSettings: {isOpenToAll: () => false}, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))}))
     return {
       own: extensions.own, extensions,
+      /** The connection is gone for a moment, and back. */
+      reconnect: async () => {
+        for (isLive of [false, true]) {
+          await changed()
+          await wait(2)
+        }
+      },
       hear: (count = Infinity) => {
         heard = Math.min(saved.length, heard + count)
         emit({type: 'account_data_changed', event_type: LIST})
@@ -121,16 +155,18 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     }
     refuses = false
     dispatchEvent(new Event('online'))
+    for (const {reconnect} of devices) await reconnect()
     let quiet = 0
     for (let round = 0; round < 60 && quiet < 4; round++) {
-      const before = saved.length
+      const before = saved.length + timesTold
       await hearAll()
       for (const {own} of devices) await own.settled()
-      quiet = saved.length === before ? quiet + 1 : 0
+      quiet = saved.length + timesTold === before ? quiet + 1 : 0
     }
     expect(quiet, 'quiet at last').toBe(4)
     const known = (own: typeof phone.own) => own.whole().map(({id, hash, rooms, removed, offs, kept}) => JSON.stringify([id, hash, rooms, removed, isOn({offs}), kept])).sort()
     const last = phone.own.whole().find(({id}) => id === `${ROOM} poll`)
+    expect(told?.get('poll'), 'what the conversation knows').toBe(last && isOn(last) && last.hash ? last.carried!.eventId : undefined)
     const expected = !last ? 'new' : last.carried!.eventId !== carried().eventId ? last.kept === carried().eventId && isOn(last) && last.hash ? 'kept' : 'changed' : isOn(last) && last.hash ? 'failed' : 'off' // its code does nothing
     for (const {own, extensions} of devices) {
       // A yes that comes in an older list has to be asked about: the server could have made that up from old ones.

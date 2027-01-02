@@ -24,6 +24,7 @@ import {Pictures} from './Pictures'
 import {useRoomPictures} from './usePictures'
 import {CodeId} from './ShowCodeId'
 import {Versions} from './VersionList'
+import {WhoHas} from './WhoHas'
 import {ForEveryone} from './ForEveryone'
 import {AddHere} from './AddHere'
 import {JustForYou} from './JustForYou'
@@ -33,7 +34,7 @@ import {LookPage} from './Look'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
 import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, Untold} from './Own'
 import {Review, type Proposal} from './Review'
-import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, FromAnother, Heading, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, LOOK, lookHref, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, timesInWords, UPDATES_YOURS} from './Shown'
+import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, FromAnother, Heading, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, LOOK, lookHref, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, timesInWords, TOLD, UPDATES_YOURS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -203,6 +204,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {hasMine && state.kind === 'off' && <p>{['on', 'starting'].includes(stateOfMine!.kind) ? `It’s still on here, because you have it ${mine.rooms ? 'as your own' : 'in every chat'}.` : aboutTheirs(stateOfMine!)} <a className="chip" href={screenHref(SCREEN)}>Your extensions</a></p>}
       {isTaking && !isOn && !hasNewer && source !== null && <p>You chose to update without asking, but achat couldn’t confirm this version. So it asks.</p>}
       {isMaybeOlder && <p><b>achat can’t tell whether this is newer than yours.</b> It may be older, or you may have missed versions in between.</p>}
+      <WhoHas roomId={roomId} extension={extension} />
       {theirs?.kind !== 'on' && <Notes state={stateOfTheirs(state)} />}
       {(isUsed ? hasRunOther : hasRun) && <StillRuns isNewer={isUsed} />}
       {waiting && <WaitingHere key={waiting.carried!.eventId} roomId={roomId} theirs={waiting} />}
@@ -229,7 +231,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           <button className="secondary" onClick={() => { setShown(null); void load(LARGE) }}>Show the new one</button>
         </div>
       ) : <>
-        {source !== null && !isOn && <>{isOneStep ? <DangerAsBefore /> : <Danger />}<p>Only this exact code will run.{!(isTaking && before?.isNext) && ' A new version asks you first.'}</p></>}
+        {source !== null && !isOn && <>{isOneStep ? <DangerAsBefore /> : <Danger />}<p>Only this exact code will run.{!(isTaking && before?.isNext) && ' A new version asks you first.'}</p>{!isUsed && <p>{TOLD}</p>}</>}
         {another && <FromAnother than={another.from} />}
         {!isOn && elsewhere === 'updated' && <p>{UPDATES_YOURS}{isForAll && ' On the next page, you choose which other chats get it, too.'}</p>}
         {mayKeep && isUnseen && <p><b>Yours came without asking, and you haven’t looked at it yet.</b></p>}

@@ -81,6 +81,11 @@ export const useHavingOther = (all: readonly {carried: NonNullable<OwnExtension[
     return its && !own.isSameVersion(its, hash) ? [roomId] : []
   })
 }
+/** When these versions of a chat's extension were sent, by the messages that have them. Undefined until that's known, and null for what can't be read. */
+export const useSentAt = (roomId: string, extension: RoomExtension, eventIds: readonly string[]): ReadonlyMap<string, number | null> | undefined => {
+  const {roomExtensions} = useWholeChat()
+  return useEach(eventIds, async eventId => (await roomExtensions.look(roomId, {...extension, eventId})).sentAt ?? null)
+}
 /** What a chat's extensions call themselves, as far as they can be read. Undefined until that's known. */
 export const useNamesIn = (roomId: string, carried: readonly RoomExtension[]): readonly string[] | undefined => {
   const {roomExtensions} = useWholeChat()

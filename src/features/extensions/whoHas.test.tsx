@@ -1,0 +1,186 @@
+import {act} from 'react'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {AppProvider} from '@/app/context'
+import {formatDate, formatTime} from '@/app/dates'
+import {panelsFacet} from '@/app/extensionPoints'
+import {keepCodeHere} from '@/app/extensions/cache.testing'
+import {createExtensions} from '@/app/extensions/running'
+import {SECOND_TAP_MS} from '@/app/settled'
+import {passTime, stopClock} from '@/app/settled.testing'
+import type {ExtensionCode, RoomExtension, RoomPerson} from '@/chat/api'
+import {standIn} from '@/chat/chat.testing'
+import {createDevice} from '@/chat/drafts.testing'
+import {hashOf} from '@/chat/hash'
+import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {readClaims} from '../../../shared/extension'
+import {extensionsFeature} from './index'
+
+const GARDEN = '!garden:x'
+const runtime = resolveFacetRuntimeSync(extensionsFeature)
+const [{Component: Panel}] = runtime.read(panelsFacet)
+const one = (eventId: string): RoomExtension => ({id: 'seeds', eventId, addedBy: '@june:x'})
+const code = (n: number) => `/** @name Seeds */\ncount(${n})`
+const sentAt = (n: number) => Number(new Date(2026, 10, n, 14, 5))
+const momentOf = (n: number) => `${formatDate(sentAt(n), Date.now())}, ${formatTime(sentAt(n))}`
+const person = (name: string, over: Partial<RoomPerson> = {}): RoomPerson => ({id: `@${name.toLowerCase()}:x`, name, me: false, picture: null, role: null, level: 0, invited: false, banned: false, ...over})
+const ME = person('Me', {me: true})
+
+let page: HTMLElement
+let root: Root
+let extensions: ReturnType<typeof createExtensions>
+let list: RoomExtension[]
+let people: RoomPerson[]
+/** What each person's achat says, by their id: the message with their version, or null if they have others on. Null while it isn't known. */
+let said: Record<string, string | null> | null
+let whoHas: ReadonlyMap<string, ReadonlyMap<string, string>> | null
+let version: number
+let moved: () => void
+const listeners = new Set<() => void>()
+const look = async (_: string, {eventId}: {eventId: string}) => {
+  const n = Number(eventId.slice(1))
+  if (!(n > 0)) throw new Error('achat can’t read its code.')
+  const source = code(n)
+  return {
+    source, name: readClaims(source).name, hash: await hashOf(source), size: source.length, writtenBy: 'June', writer: {id: '@june:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null,
+    isAsWritten: true, version: `v${n}`, after: n > 1 ? `v${n - 1}` : null, afterId: n > 1 ? `$${n - 1}` : null, sentAt: sentAt(n), ...(n === 1 && {isFirst: true}),
+  } as ExtensionCode
+}
+const chat = standIn({
+  subscribe: (listener: () => void) => {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  },
+  version: () => version, room: (id: string) => ({id, name: 'Garden club', encrypted: true}), rooms: () => [], drafts: createDevice().reopen(),
+  identities: {of: () => null, look: async () => ({trust: 'none', unconfirmed: []})}, whoHas: {in: () => whoHas},
+  people: {
+    inRoom: async () => people, watch: (_: string, changed: () => void) => {
+      moved = changed
+      return () => { moved = () => {} }
+    },
+  },
+  ownExtensions: {list: () => undefined},
+  roomExtensions: {list: () => list, mayChange: async () => false, forEveryone: async () => ({isOn: false, mayDecide: false}), ask: async () => list, look, load: look},
+})
+const settle = () => act(async () => { for (let i = 0; i < 25; i++) await new Promise(resolve => setTimeout(resolve)) })
+const hear = async () => {
+  version++
+  whoHas = said && new Map(Object.entries(said).map(([id, eventId]) => [id, new Map(eventId === null ? [['tea', '$9']] : [['seeds', eventId]])]))
+  await act(async () => listeners.forEach(listener => listener()))
+  await settle()
+}
+const press = async (name: string) => {
+  passTime(SECOND_TAP_MS)
+  await act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
+  await settle()
+}
+const count = () => page.querySelector('.who p')?.textContent ?? null
+const names = () => [...page.querySelectorAll('.who-has > li')].map(({textContent}) => textContent)
+const show = async () => {
+  await hear()
+  extensions.follow(GARDEN, list)
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel room={chat.room(GARDEN)!} roomId={GARDEN} argument={null} /></AppProvider>))
+  await settle()
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  keepCodeHere()
+  stopClock()
+  localStorage.clear()
+  ;[version, list, people, said] = [0, [one('$3')], [ME, ...['Mira', 'Tom', 'Ana', 'Claude'].map(name => person(name))], {}]
+  extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
+  page = document.body.appendChild(document.createElement('main'))
+  root = createRoot(page)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  extensions.dispose()
+  page.remove()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+it('says how many have it on, and who in which version, with the chat’s first', async () => {
+  said = {'@mira:x': '$3', '@tom:x': '$1', '@ana:x': null}
+  await show()
+  expect(count()).toBe('On for at least 2 of 5 people here.')
+  expect(names()).toEqual([])
+  await act(async () => extensions.turnOn(GARDEN, one('$2'), code(2)))
+  await settle()
+  expect(count(), 'oneself, before the chat has heard of it').toBe('On for at least 3 of 5 people here.')
+  await press('Who has it')
+  expect(names()).toEqual(['This chat’s version: Mira', `Version from ${momentOf(2)}: you`, `Version from ${momentOf(1)}: Tom`, 'Not on: Ana', 'Not known: ClaudeThey haven’t turned on an extension here yet, or use another app or an older achat.'])
+  await press('Hide')
+  expect(names()).toEqual([])
+})
+
+it('goes along with what changes', async () => {
+  people = [ME, person('Mira'), person('Tom')]
+  said = {'@mira:x': '$3', '@tom:x': '$3', '@gone:x': '$3'}
+  await show()
+  await press('Who has it')
+  expect([count(), names()]).toEqual(['On for 2 of 3 people here.', ['This chat’s version: Mira and Tom', 'Not on: you']])
+  said = {...said, '@tom:x': null}
+  await hear()
+  expect([count(), names()]).toEqual(['On for 1 of 3 people here.', ['This chat’s version: Mira', 'Not on: you and Tom']])
+  people = [ME, person('Mira'), person('June', {invited: true})]
+  await act(async () => moved())
+  await settle()
+  expect([count(), names()], 'who left, and who hasn’t come').toEqual(['On for 1 of 2 people here.', ['This chat’s version: Mira', 'Not on: you']])
+  list = [one('$4')]
+  await hear()
+  expect(names()).toEqual([`Version from ${momentOf(3)}: Mira`, 'Not on: you'])
+})
+
+it('says so if it’s on for all or for nobody, and doesn’t take what’s unknown for an off', async () => {
+  people = [ME, person('Mira')]
+  await show()
+  expect(count()).toBe('Nobody here has it on, as far as achat knows.')
+  said = {'@mira:x': null}
+  await hear()
+  expect(count()).toBe('Nobody here has it on.')
+  said = {'@mira:x': '$3'}
+  await act(async () => extensions.turnOn(GARDEN, one('$3'), code(3)))
+  await hear()
+  expect(count()).toBe('On for all 2 people here.')
+})
+
+it('shows nothing while it isn’t known, and where nobody else is', async () => {
+  said = null
+  await show()
+  expect(count()).toBeNull()
+  said = {}
+  people = [ME]
+  await hear()
+  expect(count()).toBeNull()
+})
+
+it('goes on where a version can’t be read, or a name tries to be more than one', async () => {
+  people = [ME, person('Mira', {name: 'Mira\n\u202eNot on: Tom'}), ...Array.from({length: 30}, (_, i) => person(`P${i}`))]
+  said = {'@mira:x': '$none'}
+  await show()
+  await press('Who has it')
+  expect(names()[0]).toMatch(/^Another version: Mira Not on: Tom$/)
+  expect(names().at(-1)).toMatch(/^Not known: P0, .*, P19 and 10 others/)
+})
+
+it('tells in the list of versions who has each, and which one the chat has', async () => {
+  said = {'@mira:x': '$3', '@tom:x': '$1', '@ana:x': '$1'}
+  await show()
+  await press('Versions')
+  const versions = () => [...page.querySelectorAll('.versions > li')].map(each => [each.querySelector('b')!.textContent, / On for (.*?)\./.exec(each.textContent)?.[1]])
+  expect(versions()).toEqual([[`${momentOf(3)}, this chat’s version`, 'Mira'], [momentOf(2), undefined], [momentOf(1), 'Tom and Ana']])
+  list = [one('$4')]
+  await hear()
+  expect(versions().map(([when]) => when), 'another one came meanwhile').toEqual([momentOf(3), momentOf(2), momentOf(1)])
+})
+
+it('says before a yes that the chat will see it, and not to those who have it on', async () => {
+  const says = () => page.textContent.includes('Everyone in this chat can see that you have it on, and which version.')
+  await show()
+  expect(says()).toBe(true)
+  await press('Turn on')
+  expect(says()).toBe(false)
+})
