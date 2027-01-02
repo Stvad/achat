@@ -4,7 +4,7 @@ import {Another, Gone, Refused} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
 import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
-import {beginningOf, isFromSame, isSameName, readClaims, asBeforeSending, asEarlier} from '../../../shared/extension'
+import {beginningOf, isSameName, readClaims, asBeforeSending, asEarlier} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {freeInsteadId, inAllPlaces, withOffsOfChats, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
@@ -714,7 +714,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     return isKnown(shown) ? shown : shown.at && chat ? await askForPictures(chat.ownExtensions, hash, shown) ?? [] : []
   }
   /** Whether those of the version before may stay with one that comes without any: they'd pass for what the author of this one shows. */
-  const keepsPictures = (before: OwnExtension['from'], now: OwnExtension['from']) => !now || now.id === userId || isFromSame(before, now)
+  const keepsPictures = (before: OwnExtension['from'], now: OwnExtension['from']) => !now || now.id === userId || now.id === before?.id
   /** For a version without any: those of the one before it. */
   const earlierOf = (before: Kept | undefined, from: OwnExtension['from']): Shown | undefined => {
     const shown = before && keepsPictures(before.from, from) ? copy.pictures[before.hash] ?? (hasPlace(before) ? {at: before.at, hash: before.hash} : undefined) : undefined
