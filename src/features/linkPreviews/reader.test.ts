@@ -14,13 +14,21 @@ const draw = vi.fn(async (bytes: Uint8Array<ArrayBuffer>) => bytes.buffer)
 const read = async (load: ReturnType<typeof world>, asked: Asked = {address: AT}) => {
   const told: Exclude<Told, string>[] = []
   const error = await readLink(asked, found => void told.push(found), {load, draw}).then(() => null, (error: Error) => error.message)
-  return {told: told.map(each => ('picture' in each ? new TextDecoder().decode(each.picture) : each)), error}
+  return {told: told.map(each => ('picture' in each ? each.picture.byteLength : each)), error}
+}
+/** The beginning of a PNG of that size, which is all that's looked at here. */
+const png = (width: number, height: number) => {
+  const view = new DataView(new ArrayBuffer(24))
+  ;[...'\x89PNG\r\n\x1A\n\0\0\0\rIHDR'].forEach((char, i) => view.setUint8(i, char.charCodeAt(0)))
+  view.setUint32(16, width)
+  view.setUint32(20, height)
+  return new Uint8Array(view.buffer)
 }
 const page = (title: string, picture = '') => `<title>${title}</title>${picture && `<meta property="og:image" content="${picture}">`}`
 
 it('tells the words, and then the picture', async () => {
-  const load = world({[AT]: {body: page('A post', '/a.png')}, 'https://example.org/a.png': {body: 'picture', type: 'image/png'}})
-  expect(await read(load)).toEqual({told: [{title: 'A post', description: ''}, 'picture'], error: null})
+  const load = world({[AT]: {body: page('A post', '/a.png')}, 'https://example.org/a.png': {body: png(800, 400), type: 'image/png'}})
+  expect(await read(load)).toEqual({told: [{title: 'A post', description: ''}, 24], error: null})
   for (const [, how] of load.mock.calls) expect(how).toEqual({credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store'})
 })
 
@@ -74,6 +82,12 @@ it('reads only the beginning of a long page, and no picture that’s too large',
   expect([long.isOver(), large.isOver()]).toEqual([true, true])
   expect(long.taken()).toBeLessThan(1_000_000)
   expect(large.taken()).toBeLessThan(6_000_000)
+})
+
+it.each([['of too many pixels', png(40_000, 40_000)], ['that’s none', 'hello']])('doesn’t unpack a picture %s', async (_, body) => {
+  draw.mockClear()
+  expect((await read(world({[AT]: {body: page('A post', '/a.png')}, 'https://example.org/a.png': {body}}))).told).toEqual([{title: 'A post', description: ''}])
+  expect(draw).not.toHaveBeenCalled()
 })
 
 it.each(['https://10.0.0.1/a.png', 'http://example.org/a.png', 'data:image/png;base64,AAAA'])('doesn’t load a picture from %s', async picture => {

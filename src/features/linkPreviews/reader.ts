@@ -1,3 +1,4 @@
+import {pictureSize} from './pictureSize'
 import {charsetOf, readPage, type PageWords} from './readPage'
 
 /** What to ask, and where in the answer things are: a path such as `owner.avatar_url`. Without `fields` it's a page. */
@@ -11,6 +12,8 @@ export type Told = 'ready' | {title: string; description: string} | {picture: Ar
 /** Most say what's wanted in the first part. The rest isn't loaded. */
 const MOST_OF_PAGE = 600_000
 const MOST_OF_PICTURE = 5_000_000
+/** A small file can unpack into a picture that takes all memory there is. A phone's photo has up to 50 million. */
+const MOST_PIXELS = 50_000_000
 /** Far more than is shown, and than anybody would write. */
 const LONGEST = 1000
 /** Three times as wide as a card shows it, for sharp screens. */
@@ -105,5 +108,9 @@ export const readLink = async (asked: Asked, tell: (told: Exclude<Told, string>)
   const {title, description, picture} = await wordsOf(asked, load)
   const isShown = !!(title.trim() || description.trim())
   if (isShown) tell({title: title.slice(0, LONGEST), description: description.slice(0, LONGEST)})
-  if (picture !== null) tell({picture: await draw(await bytesOf(await ask(picture, load), MOST_OF_PICTURE, false))})
+  if (picture === null) return
+  const bytes = await bytesOf(await ask(picture, load), MOST_OF_PICTURE, false)
+  const size = pictureSize(bytes)
+  if (!size || size.width * size.height > MOST_PIXELS) throw new Error('It’s no picture, or too large.')
+  tell({picture: await draw(bytes)})
 }
