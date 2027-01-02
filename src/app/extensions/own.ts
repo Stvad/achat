@@ -927,7 +927,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (!isOwn(now()) && !copy.code[hash]) throw new Error('This device doesn’t have its code yet.')
       await decideForAll(id, () => {
         const one = now()
-        return isOwn(one) ? {} : {changes: one.changes + BY_HAND}
+        return isOwn(one) ? {} : {changes: one.changes + 2 * BY_HAND}
       })
       const isNeedless = (each: Kept) => copy.extensions.some(other => other !== each && isOwn(other) && isThere(other) && isSameVersion(other.hash, each.hash) && isSameName(other.name, each.name)
         && (mayRunHere(other) || (!isOn(other) && !isOn(each))) && (other.rooms === null || !!each.rooms?.every(roomId => other.rooms!.includes(roomId))))
@@ -1029,8 +1029,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       },
       /** `source` is what the person was shown, and `from` whose message they took it from. It's a yes for all places where they have one with its name.
        *  `version` is which one it is (`ExtensionCode`), and `isNext` if that surely comes after the one they have. Without either the next
-       *  one asks again, and so it does once it was off. One that waits here is on elsewhere, so a yes to it takes back no “Keep mine”. */
-      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {from = null, version, isNext = false, pictures}: {from?: OwnExtension['from']; version?: string; isNext?: boolean; pictures?: readonly ExtensionPicture[]} = {}): Promise<void> => withCopy(source, async (hash, address, checkPress) => {
+       *  one asks again, and so it does once it was off. One that waits here is on elsewhere, so a yes to it (`isWaitingOne`) takes back no “Keep mine”. */
+      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {from = null, version, isNext = false, isWaitingOne = false, pictures}: {from?: OwnExtension['from']; version?: string; isNext?: boolean; isWaitingOne?: boolean; pictures?: readonly ExtensionPicture[]} = {}): Promise<void> => withCopy(source, async (hash, address, checkPress) => {
         const about = {id: idOf(roomId, {id}), carried: {roomId, id, eventId}, hash, rooms: [roomId]}
         const name = readClaims(source).name ?? ''
         const yes = await forAll({name, hash, from, at: crypto.randomUUID()}, about.id)
@@ -1038,13 +1038,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         toCopy.add(about.id)
         decide(about.id, now => {
           const isSame = now.hash === hash && now.carried?.eventId === eventId
+          if (isWaitingOne && !(isSame && isOn(now))) throw new Error(CHANGED) // they've decided about it on another device meanwhile
           if (isSame && version && now.version && version !== now.version) throw new Error('The server now calls this message a different version than before. So achat can’t tell which one it is.')
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
           const kept = isSame && waitsHere(now) ? now.kept : undefined
-          // Once more to the same says little about what they took elsewhere meanwhile, however often they switch it off and on.
-          const isAgain = isSame && !now.came?.some(each => each.version === now.version)
-          // Twice as much after an off, or a “Keep mine” that didn't know of that could bring back what they had switched off.
-          const weight = (isOn(now) ? 1 : 2) * (isAgain ? 1 : BY_HAND)
+          // More than one “Keep mine” that didn't know of it. But once more to the same, or to what waits here, says little about what they decided elsewhere
+          // meanwhile, however often they switch it off and on.
+          const weight = isSame && (waitsHere(now) || !isUntold(now)) ? 1 : 2 * BY_HAND
           return {...about, kept, at: isSame ? now.at : '', stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...next, name, changes: now.changes + weight}
         }, {[hash]: address}, {keepFirst: true, yes, pictures: shownFor({name, hash, from}, about.id, pictures)})
       }, sinceNow(idOf(roomId, {id}))),
