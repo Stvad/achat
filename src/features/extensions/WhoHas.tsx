@@ -4,6 +4,7 @@ import {settle} from '@/app/settled'
 import type {RoomExtension, RoomPerson} from '@/chat/api'
 import {whom} from '../whom'
 import {Theirs} from './Shown'
+import * as texts from './texts'
 import {useSentAt} from './useCodes'
 import {momentOf} from './versions'
 
@@ -72,16 +73,16 @@ const Names = ({people}: {people: readonly RoomPerson[]}) => {
   const more = all.length - MOST_NAMES
   return (
     <ul className="names">
-      {all.slice(0, more > 1 ? MOST_NAMES : Infinity).map(person => <li key={person.id}>{person.me ? 'You' : <Theirs text={calledIn(person)} />}</li>)}
-      {more > 1 && <li className="more">and {more} others</li>}
+      {all.slice(0, more > 1 ? MOST_NAMES : Infinity).map(person => <li key={person.id}>{person.me ? texts.oneself : <Theirs text={calledIn(person)} />}</li>)}
+      {more > 1 && <li className="more">{texts.andMore(more)}</li>}
     </ul>
   )
 }
 
 const inNumbers = ({people, on, unknown}: Who): string => {
   const [n, all] = [[...on.values()].flat().length, people.length]
-  if (!n) return unknown.length ? 'Nobody here has it on, as far as achat knows.' : 'Nobody here has it on.'
-  return n === all ? `On for all ${all} people here.` : `On for ${unknown.length ? 'at least ' : ''}${n} of ${all} people here.`
+  if (!n) return unknown.length ? texts.onForNobodyKnown : texts.onForNobody
+  return n === all ? texts.onForAll(all) : unknown.length ? texts.onForAtLeast(n, all) : texts.onForSome(n, all)
 }
 
 const List = ({roomId, extension, who: {on, off, unknown}}: {roomId: string; extension: RoomExtension; who: Who}) => {
@@ -93,16 +94,16 @@ const List = ({roomId, extension, who: {on, off, unknown}}: {roomId: string; ext
   return (
     <>
       <ul className="uses-which">
-        {now && <li><b>This chat’s version</b><Names people={now} /></li>}
+        {now && <li><b>{texts.chatsVersion}</b><Names people={now} /></li>}
         {some.toSorted(([one], [other]) => at(other) - at(one)).map(([eventId, people]) => {
           const moment = momentOf(at(eventId))
-          return <li key={eventId}><b>{moment ? `Version from ${moment}` : 'Another version'}</b><Names people={people} /></li>
+          return <li key={eventId}><b>{moment ? texts.theirVersionFrom(moment) : texts.unknownVersion}</b><Names people={people} /></li>
         })}
-        {rest.length > 0 && <li><b>Other versions</b><Names people={rest.flatMap(([, people]) => people)} /></li>}
-        {off.length > 0 && <li><b>Not on</b><Names people={off} /></li>}
-        {unknown.length > 0 && <li><b>Not known</b><Names people={unknown} /><small>Their achat hasn’t said. They may not have turned one on here, or use another app.</small></li>}
+        {rest.length > 0 && <li><b>{texts.otherVersions}</b><Names people={rest.flatMap(([, people]) => people)} /></li>}
+        {off.length > 0 && <li><b>{texts.notOn}</b><Names people={off} /></li>}
+        {unknown.length > 0 && <li><b>{texts.notKnown}</b><Names people={unknown} /><small>{texts.notKnownMeans}</small></li>}
       </ul>
-      <p className="quiet">Each person’s achat tells this chat by itself. Nobody can check whether it’s true.</p>
+      <p className="quiet">{texts.nobodyCanCheck}</p>
     </>
   )
 }
@@ -122,7 +123,7 @@ export const WhoHas = ({roomId, extension}: {roomId: string; extension: RoomExte
     <div className="who-uses" ref={place}>
       <div className="where">
         <p>{inNumbers(who)}</p>
-        <button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide' : 'Who has it'}</button>
+        <button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isOpen ? texts.hideWho : texts.whoHasIt}</button>
       </div>
       {isOpen && <List roomId={roomId} extension={extension} who={who} />}
     </div>

@@ -15,6 +15,7 @@ import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
+import * as texts from './texts'
 
 const GARDEN = '!garden:x'
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
@@ -106,14 +107,14 @@ afterEach(async () => {
 it('says how many have it on, and who in which version, with the chat’s first', async () => {
   said = {'@mira:x': '$3', '@tom:x': '$1', '@ana:x': null}
   await show()
-  expect(count()).toBe('On for at least 2 of 5 people here.')
+  expect(count()).toBe(texts.onForAtLeast(2, 5))
   expect(names()).toEqual([])
   await act(async () => extensions.turnOn(GARDEN, one('$2'), code(2)))
   await settle()
-  expect(count(), 'oneself, before the chat has heard of it').toBe('On for at least 3 of 5 people here.')
-  await press('Who has it')
-  expect(names()).toEqual(['This chat’s version: Mira', `Version from ${momentOf(2)}: You`, `Version from ${momentOf(1)}: Tom`, 'Not on: Ana', 'Not known: Claude'])
-  await press('Hide')
+  expect(count(), 'oneself, before the chat has heard of it').toBe(texts.onForAtLeast(3, 5))
+  await press(texts.whoHasIt)
+  expect(names()).toEqual([`${texts.chatsVersion}: Mira`, `${texts.theirVersionFrom(momentOf(2))}: ${texts.oneself}`, `${texts.theirVersionFrom(momentOf(1))}: Tom`, `${texts.notOn}: Ana`, `${texts.notKnown}: Claude`])
+  await press(texts.hideWho)
   expect(names()).toEqual([])
 })
 
@@ -121,18 +122,18 @@ it('goes along with what changes', async () => {
   people = [ME, person('Mira'), person('Tom')]
   said = {'@mira:x': '$3', '@tom:x': '$3', '@gone:x': '$3'}
   await show()
-  await press('Who has it')
-  expect([count(), names()]).toEqual(['On for 2 of 3 people here.', ['This chat’s version: Mira | Tom', 'Not on: You']])
+  await press(texts.whoHasIt)
+  expect([count(), names()]).toEqual([texts.onForSome(2, 3), [`${texts.chatsVersion}: Mira | Tom`, `${texts.notOn}: ${texts.oneself}`]])
   said = {...said, '@tom:x': null}
   await hear()
-  expect([count(), names()]).toEqual(['On for 1 of 3 people here.', ['This chat’s version: Mira', 'Not on: You | Tom']])
+  expect([count(), names()]).toEqual([texts.onForSome(1, 3), [`${texts.chatsVersion}: Mira`, `${texts.notOn}: ${texts.oneself} | Tom`]])
   people = [ME, person('Mira'), person('June', {invited: true})]
   await act(async () => moved())
   await settle()
-  expect([count(), names()], 'who left, and who hasn’t come').toEqual(['On for 1 of 2 people here.', ['This chat’s version: Mira', 'Not on: You']])
+  expect([count(), names()], 'who left, and who hasn’t come').toEqual([texts.onForSome(1, 2), [`${texts.chatsVersion}: Mira`, `${texts.notOn}: ${texts.oneself}`]])
   list = [one('$4')]
   await hear()
-  expect(names()).toEqual([`Version from ${momentOf(3)}: Mira`, 'Not on: You'])
+  expect(names()).toEqual([`${texts.theirVersionFrom(momentOf(3))}: Mira`, `${texts.notOn}: ${texts.oneself}`])
   const [early, late] = [Promise.withResolvers<RoomPerson[]>(), Promise.withResolvers<RoomPerson[]>()]
   vi.spyOn(chat.people, 'inRoom').mockReturnValueOnce(early.promise).mockReturnValueOnce(late.promise)
   moved()
@@ -141,20 +142,20 @@ it('goes along with what changes', async () => {
   await settle()
   early.resolve([ME, person('Mira')])
   await settle()
-  expect(count(), 'an older answer comes last').toBe('On for 1 of 3 people here.')
+  expect(count(), 'an older answer comes last').toBe(texts.onForSome(1, 3))
 })
 
 it('says so if it’s on for all or for nobody, and doesn’t take what’s unknown for an off', async () => {
   people = [ME, person('Mira')]
   await show()
-  expect(count()).toBe('Nobody here has it on, as far as achat knows.')
+  expect(count()).toBe(texts.onForNobodyKnown)
   said = {'@mira:x': null}
   await hear()
-  expect(count()).toBe('Nobody here has it on.')
+  expect(count()).toBe(texts.onForNobody)
   said = {'@mira:x': '$3'}
   await act(async () => extensions.turnOn(GARDEN, one('$3'), code(3)))
   await hear()
-  expect(count()).toBe('On for all 2 people here.')
+  expect(count()).toBe(texts.onForAll(2))
 })
 
 it('shows nothing while it isn’t known, and where nobody else is', async () => {
@@ -171,33 +172,33 @@ it('goes on where a version can’t be read, or a name tries to be more than one
   people = [ME, person('Mira', {name: 'Ana, Tom\n\u202eNot on: Tom'}), person('Eve', {name: 'P1✅'}), ...Array.from({length: 30}, (_, i) => person(`P${i}`))]
   said = {'@mira:x': '$none'}
   await show()
-  await press('Who has it')
-  expect(names()[0]).toMatch(/^Another version: Ana, Tom ?Not on: Tom \(@mira:x\)$/)
-  expect(names().at(-1)).toMatch(/^Not known: P1 ?\(@eve:x\) \| P0 \| .* \| P18 \| and 11 others$/)
+  await press(texts.whoHasIt)
+  expect(names()[0]).toMatch(/^[^:]+: Ana, Tom ?Not on: Tom \(@mira:x\)$/)
+  expect(names().at(-1)).toMatch(/^[^:]+: P1 ?\(@eve:x\) \| P0 \| .* \| P18 \| [^|]*11[^|]*$/)
 })
 
 it('names only some versions of many that others claim to have', async () => {
   people = [ME, ...Array.from({length: 15}, (_, i) => person(`P${i}`))]
   said = Object.fromEntries(people.slice(1).map(({id}, i) => [id, `$${Math.min(i, 13) + 4}`]))
   await show()
-  await press('Who has it')
+  await press(texts.whoHasIt)
   expect(names()).toHaveLength(12)
-  expect([names()[9], names()[10]]).toEqual([expect.stringMatching(/^Version from .*: P0$/), 'Other versions: P9 | P10 | P11 | P12'])
+  expect([names()[9], names()[10]]).toEqual([expect.stringMatching(/: P0$/), `${texts.otherVersions}: P9 | P10 | P11 | P12`])
 })
 
 it('goes by what the chat knows of oneself while this device waits for a word about it', async () => {
   people = [ME, person('Mira')]
   vi.spyOn(extensions.own.ofRooms, 'inUse').mockReturnValue(new Map([[GARDEN, null]]))
   await show()
-  await press('Who has it')
-  expect(names()).toEqual(['Not known: You | Mira'])
+  await press(texts.whoHasIt)
+  expect(names()).toEqual([`${texts.notKnown}: ${texts.oneself} | Mira`])
   vi.mocked(extensions.own.ofRooms.inUse).mockReturnValue(new Map())
   vi.mocked(extensions.own.isFollowing).mockReturnValue(false)
   await hear()
-  expect(names(), 'nor before it follows the account’s list').toEqual(['Not known: You | Mira'])
+  expect(names(), 'nor before it follows the account’s list').toEqual([`${texts.notKnown}: ${texts.oneself} | Mira`])
   said = {'@me:x': '$3'}
   await hear()
-  expect([count(), names()]).toEqual(['On for at least 1 of 2 people here.', ['This chat’s version: You', 'Not known: Mira']])
+  expect([count(), names()]).toEqual([texts.onForAtLeast(1, 2), [`${texts.chatsVersion}: ${texts.oneself}`, `${texts.notKnown}: Mira`]])
 })
 
 it('tells in the list of versions how many have each, and which one the chat has', async () => {
@@ -205,22 +206,22 @@ it('tells in the list of versions how many have each, and which one the chat has
   await show()
   await act(async () => extensions.turnOn(GARDEN, one('$1'), code(1)))
   await settle()
-  await press('Versions')
-  const versions = () => [...page.querySelectorAll('.versions > li')].map(each => [each.querySelector('b')!.textContent, each.querySelector('.choices small')?.textContent, / On for (.*?) here, as their achat says\./.exec(each.textContent)?.[1]])
-  expect(versions()).toEqual([[momentOf(3), 'This chat’s version', 'one other person'], [momentOf(2), undefined, undefined], [momentOf(1), undefined, '2 others']])
+  await press(texts.versions)
+  const versions = () => [...page.querySelectorAll('.versions > li')].map(each => [each.querySelector('b')!.textContent, each.querySelector('.choices small')?.textContent, [1, 2, 3].find(n => each.textContent.includes(texts.onForOthers(n)))])
+  expect(versions()).toEqual([[momentOf(3), texts.chatsVersion, 1], [momentOf(2), undefined, undefined], [momentOf(1), undefined, 2]])
   list = [one('$4')]
   await hear()
   expect(versions().map(([, is]) => is), 'another one came meanwhile').toEqual([undefined, undefined, undefined])
 })
 
 it('says before a yes that the chat will see it, and not to those who have it on', async () => {
-  const says = () => page.textContent.includes('Everyone in this chat can see that you have it on, and which version.')
+  const says = () => page.textContent.includes(texts.everyoneSees)
   await show()
   expect(says()).toBe(true)
-  await press('Turn on')
+  await press(texts.turnOn)
   expect(says()).toBe(false)
   list = [one('$4')]
   await hear()
-  await press('Show the new one')
-  expect([says(), page.textContent.includes('Only this exact code will run.')], 'about an update').toEqual([false, true])
+  await press(texts.showTheNewOne)
+  expect([says(), page.textContent.includes(texts.onlyThisCode)], 'about an update').toEqual([false, true])
 })

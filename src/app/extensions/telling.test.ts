@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import type {ChatApi} from '@/chat/api'
 import {refusal, tooOften} from '@/chat/engine.testing'
 import {createTelling} from './telling'
 
@@ -18,7 +19,7 @@ const calm = {invited: false, replaced: false, unreadInRoom: 0, quietNews: false
 let room: typeof calm | null
 /** What the conversations know of this person, by room. Null while that isn't known. */
 let said: Record<string, On> | null
-const tell = vi.fn(async (roomId: string, on: ReadonlyMap<string, string>, _may: () => boolean) => { said = {...said, [roomId]: Object.fromEntries(on)} })
+const tell = vi.fn<ChatApi['whoHas']['tell']>(async (roomId, on) => { said = {...said, [roomId]: Object.fromEntries(on)} })
 const whoHasIn = vi.fn((roomId: string) => said && new Map(said[roomId] ? [[ME, toMap(said[roomId]) as ReadonlyMap<string, string>]] : []))
 const toMap = (on: On) => new Map(Object.entries(on))
 const ends: (() => void)[] = []

@@ -5,6 +5,7 @@ import {listed} from '../listed'
 import {useRoomNames} from '../roomNames'
 import {allOf, codeIdOf, shortOf} from './codeId'
 import {Theirs} from './Shown'
+import * as texts from './texts'
 import {useCodeIds, useKnownRooms} from './useCodes'
 
 /** Undefined until it's known. */
@@ -43,10 +44,10 @@ export const CodeId = ({source, here}: {source: string; here?: {roomId: string; 
   const {rooms, isOther} = useStill(useSameCode(id, here))
   return ( // it takes its room before it's known, or the buttons below would move
     <div className="code-id quiet">
-      <p>Code ID <code>{id === undefined ? '…' : isAll ? allOf(id) : shortOf(id)}</code> <button className="chip" disabled={id === undefined} aria-expanded={isAll} onClick={() => setAll(!isAll)}>{isAll ? 'Show less' : 'Show all'}</button></p>
-      <p>If somebody else’s is different, their code is different.</p>
-      {here && rooms.length > 0 && <p>The same code as in <Theirs text={listed(rooms.map(nameOf))} />.</p>}
-      {isOther && <p>Different code from yours.</p>}
+      <p>{texts.codeId} <code>{id === undefined ? '…' : isAll ? allOf(id) : shortOf(id)}</code> <button className="chip" disabled={id === undefined} aria-expanded={isAll} onClick={() => setAll(!isAll)}>{isAll ? texts.showLess : texts.showAll}</button></p>
+      <p>{texts.codeIdMeans}</p>
+      {here && rooms.length > 0 && <p><Theirs text={texts.sameCodeAsIn(listed(rooms.map(nameOf)))} /></p>}
+      {isOther && <p>{texts.notYourCode}</p>}
     </div>
   )
 }

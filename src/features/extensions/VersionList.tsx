@@ -9,6 +9,7 @@ import {CodeId} from './ShowCodeId'
 import {codeIdOf, shortOf} from './codeId'
 import {inTime, SOON_MS} from './inTime'
 import {Claim, Code, OFF, Theirs} from './Shown'
+import * as texts from './texts'
 import {Progress, useTransfer} from './transfer'
 import {useCodeIds} from './useCodes'
 import {momentOf} from './versions'
@@ -87,8 +88,8 @@ const useYours = (roomId: string, extension: RoomExtension, found: readonly Vers
   const yoursOf = (one: Version): string => {
     const {hash, version} = one
     const same = theirs.filter(each => isIt(each.hash, one))
-    if (same.length) return ` You have this one.${same.some(isOn) ? '' : ' It’s off.'}`
-    return theirs.some(({id, came}) => own.previous(id)?.hash === hash || came?.some(each => each.version === version)) ? ' You had this one before.' : ''
+    if (same.length) return ` ${texts.youHaveThisOne}${same.some(isOn) ? '' : ` ${texts.itIsOff}`}`
+    return theirs.some(({id, came}) => own.previous(id)?.hash === hash || came?.some(each => each.version === version)) ? ` ${texts.youHadThisOne}` : ''
   }
   return {yoursOf, isOneMissing: isOneMissing && !ids ? undefined : isOneMissing}
 }
@@ -112,12 +113,12 @@ const Opened = ({roomId, extension, version, before: listed, read}: InList) => {
     const code = source ?? await own.code(hash)
     if (code !== null) return code
     const loaded = await transfer.follow(following => roomExtensions.load(roomId, {...extension, eventId}, {...following, most}))
-    if (loaded.version !== version) throw new Error('The server now gives other code for this.')
+    if (loaded.version !== version) throw new Error(texts.serverGivesOther)
     return loaded.source
   }
   const readBefore = async (most: number) => {
     const before = listed ?? await versionBefore(read, version)
-    if (!before) throw new Error('It can’t be found.')
+    if (!before) throw new Error(texts.cannotBeFound)
     return codeOf(before, most)
   }
   const load = (most = LARGE) => attempt(async () => {
@@ -127,19 +128,19 @@ const Opened = ({roomId, extension, version, before: listed, read}: InList) => {
   // Only the first time.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(), [])
-  const download = (why: unknown) => why instanceof Larger && <button className="chip" disabled={busy} onClick={() => void load(why.size)}>Download</button>
+  const download = (why: unknown) => why instanceof Larger && <button className="chip" disabled={busy} onClick={() => void load(why.size)}>{texts.download}</button>
   const {trustIssue} = version
   const progress = <Progress transfer={transfer} />
-  if (!found) return error ? <p className={failure!.thrown instanceof Larger ? 'quiet' : 'error'} role="alert">{error} {download(failure!.thrown)}</p> : <><p className="quiet" role="status">Loading…</p>{progress}</>
+  if (!found) return error ? <p className={failure!.thrown instanceof Larger ? 'quiet' : 'error'} role="alert">{error} {download(failure!.thrown)}</p> : <><p className="quiet" role="status">{texts.loading}</p>{progress}</>
   const {source, before} = found
   const {description} = readClaims(source)
   return (
     <>
-      {description && <Claim title="What the author says">{description}</Claim>}
-      {trustIssue && <p className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}. Someone else could have written this, including the code.</p>}
-      {before instanceof Larger ? <p>achat hasn’t compared it with the version before. {before.message} {download(before)}</p>
-        : before instanceof Error ? <p>achat can’t show what changed, because it can’t read the version before.</p>
-          : before !== null && (isSameCode(before, source) ? <p>It has the same code as the version before.</p> : <Changes before={before} now={source} since="the version before" />)}
+      {description && <Claim title={texts.authorSays}>{description}</Claim>}
+      {trustIssue && <p className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}. {texts.maybeSomebodyElse}</p>}
+      {before instanceof Larger ? <p>{texts.notCompared} {before.message} {download(before)}</p>
+        : before instanceof Error ? <p>{texts.cannotCompare}</p>
+          : before !== null && (isSameCode(before, source) ? <p>{texts.sameCodeAsBefore}</p> : <Changes before={before} now={source} since={texts.versionBefore} />)}
       {progress}
       <Code source={source} isFolded />
       <CodeId source={source} here={{roomId, extension}} />
@@ -151,11 +152,11 @@ const One = ({isNow, isOfChat, yours, others, ...inList}: InList & {isNow: boole
   const [isOpen, setOpen] = useState(false)
   const id = useId()
   const {sentAt, writtenBy, writer, addedBy, codeId, trustIssue} = inList.version
-  const moment = momentOf(sentAt) ?? 'On an unknown day'
+  const moment = momentOf(sentAt) ?? texts.unknownDay
   return (
     <li>
-      <div className="choices"><b id={id}>{moment}</b>{isOfChat && <small>This chat’s version</small>}<button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide this version' : 'Show this version'}</button></div>
-      <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{others > 0 && ` On for ${others === 1 ? 'one other person' : `${others} others`} here, as their achat says.`}{codeId !== null && <small className="quiet"> Code ID <code>{shortOf(codeId)}</code></small>}</p>
+      <div className="choices"><b id={id}>{moment}</b>{isOfChat && <small>{texts.chatsVersion}</small>}<button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? texts.hideVersion : texts.showVersion}</button></div>
+      <p>{texts.sentBy} <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> <Theirs text={texts.accordingToServer(addedBy)} /></>}{yours && <b>{yours}</b>}{others > 0 && ` ${texts.onForOthers(others)}`}{codeId !== null && <small className="quiet"> {texts.codeId} <code>{shortOf(codeId)}</code></small>}</p>
       {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>
   )
@@ -165,15 +166,15 @@ const List = ({roomId, extension, ofChat}: {roomId: string; extension: RoomExten
   const {found, end, isReading, more, read} = useVersions(roomId, extension)
   const {yoursOf, isOneMissing} = useYours(roomId, extension, found)
   const encrypted = useStill(useChatData(chat => chat.room(roomId)?.encrypted, [roomId]))
-  const again = <button className="chip" onClick={() => void more()}>Try again</button>
+  const again = <button className="chip" onClick={() => void more()}>{texts.tryAgain}</button>
   return (
     <>
-      {encrypted === false && <p className="quiet">This chat isn’t encrypted, so its server could have changed who these are from, and the code.</p>}
-      <ol className="versions" aria-label="Versions">{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} before={found[nth + 1]} isNow={nth === 0} isOfChat={version.eventId === ofChat} yours={yoursOf(version)} others={who?.on.get(version.eventId)?.filter(({me}) => !me).length ?? 0} read={read} />)}</ol>
-      {isReading || (end === 'first' && isOneMissing === undefined) ? <p className="quiet" role="status">Loading…</p>
-        : end === 'first' ? <p className="quiet">{isOneMissing ? 'You have or had a version here that isn’t in this list.' : 'Its message says that it’s the first one.'}</p>
-          : end === null ? <div className="choices"><button className="chip" onClick={() => void more()}>Show more</button></div>
-            : <p className="quiet">achat can’t {found.length ? 'find the ones before' : 'read the version that this chat has'}. {end === 'failed' && again}</p>}
+      {encrypted === false && <p className="quiet">{texts.notEncryptedSoUnsureOfAll}</p>}
+      <ol className="versions" aria-label={texts.versions}>{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} before={found[nth + 1]} isNow={nth === 0} isOfChat={version.eventId === ofChat} yours={yoursOf(version)} others={who?.on.get(version.eventId)?.filter(({me}) => !me).length ?? 0} read={read} />)}</ol>
+      {isReading || (end === 'first' && isOneMissing === undefined) ? <p className="quiet" role="status">{texts.loading}</p>
+        : end === 'first' ? <p className="quiet">{isOneMissing ? texts.yoursIsNotInList : texts.isFirst}</p>
+          : end === null ? <div className="choices"><button className="chip" onClick={() => void more()}>{texts.showMore}</button></div>
+            : <p className="quiet">{found.length ? texts.cannotFindBefore : texts.cannotReadNow} {end === 'failed' && again}</p>}
     </>
   )
 }
@@ -182,7 +183,7 @@ export const Versions = ({roomId, extension}: {roomId: string; extension: RoomEx
   const [from, setFrom] = useState<RoomExtension | null>(null)
   return (
     <>
-      <div className="choices"><button className="chip" aria-expanded={from !== null} onClick={() => setFrom(from ? null : extension)}>Versions</button></div>
+      <div className="choices"><button className="chip" aria-expanded={from !== null} onClick={() => setFrom(from ? null : extension)}>{texts.versions}</button></div>
       {from && <List roomId={roomId} extension={from} ofChat={extension.eventId} />}
     </>
   )

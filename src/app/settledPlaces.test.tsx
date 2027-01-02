@@ -20,6 +20,7 @@ import {createLayers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
 import {Settled} from './settled'
 import {startTapping} from './settled.testing'
+import * as texts from '@/features/extensions/texts'
 
 // Where the next thing to answer takes the place of the one before, a double tap answers only one.
 
@@ -150,20 +151,20 @@ describe('an extension that answers by itself', () => {
   it('is stopped in one conversation, not in the next one too', async () => {
     rooms = ['!a', '!b']
     await showIt(null)
-    await doubleTap('Stop')
+    await doubleTap(texts.stop)
     expect(rooms).toEqual(['!b'])
     await pass(500)
-    await tap('Stop')
+    await tap(texts.stop)
     expect(rooms).toEqual([])
   })
 
   it('isn’t allowed to by the same double tap that asks', async () => {
     rooms = []
     await showIt('!a')
-    await doubleTap('Let it reply by itself…', 'Allow')
+    await doubleTap(texts.letItReply, texts.allow)
     expect(allow).not.toHaveBeenCalled()
     await pass(500)
-    await tap('Allow')
+    await tap(texts.allow)
     expect(allow).toHaveBeenCalledOnce()
   })
 })

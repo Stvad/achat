@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import type {Following} from '@/chat/api'
 import {inMB, megabytes} from '../../../shared/codeFile'
+import * as texts from './texts'
 
 /** Below this, code is there in a moment, and nobody has to hear of it. */
 const WORTH_SAYING = 1_000_000
@@ -11,7 +12,7 @@ interface UnderWay {
 }
 /** Somebody called it off, or left the page with it. */
 export class CalledOff extends Error {
-  constructor() { super('Cancelled.') }
+  constructor() { super(texts.cancelled) }
 }
 
 /** For code that goes out or comes. One at a time, and it ends with the component, unless others can see it by then. */
@@ -65,9 +66,9 @@ const Bar = ({bytes, size, onCancel}: UnderWay & {onCancel: () => void}) => {
   useEffect(() => { if (document.activeElement === document.body) cancel.current!.focus({preventScroll: true}) }, [])
   return (
     <span className="under-way">
-      <progress max={size} value={Math.min(bytes, size)} aria-label="The code" />
-      <span>{megabytes(bytes)} of {inMB(size)}</span>
-      <button ref={cancel} className="chip" onClick={onCancel}>Cancel</button>
+      <progress max={size} value={Math.min(bytes, size)} aria-label={texts.theCode} />
+      <span>{texts.progress(megabytes(bytes), inMB(size))}</span>
+      <button ref={cancel} className="chip" onClick={onCancel}>{texts.cancel}</button>
     </span>
   )
 }

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import {addExtension, inTens, openRoom, press, until, untilNextPress} from './fixture.mjs'
 import {boxOf, lies} from './inSight.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 export const everyFewHours = 'what’s in sight: a fault shows at once'
 
@@ -31,19 +32,19 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await unlock()
   await openRoom(page, /Secret plans/)
   await bob.sendTextMessage(roomId, `\`\`\`\n${LONG}\n\`\`\``)
-  const look = page.getByRole('link', {name: 'Take a look'})
+  const look = page.getByRole('link', {name: texts.takeALook})
   await look.waitFor()
-  const looking = page.getByRole('region', {name: 'Add an extension'})
-  const add = looking.getByRole('button', {name: 'Add', exact: true})
+  const looking = page.getByRole('region', {name: texts.addAnExtension})
+  const add = looking.getByRole('button', {name: texts.add, exact: true})
   for (const [width, height] of SIZES) {
     const size = `${width} × ${height}`
     await page.setViewportSize({width, height})
     await look.press('Enter')
-    await looking.getByRole('heading', {name: 'Add “Long one”?'}).waitFor()
+    await looking.getByRole('heading', {name: texts.askAdd('Long one')}).waitFor()
     await looking.locator('[data-settling]').waitFor({state: 'detached'})
-    const toTheEnd = looking.getByRole('button', {name: 'Skip to the end'})
+    const toTheEnd = looking.getByRole('button', {name: texts.skipToEnd})
     const pre = looking.locator('pre').first()
-    await press(looking.getByRole('button', {name: 'Show code'}))
+    await press(looking.getByRole('button', {name: texts.showCode}))
     assert.deepEqual([await lies(toTheEnd), await lies(add)], [true, false], `the way past long code is in sight, ${size}`)
     assert.equal((await pre.innerText()).trim(), LONG, 'and nothing of the code is hidden')
     if (width === 1200) assert.ok((await pre.boundingBox()).width > 700, `its lines have room, ${size}`)
@@ -51,20 +52,20 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     await clickThere(page, toTheEnd)
     await until(`the warnings to be in sight, the one about who sent it too, ${size}`, async () => {
       // The second if his key came later than the message, by way of another device.
-      const [who, danger] = await Promise.all([looking.getByText(/^(You haven’t verified|Unlocked later)/).first().boundingBox(), looking.locator('.danger').first().boundingBox()])
+      const [who, danger] = await Promise.all([looking.getByText(texts.maybeInTheirName).or(looking.getByText(/^Unlocked later/)).first().boundingBox(), looking.locator('.danger').first().boundingBox()])
       return who.y >= 0 && who.y < danger.y && danger.y < height
     })
-    await looking.getByRole('button', {name: 'Not now'}).focus() // as Tab does
+    await looking.getByRole('button', {name: texts.notNow}).focus() // as Tab does
     await until('the button to be in sight', () => lies(add))
-    await looking.getByRole('button', {name: 'Not now'}).click()
+    await looking.getByRole('button', {name: texts.notNow}).click()
     await look.waitFor()
   }
   step('with long code, the way past it stays in sight, and one press leads to what there is to decide')
 
   await addExtension(page, app, CODE)
-  const mine = page.getByRole('region', {name: 'Your extensions'})
-  const sheet = page.getByRole('dialog', {name: 'Share with a chat'})
-  const offerButton = sheet.getByRole('button', {name: 'Share'})
+  const mine = page.getByRole('region', {name: texts.yourExtensions})
+  const sheet = page.getByRole('dialog', {name: texts.shareWithAChat})
+  const offerButton = sheet.getByRole('button', {name: texts.share})
   const assertInside = async (what, height, when) => {
     const {top, bottom} = await boxOf(what)
     assert.ok(top >= 0 && bottom <= height, `${when}: from ${top} to ${bottom} in a window of ${height}`)
@@ -72,8 +73,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   const offerIt = async () => {
     const line = mine.getByRole('button', {name: /^“Quiet”/})
     if (await line.getAttribute('aria-expanded') === 'false') await press(line)
-    await mine.getByRole('button', {name: 'Change', exact: true}).click()
-    await page.getByRole('dialog', {name: 'Who should have it?'}).getByRole('button', {name: 'Everyone in a chat'}).click()
+    await mine.getByRole('button', {name: texts.change, exact: true}).click()
+    await page.getByRole('dialog', {name: texts.whoShouldHaveIt}).getByRole('button', {name: texts.everyoneInAChat}).click()
   }
   /** Picks a conversation from the end of the list, as with a mouse. */
   const pickLast = async () => {
@@ -81,7 +82,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     await sheet.locator('[data-settling]').waitFor({state: 'detached'})
     await sheet.evaluate(element => element.scrollTo(0, element.scrollHeight))
     await clickThere(page, sheet.getByRole('button', {name: /Room/}).last())
-    await press(sheet.getByRole('button', {name: 'Show code'}))
+    await press(sheet.getByRole('button', {name: texts.showCode}))
     await sheet.locator('pre').waitFor()
     await sheet.evaluate(element => element.scrollTo(0, 0))
   }
@@ -123,14 +124,14 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await clickThere(page, offerButton)
   await sheet.waitFor({state: 'detached'})
   await until('the extension’s page of that conversation', async () => /\/extensions$/.test(page.url()))
-  const there = page.getByRole('region', {name: 'Extensions', exact: true})
+  const there = page.getByRole('region', {name: texts.extensions, exact: true})
   await there.getByRole('heading', {name: 'Quiet'}).waitFor()
-  await there.getByRole('status').getByText('On.', {exact: true}).waitFor()
+  await there.getByRole('status').getByText(texts.states.on, {exact: true}).waitFor()
   step('and a click where the button is offers it')
 
-  await there.getByRole('button', {name: 'Edit the code', exact: true}).click()
-  await there.getByRole('textbox', {name: 'Code'}).fill(CODE.replace(LAST_LINE, `// א 1 ב 2\n${LAST_LINE}`))
-  await there.getByRole('button', {name: 'Next'}).click()
+  await there.getByRole('button', {name: texts.editCode, exact: true}).click()
+  await there.getByRole('textbox', {name: texts.code}).fill(CODE.replace(LAST_LINE, `// א 1 ב 2\n${LAST_LINE}`))
+  await there.getByRole('button', {name: texts.next}).click()
   const places = await there.locator('.changes ins', {hasText: 'א'}).evaluate(line => {
     const text = [...line.childNodes].findLast(({nodeType}) => nodeType === Node.TEXT_NODE)
     return ['א', '1', 'ב', '2'].map(letter => {

@@ -1,6 +1,7 @@
 // Somebody has an extension on in two chats, and gets a new version of it in a third. One press gives it to them and to both chats.
 import assert from 'node:assert/strict'
 import {openRoom, press, until} from './fixture.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 export const everyFewHours = 'each chat can still be updated on its own page, and what a press sends has fast tests (updating.test.tsx)'
 
@@ -32,24 +33,24 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await unlock()
   for (const id of rooms.values()) {
     await page.goto(`${app}/#/room/${encodeURIComponent(id)}/extensions`)
-    await press(page.getByRole('region', {name: 'Extensions', exact: true}).getByRole('button', {name: 'Turn on'}))
+    await press(page.getByRole('region', {name: texts.extensions, exact: true}).getByRole('button', {name: texts.turnOn}))
     await shownIn(id, 'a slice')
   }
   await page.goto(`${app}/#/`)
   await openRoom(page, /Secret plans/)
   await bob.sendTextMessage(roomId, `With more cake:\n\n\`\`\`js\n${NOW}\`\`\``)
   const card = page.locator('.extension-card')
-  await card.getByText('You have another version.').waitFor()
+  await card.getByText(texts.youHaveAnother).waitFor()
   await shot('card')
-  await card.getByRole('link', {name: 'See what changed'}).click()
-  const looking = page.getByRole('region', {name: 'Update', exact: true})
-  await looking.getByRole('heading', {name: 'Update “Birthday cake”?'}).waitFor()
+  await card.getByRole('link', {name: texts.seeWhatChanged}).click()
+  const looking = page.getByRole('region', {name: texts.update, exact: true})
+  await looking.getByRole('heading', {name: texts.askUpdate('Birthday cake')}).waitFor()
   await looking.locator('ins', {hasText: 'a cupcake'}).waitFor()
   for (const name of rooms.keys()) await until(`${name} to be ticked`, () => looking.getByRole('checkbox', {name: new RegExp(name)}).isChecked())
   await shot('update')
   assert.deepEqual([...rooms.values()].map(codesIn), [[BEFORE], [BEFORE]], 'looking sends nothing')
-  await press(looking.getByRole('button', {name: 'Update', exact: true}))
-  await card.getByText('You have this version.').waitFor()
+  await press(looking.getByRole('button', {name: texts.update, exact: true}))
+  await card.getByText(texts.youHaveIt.on).waitFor()
   await shot('done')
   step('a message with a new version says so, and leads to what changed, with both chats ticked')
 

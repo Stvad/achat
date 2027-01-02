@@ -4,6 +4,7 @@ import {besidesQuotes, extensionsIn, messageWith, readClaims} from '../../../sha
 import {toOutgoing} from '../../../shared/markdown'
 import {countLines, countUnseen, inBoxes, inMarkedStretches, inStretches, isMuchLeft, seen} from './code'
 import {quote, readable} from '../../../worker/claude/words'
+import * as texts from './texts'
 
 it.each([
   ['a\u202eb', ['a', '<U+202E>', 'b']], ['\u200bx', ['<U+200B>', 'x']], ['a\u00a0b', ['a', '<U+00A0>', 'b']],
@@ -173,15 +174,15 @@ it('names very much blank space, which would hide what comes after it, and leave
     expect(all.map(({text}) => text).join('') === code).toBe(true)
     return all.map(({text, blank, goesOn}) => [blank ?? text, goesOn])
   }
-  expect(named(`ok()\n${' '.repeat(3_000_000)}evil()`)).toEqual([['ok()\n', false], ['3,000,000 spaces', false], ['evil()', true]])
-  expect(named(`ok()${'\n'.repeat(5000)}evil()`)).toEqual([['ok()', false], ['5,000 empty lines', true], ['evil()', false]])
-  expect(named(` ${'\t '.repeat(600)}`)).toEqual([['1,201 blank characters', false]])
+  expect(named(`ok()\n${' '.repeat(3_000_000)}evil()`)).toEqual([['ok()\n', false], [texts.spaces('3,000,000'), false], ['evil()', true]])
+  expect(named(`ok()${'\n'.repeat(5000)}evil()`)).toEqual([['ok()', false], [texts.emptyLines('5,000'), true], ['evil()', false]])
+  expect(named(` ${'\t '.repeat(600)}`)).toEqual([[texts.blanks('1,201', 0), false]])
   // What follows runs, and isn't part of the comment.
   const blank = ' '.repeat(1000)
-  expect(named(`// a\n\n${blank}evil()`)).toEqual([['// a', false], ['1,002 blank characters, with 2 line ends among them', true], ['evil()', false]])
-  expect(named(`// a\n${'\t'.repeat(1000)}evil()`)).toEqual([['// a', false], ['1,001 blank characters, with a line end among them', true], ['evil()', false]])
+  expect(named(`// a\n\n${blank}evil()`)).toEqual([['// a', false], [texts.blanks('1,002', 2), true], ['evil()', false]])
+  expect(named(`// a\n${'\t'.repeat(1000)}evil()`)).toEqual([['// a', false], [texts.blanks('1,001', 1), true], ['evil()', false]])
   expect(named(`// a${blank}\r${blank}evil()`).at(-1)).toEqual(['evil()', false])
-  expect(named(`// a${blank}harmless()`)).toEqual([['// a', false], ['1,000 spaces', true], ['harmless()', true]])
+  expect(named(`// a${blank}harmless()`)).toEqual([['// a', false], [texts.spaces('1,000'), true], ['harmless()', true]])
   expect(named(`// a${blank}\r${blank}${'x '.repeat(5100)}`).map(([, goesOn]) => goesOn)).toEqual([false, true, false, true])
   expect(named(`a${' '.repeat(999)}b`)).toHaveLength(1)
 })

@@ -10,6 +10,7 @@ import type {RoomExtension, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Offer} from './Offer'
+import * as texts from './texts'
 
 const CODE = '/** @name Quiet */\nexport default () => []'
 let page: HTMLElement
@@ -38,7 +39,7 @@ const there = async (all: readonly RoomExtension[]) => {
   await act(async () => answer(all))
   await vi.waitFor(async () => {
     await clock.pass(0)
-    expect(page.textContent).not.toContain('Checking what this chat has')
+    expect(page.textContent).not.toContain(texts.checkingChat)
   }, {interval: 0, timeout: 2000})
 }
 beforeEach(async () => {
@@ -77,19 +78,19 @@ afterEach(async () => {
 })
 
 it('says whose one it takes the place of before anything is sent, and leads there afterwards', async () => {
-  expect(page.textContent).toContain('Checking what this chat has…')
-  expect(button('Share').disabled).toBe(true)
+  expect(page.textContent).toContain(texts.checkingChat)
+  expect(button(texts.share).disabled).toBe(true)
   const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
   await there(all)
-  expect(page.textContent).toContain('This replaces the version that’s there, shared by Bob.')
-  expect(page.textContent).toContain('Everyone in this chat can see that you have it on, and which version.')
-  expect(page.textContent).toContain('All of this code is sent to “Lunch”, and nothing else. Everyone there can read it.')
-  expect(page.textContent).toContain('They’ll see that you shared it, but not that it came from Ann.')
-  expect(page.textContent).toContain('achat can’t read one of this chat’s extensions. If it’s “Quiet” too, the chat will have it twice.')
-  await press('Show code')
+  expect(page.textContent).toContain(`${texts.replacesThere}${texts.whichIsSharedBy('Bob')}.`)
+  expect(page.textContent).toContain(texts.everyoneSees)
+  expect(page.textContent).toContain(`${texts.allOfThisCode} is sent to “Lunch”, and nothing else. Everyone there can read it.`)
+  expect(page.textContent).toContain(texts.theySeeYouNot('Ann'))
+  expect(page.textContent).toContain(texts.maybeTwice('Quiet', 1))
+  await press(texts.showCode)
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
-  await press('Share')
+  await press(texts.share)
   expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all, expect.objectContaining({signal: expect.any(AbortSignal)}) as object]])
   expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {from: undefined, version: undefined, isNext: true})
   expect(closed).toHaveBeenCalledOnce()
@@ -98,12 +99,12 @@ it('says whose one it takes the place of before anything is sent, and leads ther
 
 it('asks which one it replaces if the chat has several with its name', async () => {
   await there([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'r', eventId: '$2', addedBy: '@bob:x'}])
-  expect(page.textContent).toContain('This chat has “Quiet” twice. Which one should this replace?')
-  expect([page.textContent!.includes('This replaces'), button('Share').disabled]).toEqual([false, true])
+  expect(page.textContent).toContain(texts.whichToReplace('Quiet', texts.times(2)))
+  expect([page.textContent!.includes(texts.replacesThere), button(texts.share).disabled]).toEqual([false, true])
   await clock.pass(1000)
   await act(async () => page.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
-  expect(page.textContent).toContain('This replaces the version that’s there, shared by Bob.')
-  await press('Share')
+  expect(page.textContent).toContain(`${texts.replacesThere}${texts.whichIsSharedBy('Bob')}.`)
+  await press(texts.share)
   expect(put.mock.calls[0][2 as never]).toBe('r')
 })
 
@@ -111,24 +112,24 @@ it('says when each was sent where the same person shared two, unless that’s no
   const [first, second] = [3, 4].map(day => Number(new Date(2026, 10, day, 14, 5)))
   about = {q: {sentAt: first}, r: {sentAt: second}, s: {sentAt: 1e20}, t: {writtenBy: 'Ann', sentAt: first}}
   await there(Object.keys(about).map(id => ({id, eventId: `$${id}`, addedBy: '@bob:x'})))
-  const on = (at: number) => ` on ${formatDate(at, Date.now())}, ${formatTime(at)}`
-  expect([...page.querySelectorAll('label')].map(({textContent}) => textContent)).toEqual([`The one shared by Bob${on(first)}`, `The one shared by Bob${on(second)}`, 'The one shared by Bob', 'The one shared by Ann'])
+  const on = (at: number) => ` ${texts.onDay(`${formatDate(at, Date.now())}, ${formatTime(at)}`)}`
+  expect([...page.querySelectorAll('label')].map(({textContent}) => textContent)).toEqual([`${texts.theOneSharedBy('Bob')}${on(first)}`, `${texts.theOneSharedBy('Bob')}${on(second)}`, texts.theOneSharedBy('Bob'), texts.theOneSharedBy('Ann')])
 })
 
 it('tells anew what happens if the chat has other ones by the time they press', async () => {
   await there([])
   current = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}]
-  await press('Share')
-  await vi.waitFor(() => expect(page.textContent).toContain('This replaces the version that’s there, shared by Bob.'))
-  expect(page.textContent).toContain('just changed, so nothing was sent. Look at what happens now, and try again.')
+  await press(texts.share)
+  await vi.waitFor(() => expect(page.textContent).toContain(`${texts.replacesThere}${texts.whichIsSharedBy('Bob')}.`))
+  expect(page.textContent).toContain(texts.justChanged)
   expect(put).not.toHaveBeenCalled()
-  await press('Share')
+  await press(texts.share)
   expect(put).toHaveBeenCalledOnce()
 })
 
 it('says that theirs stays as it is', async () => {
   await there([])
-  await vi.waitFor(() => expect(page.textContent).toContain('For you it’s on there right away. Yours stays as it is.'))
+  await vi.waitFor(() => expect(page.textContent).toContain(`${texts.onThereRightAway} ${texts.yoursStays}`))
 })
 
 it('sends nothing once it’s closed, whatever comes then', async () => {

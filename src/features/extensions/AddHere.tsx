@@ -17,7 +17,8 @@ import {showFromTop} from './InSteps'
 import {Ready} from './Offer'
 import {inGroups, saysWhere, troubleIn, WhichVersion} from './Own'
 import {Pictures} from './Pictures'
-import {Code, Danger, Heading, OFF, SCREEN, stateOfTheirs, Theirs, UPDATES_YOURS, Whose} from './Shown'
+import {Code, Danger, Heading, OFF, SCREEN, stateOfTheirs, Theirs, Whose} from './Shown'
+import * as texts from './texts'
 import {Progress, useTransfer} from './transfer'
 import {useAgreed, useCodes, useElsewhere, useIsIn, useKnownRooms} from './useCodes'
 import {useOwnPictures} from './usePictures'
@@ -53,7 +54,7 @@ const useMine = (roomId: string, carried: readonly RoomExtension[]): readonly Mi
     const [known] = own.versionsOf(name)
     return {
       key, name, one: known ?? places[0].extension, isLookedAt: !!known, isHere: here.length > 0,
-      says: here.length ? `On for you already. ${troubleIn(here)}`.trimEnd() : saysWhere(places, nameOf),
+      says: here.length ? `${texts.onAlready} ${troubleIn(here)}`.trimEnd() : saysWhere(places, nameOf),
       asksAgainIn: rooms.filter(({carried: its}) => own.ofRooms.taking.people(its.roomId, its) !== null).map(({carried: its}) => nameOf(its.roomId)),
     }
   })
@@ -89,12 +90,12 @@ const Row = ({mine: {name, one, isHere, says, asksAgainIn}, mayShare, busy, isAd
       <b><Theirs text={name} /></b>
       {description && <small className="description"><Theirs text={description} /></small>}
       <small><Theirs text={says} /></small>
-      {isUpdate && <small>{UPDATES_YOURS}</small>}
-      {asksAgainIn.length > 0 && <small>Once it’s here too, it asks you again before it updates in <Theirs text={listed(asksAgainIn)} />.</small>}
+      {isUpdate && <small>{texts.updatesYours}</small>}
+      {asksAgainIn.length > 0 && <small><Theirs text={texts.asksAgainIn(listed(asksAgainIn))} /></small>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="for-whom-here">
-        {!isHere && <button className="chip" aria-label={`Just me: “${plainly(name)}”`} disabled={busy} onClick={onMe}>{isAdding ? 'One moment…' : 'Just me'}</button>}
-        {mayShare && <button className="chip" aria-label={`Everyone here: “${plainly(name)}”`} disabled={busy} onClick={onAll}>Everyone here</button>}
+        {!isHere && <button className="chip" aria-label={texts.oneJustForMe(plainly(name))} disabled={busy} onClick={onMe}>{isAdding ? texts.oneMoment : texts.justMe}</button>}
+        {mayShare && <button className="chip" aria-label={texts.oneForEveryoneHere(plainly(name))} disabled={busy} onClick={onAll}>{texts.everyoneHere}</button>}
       </div>
     </li>
   )
@@ -113,8 +114,8 @@ const useSource = (one: OwnExtension) => {
   const size = failure?.thrown instanceof Larger ? failure.thrown.size : undefined
   return {
     source,
-    loading: error ? <p className={size === undefined ? 'error' : 'quiet'} role="alert">{error} <button className="chip" onClick={() => void load(size)}>{size === undefined ? 'Try again' : 'Download'}</button></p>
-      : busy && <><p className="quiet" role="status">Loading its code…</p><Progress transfer={transfer} /></>,
+    loading: error ? <p className={size === undefined ? 'error' : 'quiet'} role="alert">{error} <button className="chip" onClick={() => void load(size)}>{size === undefined ? texts.tryAgain : texts.download}</button></p>
+      : busy && <><p className="quiet" role="status">{texts.loadingCode}</p><Progress transfer={transfer} /></>,
   }
 }
 
@@ -123,10 +124,10 @@ const ToRead = ({one, source}: {one: OwnExtension; source: string}) => {
   const before = useAgreed(one.id)
   return (
     <>
-      <p><b>You haven’t looked at this version yet.</b></p>
+      <p><b>{texts.notLookedAt}</b></p>
       <Whose from={one.from} isAdded />
-      {before === undefined ? <p className="quiet" role="status">One moment…</p> : <>
-        {before !== null && <Changes before={before} now={source} since="the version you last looked at" />}
+      {before === undefined ? <p className="quiet" role="status">{texts.oneMoment}</p> : <>
+        {before !== null && <Changes before={before} now={source} since={texts.versionLastLookedAt} />}
         <Code source={source} isFolded={before !== null} />
       </>}
       <Danger />
@@ -157,20 +158,20 @@ const WithCode = ({roomId, mine: {name, one, isLookedAt, says}, forWhom, onBack,
     <p className="quiet"><Theirs text={says} /></p>
     {source === null ? <>{loading}<OnlyBack onBack={onBack} /></> : <>
       {!isLookedAt && <ToRead one={one} source={source} />}
-      {forWhom === 'all' ? <Ready roomId={roomId} isThere back="Back" isRead={!isLookedAt} source={source} about={{name, from: one.from, writer: one.from?.name ?? null, pictures}} onOther={onBack} onSent={close} /> : <>
-        {isUpdate && <p>{UPDATES_YOURS}</p>}
+      {forWhom === 'all' ? <Ready roomId={roomId} isThere back={texts.back} isRead={!isLookedAt} source={source} about={{name, from: one.from, writer: one.from?.name ?? null, pictures}} onOther={onBack} onSent={close} /> : <>
+        {isUpdate && <p>{texts.updatesYours}</p>}
         <div className="sheet-end">
           {error && <p className="error" role="alert">{error}</p>}
           <div className="answers">
-            <button className="secondary" disabled={busy} onClick={onBack}>Back</button>
-            <button className="primary" disabled={busy} onClick={add}>{busy ? 'One moment…' : 'Add'}</button>
+            <button className="secondary" disabled={busy} onClick={onBack}>{texts.back}</button>
+            <button className="primary" disabled={busy} onClick={add}>{busy ? texts.oneMoment : texts.add}</button>
           </div>
         </div>
       </>}
     </>}
   </div>
 }
-const OnlyBack = ({onBack}: {onBack: () => void}) => <div className="answers"><button className="secondary" onClick={onBack}>Back</button></div>
+const OnlyBack = ({onBack}: {onBack: () => void}) => <div className="answers"><button className="secondary" onClick={onBack}>{texts.back}</button></div>
 
 /** What needs a page of its own: which of two versions, code that they haven't looked at or that isn't here, and what everyone gets. */
 const OnePicked = ({room, mine, forWhom, ...more}: Picked & {roomId: string; room: string; onBack: () => void; close: () => void}) => {
@@ -179,7 +180,7 @@ const OnePicked = ({room, mine, forWhom, ...more}: Picked & {roomId: string; roo
   const [chosen, setChosen] = useState(() => (own.versionsOf(name).length > 1 ? null : mine))
   return (
     <div ref={showFromTop} className="add-here">
-      <Heading isNext>{forWhom === 'me' ? `Add “${plainly(name)}” to “${room}”?` : `Share “${plainly(name)}” with “${room}”?`}</Heading>
+      <Heading isNext>{forWhom === 'me' ? texts.askAddTo(plainly(name), room) : texts.askShare(plainly(name), room)}</Heading>
       {chosen ? <WithCode mine={chosen} forWhom={forWhom} {...more} />
         : <div className="send-extension"><WhichVersion name={name} list={own.list().filter(each => isSameName(each.name, name))} onChosen={one => setChosen({...mine, one, isLookedAt: true})} /><OnlyBack onBack={more.onBack} /></div>}
     </div>
@@ -198,7 +199,7 @@ export const AddHere = ({roomId, carried, mayShare, onPaste, onClose}: {roomId: 
   const [adding, setAdding] = useState<string | null>(null)
   const {busy, error, attempt} = useAttempt()
   const settled = useSettled<HTMLDivElement>()
-  const title = `Add an extension to “${room}”`
+  const title = texts.addTo(room)
   const addForMe = (mine: Mine, close: () => void) => {
     const {key, name, one} = mine
     setAdding(key)
@@ -215,11 +216,11 @@ export const AddHere = ({roomId, carried, mayShare, onPaste, onClose}: {roomId: 
       <div {...settled}>
         {picked ? <OnePicked key={`picked ${picked.mine.key}`} roomId={roomId} room={room} {...picked} onBack={() => setPicked(null)} close={close} /> : <div key="list" ref={showFromTop} className="add-here">
           <Heading>{title}</Heading>
-          {!mayShare && <p>Only people whose role allows it can share extensions here. You can add one just for yourself.</p>}
-          {own.asking() && <p>This device doesn’t use your extensions yet, so some may be missing here. <a className="chip" href={screenHref(SCREEN)}>Review them</a></p>}
-          {!all && <p className="quiet" role="status">Checking what this chat has…</p>}
+          {!mayShare && <p>{texts.onlySomeMayShare}</p>}
+          {own.asking() && <p>{texts.someMayBeMissing} <a className="chip" href={screenHref(SCREEN)}>{texts.reviewAll}</a></p>}
+          {!all && <p className="quiet" role="status">{texts.checkingChat}</p>}
           {all && all.length > 0 && <>
-            <h4>One of yours</h4>
+            <h4>{texts.oneOfYours}</h4>
             <ul className="yours">{all.map(mine => (
               <Row key={mine.key} mine={mine} mayShare={mayShare} busy={busy} isAdding={busy && adding === mine.key} error={adding === mine.key ? error : ''} onMe={event => {
                 dropSecondTap(event)
@@ -231,17 +232,17 @@ export const AddHere = ({roomId, carried, mayShare, onPaste, onClose}: {roomId: 
             ))}</ul>
           </>}
           {all && <>
-            <h4>Something new</h4>
+            <h4>{texts.somethingNew}</h4>
             <ul className="actions">
               {canAsk && <li><button onClick={() => {
                 close()
                 pointing.pick(document.querySelector('.room') ?? document.body)
-              }}>Ask Claude to make one</button></li>}
+              }}>{texts.askClaudeToMake}</button></li>}
               <li><button onClick={event => {
                 dropSecondTap(event)
                 close()
                 onPaste()
-              }}>Paste code or choose a file</button></li>
+              }}>{texts.pasteOrChoose}</button></li>
             </ul>
           </>}
         </div>}

@@ -16,6 +16,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
 import {findPictures} from './usePictures'
+import * as texts from './texts'
 
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
 const InMessage = runtime.read(messageExtrasFacet).find(({id}) => id === 'extension-in-message')!.Component
@@ -95,7 +96,7 @@ const addFrom = async (code: string, over: Partial<Message> = {}) => {
   await draw(<InMessage message={onScreen} />)
   await act(async () => { location.hash = page.querySelector('.extension-version a')!.getAttribute('href')! })
   await draw(<Page />)
-  await until(() => expect(button('Edit the code')).toBeDefined())
+  await until(() => expect(button(texts.editCode)).toBeDefined())
 }
 const showOwn = async () => {
   await act(async () => { location.hash = screenHref('extensions') })
@@ -138,49 +139,49 @@ describe('pictures from the author', () => {
     expect([shown()[0].dataset.small, drawn()], 'the first one').toEqual(['true', ['Seeds in a row']])
     await addFrom(CODE)
     expect(shown()).toHaveLength(1)
-    expect(shown()[0].textContent).toBe('Pictures from the authorSeeds in a row')
-    await press('Add')
+    expect(shown()[0].textContent).toBe(`${texts.picturesFromAuthor}Seeds in a row`)
+    await press(texts.add)
     await until(() => expect(extensions.own.list()).toHaveLength(1))
     await showOwn()
     expect(await extensions.own.pictures(extensions.own.list()[0])).toEqual(inMessage)
-    expect(drawn()).toEqual(['Seeds in a row', 'Picture 2 of 2 from the author'])
+    expect(drawn()).toEqual(['Seeds in a row', texts.nthPicture(2, 2)])
   })
 
   it('stay with a version that has none, which says so before and after it’s added', async () => {
     await addFrom(CODE)
-    await press('Add')
+    await press(texts.add)
     inMessage = []
     await addFrom(NEWER)
-    await until(() => expect(shown()[0]?.textContent).toBe('Pictures from the author From an earlier versionSeeds in a row'))
+    await until(() => expect(shown()[0]?.textContent).toBe(`${texts.picturesFromAuthor} ${texts.fromEarlierVersion}Seeds in a row`))
     const [{hash}] = extensions.own.list()
-    await press('Update')
+    await press(texts.update)
     await until(() => expect(extensions.own.list()[0].hash).not.toBe(hash))
     await showOwn()
     await until(() => expect(shown()).toHaveLength(1))
-    expect(shown()[0].textContent).toContain('From an earlier version')
+    expect(shown()[0].textContent).toContain(texts.fromEarlierVersion)
   })
 
   it('aren’t those of the one before if this one is from somebody else', async () => {
     await addFrom(CODE)
-    await press('Add')
+    await press(texts.add)
     inMessage = []
     await addFrom(NEWER, {senderId: '@eve:x', senderName: 'Eve'})
-    await until(() => expect(page.textContent).toContain('This version is from someone else.'))
+    await until(() => expect(page.textContent).toContain(texts.fromSomeoneElse))
     expect(page.querySelector('.to-read .extension-pictures')).toBeNull()
   })
 
   it('are of an earlier version once somebody has changed the code themselves', async () => {
     await addFrom(CODE)
-    await press('Edit the code')
+    await press(texts.editCode)
     await act(async () => {
       const field = page.querySelector('textarea')!
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, CODE.replace('[]', '[1]'))
       field.dispatchEvent(new Event('input', {bubbles: true}))
     })
-    await press('Next')
+    await press(texts.next)
     await until(() => expect(shown()).toHaveLength(1))
-    expect(shown()[0].textContent).toContain('From an earlier version')
-    await press('Add')
+    expect(shown()[0].textContent).toContain(texts.fromEarlierVersion)
+    await press(texts.add)
     await until(() => expect(extensions.own.list()).toHaveLength(1))
     expect((await extensions.own.pictures(extensions.own.list()[0])).map(({isEarlier}) => isEarlier)).toEqual([true, true])
   })
@@ -189,8 +190,8 @@ describe('pictures from the author', () => {
     lost = [inMessage[1].hash]
     HTMLDialogElement.prototype.showModal = function () { this.open = true }
     await addFrom(CODE)
-    await until(() => expect(shown()[0].textContent).toContain('This picture couldn’t be loaded.'))
-    expect([drawn(), button('Add').disabled]).toEqual([['Seeds in a row'], false])
+    await until(() => expect(shown()[0].textContent).toContain(texts.pictureLost))
+    expect([drawn(), button(texts.add).disabled]).toEqual([['Seeds in a row'], false])
     await press('Seeds in a row')
     expect(page.querySelector('dialog img')!.getAttribute('src')).toBe('blob:x')
   })
@@ -208,7 +209,7 @@ describe('pictures from the author', () => {
   it('are nobody’s loss if the server doesn’t say which there are', async () => {
     vi.spyOn(chat.extensionPictures, 'in').mockRejectedValue(new Error('offline'))
     await addFrom(CODE)
-    expect([shown(), button('Add').disabled]).toEqual([[], false])
+    expect([shown(), button(texts.add).disabled]).toEqual([[], false])
   })
 })
 
@@ -218,22 +219,22 @@ describe('pictures of a conversation’s extension', () => {
   it('are on its page, from the version before if this one has none', async () => {
     versions = {$3: {source: CODE, after: '$2', afterId: '$2'}, $2: {source: NEWER, pictures: [seeds]}}
     await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
-    await until(() => expect(shown()[0]?.textContent).toBe('Pictures from the author From an earlier versionSeeds in a row'))
+    await until(() => expect(shown()[0]?.textContent).toBe(`${texts.picturesFromAuthor} ${texts.fromEarlierVersion}Seeds in a row`))
     versions.$3 = {source: CODE, pictures: [seeds], version: 'another'}
     await draw(null)
     await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
-    await until(() => expect(shown()[0]?.textContent).toBe('Pictures from the authorSeeds in a row'))
+    await until(() => expect(shown()[0]?.textContent).toBe(`${texts.picturesFromAuthor}Seeds in a row`))
   })
 
   it('are with the person’s own, too, once they’ve turned it on there', async () => {
     await addFrom(CODE)
-    await press('Add')
+    await press(texts.add)
     const shared = await pictureOf(new Uint8Array([3]), undefined, {caption: 'Leaves'})
     versions = {$3: {source: NEWER, pictures: [shared]}}
     await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
     await until(() => expect(drawn()).toEqual(['Leaves']))
-    await press('Use this version')
-    await until(() => expect(page.textContent).toContain('Turn off'))
+    await press(texts.useThisVersion)
+    await until(() => expect(page.textContent).toContain(texts.turnOff))
     expect(await extensions.own.pictures(extensions.own.list()[0])).toEqual([shared])
   })
 
@@ -241,14 +242,14 @@ describe('pictures of a conversation’s extension', () => {
     versions = {$3: {source: CODE, pictures: [seeds]}}
     await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
     await until(() => expect(drawn()).toEqual(['Seeds in a row']))
-    await press('Turn on')
-    await press('Use it everywhere')
+    await press(texts.turnOn)
+    await press(texts.useEverywhere)
     await draw(<Page />)
     await until(() => expect(drawn()).toEqual(['Seeds in a row']))
     versions = {$3: {source: NEWER, pictures: [seeds], version: 'another'}}
     await draw(null)
     await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
-    await until(() => expect(page.textContent).toContain('The server now gives other code'))
+    await until(() => expect(page.textContent).toContain(texts.swappedButYoursRuns))
     expect(shown()).toEqual([])
   })
 
@@ -279,7 +280,7 @@ const unfold = async () => {
 describe('sharing', () => {
   const turnOn = async () => {
     await addFrom(CODE)
-    await press('Add')
+    await press(texts.add)
     await until(() => expect(extensions.own.list()).toHaveLength(1))
     await showOwn()
     HTMLDialogElement.prototype.showModal = function () { this.open = true }
@@ -302,43 +303,43 @@ describe('sharing', () => {
   it('a copy sends the pictures again for that conversation, without those that are lost', async () => {
     await turnOn()
     lost = [inMessage[1].hash]
-    await begin('Send a copy')
+    await begin(texts.sendACopy)
     expect(box().checked).toBe(true)
-    await press('Send')
+    await press(texts.send)
     expect(send.mock.calls).toEqual([[ROOM, expect.stringContaining(CODE), [{...seeds, url: 'mxc://copy/g'}], expect.anything()]])
-    expect(said).toBe('Sent without one of its pictures: achat couldn’t get or upload it.')
+    expect(said).toBe(texts.sentWithoutSome(1))
     expect(sendText).not.toHaveBeenCalled()
   })
 
   it('a copy is an ordinary text if they stay here, or none of them can be had', async () => {
     await turnOn()
-    await begin('Send a copy')
+    await begin(texts.sendACopy)
     await tick(box())
-    await press('Send')
+    await press(texts.send)
     lost = inMessage.map(({hash}) => hash)
     await showOwn()
     await draw(<Page />)
-    await begin('Send a copy')
-    await press('Send')
+    await begin(texts.sendACopy)
+    await press(texts.send)
     expect([sendText.mock.calls.length, send.mock.calls.length]).toEqual([2, 0])
   })
 
   it('one’s own with a chat shows them before anything is sent', async () => {
     await turnOn()
-    await press('Change')
+    await press(texts.change)
     passTime(SECOND_TAP_MS)
-    await act(async () => [...page.querySelectorAll<HTMLElement>('dialog button')].find(({textContent}) => textContent?.startsWith('Everyone in a chat'))!.click())
+    await act(async () => [...page.querySelectorAll<HTMLElement>('dialog button')].find(({textContent}) => textContent?.startsWith(texts.everyoneInAChat))!.click())
     passTime(SECOND_TAP_MS)
     await pickRoom()
-    await until(() => expect([...page.querySelectorAll('dialog .extension-pictures img')].map(img => img.getAttribute('alt'))).toEqual(['Seeds in a row', 'Picture 2 of 2 from the author']))
+    await until(() => expect([...page.querySelectorAll('dialog .extension-pictures img')].map(img => img.getAttribute('alt'))).toEqual(['Seeds in a row', texts.nthPicture(2, 2)]))
   })
 
   it.each([[true, [{url: 'mxc://copy/g'}, {url: 'mxc://copy/g'}]], [false, undefined]])('with a conversation takes them along only if that’s ticked: %s', async (isTicked, pictures) => {
     await addFrom(CODE)
-    await tick([...page.querySelectorAll('label')].find(({textContent}) => textContent?.startsWith('Everyone in a chat'))!.querySelector('input')!)
+    await tick([...page.querySelectorAll('label')].find(({textContent}) => textContent?.startsWith(texts.everyoneInAChat))!.querySelector('input')!)
     await until(() => expect(box()).toBeTruthy())
     if (!isTicked) await tick(box())
-    await press('Share')
+    await press(texts.share)
     await until(() => expect(extensions.own.whole()).toHaveLength(1))
     expect(await extensions.own.pictures({hash: extensions.own.whole()[0].hash, at: ''}), 'theirs are the ones they saw, either way').toEqual(inMessage)
     const [[, code]] = put.mock.calls as unknown as [[string, {pictures?: unknown}]]

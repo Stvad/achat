@@ -26,6 +26,7 @@ import {pointing} from './pointing'
 import {markOfRoom} from '../../../shared/workshop'
 import {notePresses} from './thing'
 import {workshop} from './workshop'
+import * as texts from '../extensions/texts'
 
 let page: HTMLElement
 let root: Root
@@ -634,7 +635,7 @@ describe('for an extension that a conversation has', () => {
     })
     await tapOn(send()!)
     const named = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
-    expect([named('Cancel') !== undefined, named('Another chat')!.disabled]).toEqual([true, true])
+    expect([named(texts.cancel) !== undefined, named('Another chat')!.disabled]).toEqual([true, true])
     await act(async () => resolve())
     expect(sentFile.mock.calls).toEqual([[CLAUDES, {source, words}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
     expect(sent).not.toHaveBeenCalled()
@@ -644,6 +645,6 @@ describe('for an extension that a conversation has', () => {
     where = '!elsewhere:x'
     await draw(null)
     await suggest('/** @name Cake */')
-    expect([page.textContent, send()]).toEqual([expect.stringContaining('Use it everywhere'), undefined])
+    expect([page.textContent, send()]).toEqual([expect.stringContaining(texts.useEverywhere), undefined])
   })
 })

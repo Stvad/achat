@@ -1,4 +1,5 @@
 import {nameOf, UNSEEN} from '../../../shared/extension'
+import * as texts from './texts'
 
 /** A line of code ends at these too, so what follows a comment there isn't part of it. */
 const ENDS_LINE = /[\r\u2028\u2029]/
@@ -71,9 +72,9 @@ const BLANK = /[ \t\n\r]{1000,}/g
 export const hasMuchBlank = (code: string): boolean => code.search(BLANK) >= 0
 const nameOfBlank = (blank: string): string => {
   const n = blank.length.toLocaleString('en')
-  if (/^ +$/.test(blank)) return `${n} spaces`
+  if (/^ +$/.test(blank)) return texts.spaces(n)
   const ends = countIn(blank, ENDS)
-  return ends === blank.length ? `${n} empty lines` : `${n} blank characters${ends ? `, with ${ends === 1 ? 'a line end' : `${ends.toLocaleString('en')} line ends`} among them` : ''}`
+  return ends === blank.length ? texts.emptyLines(n) : texts.blanks(n, ends)
 }
 /** Cuts code into what's drawn together: after a line end, or in a line that's too long for that. All of them in a row are all of the code. */
 export const inStretches = (code: string, most = MOST_CHARACTERS): readonly Stretch[] => {

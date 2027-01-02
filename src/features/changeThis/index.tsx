@@ -10,7 +10,8 @@ import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {keyboards, showCombination, useKeysOf} from '@/app/shortcuts'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
-import {CHECK_FIRST, Code, Heading, Theirs} from '../extensions/Shown'
+import {Code, Heading, Theirs} from '../extensions/Shown'
+import * as texts from '../extensions/texts'
 import {Progress, useTransfer} from '../extensions/transfer'
 import {plainly} from '../whom'
 import {WhoReads} from '../WhoReads'
@@ -115,7 +116,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
   useEffect(() => workshop.askAgain(), [])
   if (where !== 'in') return <>
     <WhyNot where={where} />
-    {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: first “Use it everywhere”, then open it in “Your extensions” and choose “Edit the code”.</p>}
+    {extension && (where === 'out' || where === 'off') && <p>You can still change it yourself: first “{texts.useEverywhere}”, then open it in “{texts.yourExtensions}” and choose “{texts.editCode}”.</p>}
   </>
   if (isChoosing || !room) return (
     <>
@@ -150,7 +151,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
         ))}
       </fieldset>}
       {extension && <p>Claude answers with a new version. Nothing changes until someone who may change the extensions of {rooms.some(({id}) => id === extension.roomId) ? <>“<Theirs text={nameOf(extension.roomId)} />”</> : 'that chat'} shares it there.</p>}
-      {extension && <p className="quiet">{CHECK_FIRST}</p>}
+      {extension && <p className="quiet">{texts.checkFirst}</p>}
       <figure>
         <figcaption><WhoReads room={room} isForClaude={room.id === workshopId} />{room.id !== workshopId && ' Claude may not be there to answer.'}</figcaption>
         <pre>{extension ? <Theirs text={request} /> : request}</pre>

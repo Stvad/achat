@@ -3,6 +3,7 @@ import type {ChatApi, Following} from '@/chat/api'
 import {isSameCode, isSameName} from '../../../shared/extension'
 import {inTime, SOON_MS} from './inTime'
 import {lookAt, post, type Offered, type There} from './offering'
+import * as texts from './texts'
 
 type Chat = Pick<ChatApi, 'roomExtensions' | 'extensionPictures' | 'room'>
 type Own = Extensions['own']
@@ -55,14 +56,14 @@ export const lookInChats = async (chat: Chat, own: Own, offered: Pick<Offered, '
 
 /** The chat has another version than the one that they were told of, so theirs may not take its place unseen. */
 export class Meanwhile extends Error {
-  constructor() { super('It got another version meanwhile.') }
+  constructor() { super(texts.gotAnotherMeanwhile) }
 }
 /** To a chat that they've chosen. What it has is asked again right before: a try that failed may have got there all the same, and then nothing is sent. Null if it has the
  *  same, apart from blank space at its ends. */
 export const sendTo = async (chat: Chat, {roomId, there: {before: shown}}: {roomId: string; there: There}, offered: Omit<Offered, 'from'>, following: Following): Promise<Posted | null> => {
   const room = {id: roomId, name: chat.room(roomId)?.name ?? ''}
   const now = await lookAt(chat, room, offered)
-  if (!now.same && !now.before && now.unread) throw new Error('achat couldn’t find out what it has.')
+  if (!now.same && !now.before && now.unread) throw new Error(texts.cannotFindOut)
   if (!now.same && (!now.before || now.before.eventId !== shown?.eventId)) throw new Meanwhile()
   const {version, ...extension} = await post(chat, room, offered, now, following)
   return now.same && now.same.source !== offered.source ? null : {roomId, extension, version}
