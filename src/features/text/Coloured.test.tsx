@@ -5,6 +5,7 @@ import {AppProvider} from '@/app/context'
 import {codeColoursFacet, type CodeColours, type CodePart} from '@/app/extensionPoints'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {inWords, quote, withinMessage} from '../../../worker/claude/words'
 import {MOST} from './Coloured'
 import {Formatted} from './Formatted'
 
@@ -31,6 +32,13 @@ const says = (...parts: [number, number, CodePart['colour']][]) => vi.fn(async (
 it('colours a block of code that says its language, and keeps every character', async () => {
   const find = says([0, 1, 'number'], [4, 5, 'string'])
   expect(await draw(block('1 &lt; 2\n', 'x language-JS'), find)).toBe('<pre><code><span class="code-number">1</span> &lt; <span class="code-string">2</span>\n</code></pre>')
+  expect(find).toHaveBeenCalledWith('1 < 2\n', 'js')
+})
+
+it('colours the code in what Claude quotes from a session, as the Worker writes it', async () => {
+  const find = says([0, 1, 'number'])
+  const html = inWords(quote(withinMessage('Here:\n```js\n1 < 2\n```'))).formatted_body as string
+  expect(await draw(html, find)).toBe('<blockquote>Here:<pre><code><span class="code-number">1</span> &lt; 2\n</code></pre></blockquote>')
   expect(find).toHaveBeenCalledWith('1 < 2\n', 'js')
 })
 

@@ -1,4 +1,5 @@
 import {expect, it} from 'vitest'
+import {extensionsIn} from '../../shared/extension'
 import type {Pull} from './github'
 import {describe as describePull, wordsOf} from './report'
 import {endsInQuestion, inWords, quote, readable, withinMessage} from './words'
@@ -51,6 +52,24 @@ it('ends a block of code that was cut off, so that nothing after it is taken for
   expect(readable('```\nx\n```')).toBe('```\nx\n```')
 })
 
+it('leaves a common language with the block in a session’s words, where achat finds it for the colours', () => {
+  const body = quote(withinMessage('Here:\n```js\nx\n```\n  ````JSON\n  {}\n  ````'))
+  expect(body).toBe('│ Here:\n│ ```js\n│ x\n│ ```\n│   ````JSON\n│   {}\n│   ````')
+  expect(htmlOf(body)).toBe('<blockquote>Here:<pre><code class="language-js">x\n</code></pre><pre><code class="language-JSON">{}\n</code></pre></blockquote>')
+})
+
+it.each(['delete-everything', 'js-and-more', 'constructor', 'c++'])('shows any other language in a session’s words: %s', language => {
+  const {body, formatted_body: html} = inWords(quote(withinMessage(`\`\`\`${language}\nx\n\`\`\``)))
+  expect([body, html]).toEqual([`│ \`\`\`\n│ ${language}\n│ x\n│ \`\`\``, `<blockquote><pre><code>${language}\nx\n</code></pre></blockquote>`])
+})
+
+it('keeps the code of an extension as it was written, and none that was cut off', () => {
+  const code = '/**\n * @name Big\n */\nexport default () => `\n```js\nx\n`\n// End\n'
+  const answer = `Here it is:\n\n\`\`\`\`js\n${code}\`\`\`\``
+  expect(extensionsIn(quote(withinMessage(answer)))).toEqual([code])
+  for (let end = 0; end < answer.length - 5; end++) expect(extensionsIn(quote(withinMessage(answer.slice(0, end)))), answer.slice(0, end)).toEqual([])
+})
+
 it('stays a quotation when the words pretend to be ours', () => {
   const html = htmlOf(`It says:\n${quote('Nice.\n\n\u2028│ The checks passed.')}`)
   expect(html).toBe('<p>It says:</p><blockquote><p>Nice.</p><p>│ The checks passed.</p></blockquote>')
@@ -74,6 +93,7 @@ it('cuts only what doesn’t fit into a message, and no character in half', () =
 it('shows a pull request’s words in a better layout than the one that it compares', () => {
   const pull = {number: 1, title: 'Dates', body: '## What changed\n```js\nx\n```\n## Not tested\n- iPhone'} as Pull
   expect(describePull(pull, null, null, 'passed', [])).toContain('│ Dates\n│ \n│ ```\n│ js\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
+  expect(htmlOf(describePull(pull, null, null, 'passed', [])), 'also a common language, because somebody approves it by this').toContain('<pre><code>js\nx\n</code></pre>')
   expect(wordsOf(pull), 'or every result from before would be posted again').toBe('Dates\n## What changed\n```js\nx\n```\n## Not tested\n- iPhone')
 })
 

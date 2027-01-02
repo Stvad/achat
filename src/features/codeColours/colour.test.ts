@@ -1,4 +1,6 @@
+import hljs from 'highlight.js/lib/common'
 import {expect, it} from 'vitest'
+import {LANGUAGES} from '../../../worker/claude/words'
 import {colour} from './colour'
 
 const coloured = (code: string, language: string) => colour(code, language).map(({start, end, colour}) => `${colour}: ${code.slice(start, end)}`)
@@ -19,3 +21,5 @@ it.each([
   ['nothing-known', 'const a = 1', []],
   ['constructor', 'const a = 1', []],
 ])('colours %s', (language, code, parts) => expect(coloured(code, language)).toEqual(parts))
+
+it('knows every language that Claude’s messages name', () => expect([...LANGUAGES].filter(language => !hljs.getLanguage(language))).toEqual([]))

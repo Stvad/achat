@@ -10,7 +10,7 @@ export const nameOf = (character: string): string => `U+${character.codePointAt(
 /** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
 const QUOTED = /^(?:│|>) ?/
 const FENCE = /^([ \t]*)(`{3,}|~{3,})/
-/** The language of a block, which Claude's messages have as its first line (`readable` in worker/claude/words.ts). */
+/** The language of a block, which some of Claude's messages have as its first line (`readable` in worker/claude/words.ts). */
 const LANGUAGE = /^[\w+#-]+$/
 /** A message can be cut off on its way without a sign of it. */
 const END = /^\s*\/\/ ?End\.?\s*$/i
