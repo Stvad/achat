@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        of: [pictures, versions, card]
+        of: [card, adding]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

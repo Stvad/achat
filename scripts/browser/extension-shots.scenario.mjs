@@ -36,7 +36,7 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
   await painter.close()
 
   const makeRoom = async name => {
-    const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()], initial_state: [encryption]})
+    const {room_id: id} = await bob.createRoom({name, invite: [alice.getUserId()], initial_state: [encryption], power_level_content_override: {users: {[bob.getUserId()]: 100, [alice.getUserId()]: 100}}})
     await alice.joinRoom(id)
     return id
   }
@@ -59,7 +59,7 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
   await put(party, 'tea', code(...TEA, '⏲ 2 minutes'), TEA[0], tea)
   await put(party, 'tea', code(...TEA, '⏲ 3 minutes'), TEA[0])
   const newest = await put(party, 'tea', code(...TEA, '⏲ 4 minutes'), TEA[0], tea)
-  await put(balcony, 'tea', code(...TEA, '⏲ 2 minutes'), TEA[0])
+  await put(balcony, 'tea', code(...TEA, '⏲ 4 minutes'), TEA[0])
 
   const go = async hash => {
     await page.goto(`${app}/#/`)
@@ -106,7 +106,9 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
     await page.locator('.extensions .extension-pictures').first().waitFor()
     await page.waitForTimeout(1500)
     await all('2-before')
-    await press(button(/^Turn on/))
+    const yes = () => button(/^(Turn on|Add$)/)
+    await all('2-before-end', yes)
+    await press(yes())
     await page.waitForTimeout(2500)
     await shot('2-after')
   })
@@ -174,8 +176,25 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
     await all('9-chat-update')
     await go(`screen/extension/${encodeURIComponent(`${party} ${fifth}`)}`)
     await all('9-look-update')
+    await all('9-look-update-end', () => button(/^Update/))
     await go(room(party))
     await all('9-chat-messages')
+  })
+  await part('adding one of theirs', async () => {
+    await go(room(party, 'extensions'))
+    await press(button('Add an extension'))
+    await page.waitForTimeout(2000)
+    await all('11-add')
+    await press(page.locator('dialog button, dialog a').filter({hasText: 'Seed counter'}).last())
+    await page.waitForTimeout(2000)
+    await all('11-chosen')
+    const everyone = page.locator('dialog').getByText(/^Everyone/).last()
+    if (await everyone.count()) await press(everyone)
+    await page.waitForTimeout(1000)
+    await all('11-everyone')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(1000)
+    await all('11-after')
   })
   await part('everything they have', async () => {
     await go('screen/extensions')
