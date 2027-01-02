@@ -72,7 +72,7 @@ const startGitHub = async () => {
     if (path === `pulls/${github.number}`) return [200, {...github.pull, number: github.number}]
     if (path.startsWith('actions/workflows/check.yml/runs?')) return [200, {workflow_runs: [{status: github.checks, conclusion: 'success', created_at: ago(1), head_repository: {full_name: 'Stvad/achat'}, pull_requests: [{number: github.number, base: {ref: 'main'}}]}]}]
     if (path.startsWith(`issues/${github.number}/events?`)) return [200, []]
-    if (['preview', github.pull?.head.sha].some(head => path === `compare/main-commit...${head}`)) return [200, {files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
+    if (['preview', github.pull?.head.sha].some(head => path === `compare/main-commit...${head}`)) return [200, {total_commits: 1, commits: [{commit: {message: 'A commit'}}], files: [{filename: github.touches, status: 'modified', additions: 3, deletions: 1, patch: '+ weekday'}], behind_by: 0}]
     if (path.startsWith('contents/?ref=')) return [200, [{name: 'after.png', type: 'file', size: PNG.length, sha: 'blob-1'}]]
     if (path === 'git/blobs/blob-1') return [200, PNG]
     if (path === `pulls/${github.number}/merge` && request.method === 'PUT') {
@@ -287,7 +287,7 @@ const run = async () => {
   await tab.getByText('This is merged.').waitFor()
   await isShown(BY_PASSKEY, result)
   await shows('🔀', asked)
-  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'squash', commit_title: 'Show the weekday (#7)', commit_message: 'Approved with the owner’s passkey.'}])
+  assert.deepEqual(github.merges, [{sha: 'aaa', merge_method: 'merge', commit_title: 'Merge Show the weekday (#7)', commit_message: 'Approved with the owner’s passkey.'}])
   step('nobody’s ✅ merges it, only the owner’s passkey, and only that commit')
 
   // This Worker serves dist/, version.txt included, so it can tell what it was built from.
@@ -323,7 +323,7 @@ const run = async () => {
   assert.equal((await posted()).filter(({content}) => content['m.relates_to']?.rel_type !== 'm.replace').length, 1)
   await approve(9)
   await shows('🔀', outdated.event_id)
-  assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'squash', commit_title: 'Send a place (#9)', commit_message: 'Approved with the owner’s passkey.'}])
+  assert.deepEqual(github.merges.slice(2), [{sha: 'ddd', merge_method: 'merge', commit_title: 'Merge Send a place (#9)', commit_message: 'Approved with the owner’s passkey.'}])
   step('a pull request that nobody asked for here is posted in the room, and merges with the passkey as it is now')
 
   const upload = async () => (await fetch(`${homeserver.url}/_matrix/media/v3/upload`, {method: 'POST', body: PNG, headers: {authorization: `Bearer ${owner}`, 'content-type': 'image/png'}})).json()

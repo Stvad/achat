@@ -831,8 +831,8 @@ describe('merging by itself', () => {
 
   it('brings no word into the main branch that GitHub would obey', async () => {
     await world.write(OWNER, '@Claude show the weekday')
-    await goThrough(PLAIN, {title: 'Weekday [skip ci]'})
-    expect(world.titles).toEqual(['Weekday (skip ci] (#12)'])
+    await goThrough(PLAIN, {title: 'Weekday for @someone [skip ci]'})
+    expect(world.titles).toEqual(['Merge Weekday for someone (skip ci) (#12)'])
   })
 
   it('looks anew and tries once more when something else was merged at the same moment', async () => {

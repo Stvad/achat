@@ -83,6 +83,16 @@ describe('what the page shows', () => {
     expect(await shown()).toMatchObject({view: {change: {problem: null, workflows: ['.github/workflows/old.yml', '.github/workflows/deploy.yml'], parts: expect.arrayContaining(['how checks and deploys run'])}}, approve: {sha: 'aaa'}})
   })
 
+  it('goes in with its commits, or as one if they say something that GitHub obeys', async () => {
+    await ready()
+    await press()
+    world.commits = ['The first', 'Dates [skip ci]']
+    await world.openPull({number: 13})
+    await world.finishChecks('success')
+    await press(await read())
+    expect(world.methods).toEqual(['merge', 'squash'])
+  })
+
   it('says why the button can’t merge the rest of .github, or more files than there’s a list of', async () => {
     world.files = [...OWNERS, ...WORKFLOW]
     await ready()
@@ -112,7 +122,9 @@ describe('what the page shows', () => {
     for (const [index, other] of [{...seen, patch: '@@\n+a'}, {...seen, patch: '@@\n+a\n+c'}, {...seen, patch: null}, {...seen, status: 'removed'}, {...seen, previous_filename: 'src/app/x.ts'}].entries()) expect([other, await tryWith([seen], [other], `b${index}`)]).toEqual([other, no])
     expect(await tryWith([{...seen, patch: '@@\n+a\n+a'}], [seen], 'c1')).toEqual(no)
     // A part of it is in the main branch by now.
-    expect(await tryWith([{...seen, patch: '@@\n+b'}], [seen, unseen], 'd1')).toEqual(yes)
+    const [one, two] = [{...seen, patch: '@@ -5,1 +5,2 @@ show()\n x\n+a'}, {...seen, patch: '@@ -1,1 +1,2 @@ show()\n x\n+a\n@@ -9,1 +10,2 @@ hide()\n x\n+b'}]
+    expect(await tryWith([one], [two, unseen], 'd1')).toEqual(yes)
+    for (const [index, patch] of ['@@ -5,1 +5,2 @@ show()\n y\n+a', '@@ -5,1 +5,2 @@ hide()\n x\n+a'].entries()) expect([patch, await tryWith([{...seen, patch}], [two], `e${index}`)]).toEqual([patch, no])
     const picture = {filename: 'public/a.png', additions: 0, deletions: 0, patch: null}
     expect(await tryWith([{...picture, status: 'added'}], [{...picture, status: 'added'}], 'd2')).toEqual(yes)
     // It becomes the same, but maybe from something else.

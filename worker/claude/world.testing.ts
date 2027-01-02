@@ -130,6 +130,10 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     others: [] as {number?: number}[],
     /** What each merge says in the main branch, below its title. */
     commitWords: [] as string[],
+    /** How each was merged: with its commits, or as one. */
+    methods: [] as string[],
+    /** What the commits of `pull` say. */
+    commits: ['Show the weekday'],
     /** What each token that the Worker asked for may do. */
     tokens: [] as Record<string, string>[],
     /** The main branch has changed one that `pull` still has as it was. GitHub then takes a merge for a change to it. */
@@ -341,7 +345,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path === 'git/matching-refs/heads/claude-preview/') return json([...world.previews.keys()].map(ref => ({ref})))
     const [, base] = new RegExp(`^compare/(.+)[.]{3}(preview|${pull?.head.sha})$`).exec(path) ?? []
     const files = changesTo(base)
-    if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
+    if (files) return json({merge_base_commit: {sha: world.hasNewestMain ? base : 'older'}, total_commits: world.commits.length, commits: world.commits.map(message => ({commit: {message}})), files: (path.endsWith('...preview') ? files : world.onPage ?? files).map(file => ({status: 'modified', patch: `@@ -1 +1 @@\n+${file.filename}`, sha: 'blob', ...file}))})
     if (path.startsWith('contents/?')) return json([...world.oddEntries, ...Object.entries(world.screenshots).map(([name, file]) => ({name, type: 'file', size: file.length, sha: blobOf(file)}))])
     if (path.startsWith('git/blobs/')) return new Response(Object.values(world.screenshots).find(file => blobOf(file) === path.slice('git/blobs/'.length)))
     const [, number, action] = /^pulls\/(\d+)(\/merge)?$/.exec(path) ?? []
@@ -351,7 +355,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
       if ((workflow || world.hasOldWorkflow) && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow?.filename ?? '.github/workflows/check.yml'}\` without \`workflows\` permission`}, 403)
       if (!workflow && !world.hasOldWorkflow && isWide) throw new Error('This needs no such token')
-      if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
+      world.methods.push(method_)
       world.titles.push(title)
       world.commitWords.push(words)
       if (world.mergedBefore) Object.assign(pull!, MERGED)

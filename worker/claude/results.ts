@@ -231,7 +231,7 @@ const merge = async (desk: Desk, found: Case, pull: Pull, changes: Changes, devi
   if (device !== null) await desk.proposals.sign(pull.number, pull.sha, device)
   const isApproved = device !== null
   const touches = workflowsIn(changes.files).length > 0
-  const tryIt = (mayChangeWorkflows: boolean) => desk.github.merge(pull, {isApproved, mayChangeWorkflows, counts: () => counts().catch(async error => {
+  const tryIt = (mayChangeWorkflows: boolean) => desk.github.merge(pull, {isApproved, mayChangeWorkflows, asOne: changes.asOne, counts: () => counts().catch(async error => {
     // Nothing was merged with the note above, and whoever looks next begins anew.
     if (device !== null) await desk.proposals.unsign(pull.number, pull.sha, device)
     throw error
