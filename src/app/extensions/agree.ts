@@ -1,4 +1,5 @@
 import type {OwnExtension, RoomExtension} from '@/chat/api'
+import {isSameName} from '../../../shared/extension'
 import {BY_HAND, hasAgreedCode, hasNews, idOf, isOwn, isThere, previousFor, UNKNOWN, type Kept} from './kept'
 import {askedAgain, isOn, switchedOff, switchedOn} from './merge'
 
@@ -44,10 +45,13 @@ export const freeInsteadId = (all: readonly Kept[], carried: Pick<Carried, 'room
 /**
  * Each of those keeps which offs of the chat's one it knows, as if other devices had switched it off. An off that somebody said before they heard of the yes was about what
  * works there, whichever one that is, so with `isNews` it counts for this one too, until someone who knows of it switches it on. Where the person saw both, it's known.
+ * One that has another name by now is another extension.
  */
-export const withOffsOfChats = (all: readonly Kept[], isNews: boolean): readonly Kept[] => all.map(each => {
+export const withOffsOfChats = (all: readonly Kept[], nameOf: Yes['nameOf'], isNews: boolean): readonly Kept[] => all.map(each => {
   const itsId = isOwn(each) && /^instead(?: \(\d+\))? of ([^]*)$/.exec(each.id)?.[1]
-  const offs = Object.entries((itsId && all.find(({id}) => id === itsId)?.offs) || {}).flatMap(([device, [times, takenBack]]) => {
+  const chats = itsId ? all.find(({id}) => id === itsId) : undefined
+  const names = chats && [nameOf(each), nameOf(chats)]
+  const offs = Object.entries((names && (names.includes('') || isSameName(names[0], names[1])) && chats.offs) || {}).flatMap(([device, [times, takenBack]]) => {
     const [there, [known, before]] = [`${device} there`, each.offs[`${device} there`] ?? [0, 0]]
     // One that's off or gone here was seen on by nobody, though another device may just be bringing it back.
     const isKnown = isOn(each) && (!isNews || takenBack === times)
@@ -105,8 +109,10 @@ export const inAllPlaces = (all: readonly Kept[], yes: Yes, id: string | null): 
   const ones = [...instead.values()].map((each): Kept => {
     const itsId = freeInsteadId(after, each.carried!, isNamed)
     const before = after.find(one => one.id === itsId) ?? {id: itsId, ...UNKNOWN}
+    // They can have moved it to other chats since.
+    const also = isThere(before) && isOn(before) ? before.rooms ?? [] : []
     return {
-      ...before, name, from, hash, at, rooms: [each.carried!.roomId], removed: false, unseen: false, changes: before.changes + 1, offs: switchedOn(before),
+      ...before, name, from, hash, at, rooms: [...new Set([...also, each.carried!.roomId])], removed: false, unseen: false, changes: before.changes + 1, offs: switchedOn(before),
       stuck: each.stuckIn === hash, stuckIn: each.stuckIn, previous: previousFor({...each, name: nameOf(each)}, {hash, carried: null}),
     }
   })
