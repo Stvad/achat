@@ -114,8 +114,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       scheduled = undefined
       notifiedAt = Date.now()
       version++
+      const tellThese = tellResolved // one who listens can change something, and then there's another
       listeners.forEach(listener => listener())
-      tellResolved()
+      tellThese()
     }, atOnce ? 0 : Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
     return told
   }
