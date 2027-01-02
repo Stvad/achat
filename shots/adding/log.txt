@@ -1,0 +1,273 @@
+(node:2884) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] extension-shots FAILED M_UNKNOWN: MatrixError: [400] Creator user @bob-chromium-extension-shots:localhost must not appear in content.users (http://localhost:20801/_matrix/client/v3/createRoom)
+    at parseErrorResponse (file:///home/runner/work/achat/achat/node_modules/.pnpm/matrix-js-sdk@45.4.0/node_modules/matrix-js-sdk/lib/http-api/utils.js:84:12)
+    at MatrixHttpApi.requestOtherUrl (file:///home/runner/work/achat/achat/node_modules/.pnpm/matrix-js-sdk@45.4.0/node_modules/matrix-js-sdk/lib/http-api/fetch.js:362:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async MatrixHttpApi.withTokenRefresh (file:///home/runner/work/achat/achat/node_modules/.pnpm/matrix-js-sdk@45.4.0/node_modules/matrix-js-sdk/lib/http-api/fetch.js:228:24)
+    at async client.<computed> [as createRoom] (file:///home/runner/work/achat/achat/scripts/browser/fixture.mjs:371:22)
+    at async makeRoom (file:///home/runner/work/achat/achat/scripts/browser/extension-shots.scenario.mjs:39:27)
+    at async run (file:///home/runner/work/achat/achat/scripts/browser/extension-shots.scenario.mjs:43:37)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:112:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:68:12)
+    at async tryOne (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:139:12) {
+  httpStatus: 400,
+  httpHeaders: Headers {
+    server: 'Synapse/1.167.1 (b=claude/extension-adding,3e6d332a)',
+    date: 'Sat, 02 Jan 2027 07:07:41 GMT',
+    'content-type': 'application/json',
+    'cache-control': 'no-cache, no-store, must-revalidate',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, HEAD, POST, PUT, DELETE, OPTIONS',
+    'access-control-allow-headers': 'X-Requested-With, Content-Type, Authorization, Date',
+    'access-control-expose-headers': 'Synapse-Trace-Id, Server, Retry-After',
+    'transfer-encoding': 'chunked'
+  },
+  errcode: 'M_UNKNOWN',
+  error: 'Creator user @bob-chromium-extension-shots:localhost must not appear in content.users',
+  data: {
+    errcode: 'M_UNKNOWN',
+    error: 'Creator user @bob-chromium-extension-shots:localhost must not appear in content.users'
+  },
+  url: 'http://localhost:20801/_matrix/client/v3/createRoom',
+  event: undefined
+} 
+The page said:
+
+
+What happened, by seconds:
+   4.393 alice JSC: → #1 GET v3/room_keys/version
+   4.393 bob WIZ: → #2 GET v3/room_keys/version
+   4.394 alice JSC: → #3 GET versions
+   4.394 bob WIZ: → #4 GET versions
+   4.408 bob WIZ: ← #2 404 after 14 ms M_NOT_FOUND No backup found
+   4.412 alice JSC: ← #3 200 after 18 ms
+   4.413 test: waits for first sync
+   4.413 alice JSC: → #5 GET v3/pushrules/
+   4.414 alice JSC: → #6 GET v3/capabilities
+   4.414 alice JSC: → #7 GET v1/rtc/transports
+   4.415 alice JSC: ← #1 404 after 23 ms M_NOT_FOUND No backup found
+   4.415 bob WIZ: ← #4 200 after 21 ms
+   4.416 test: waits for first sync
+   4.416 bob WIZ: → #8 GET v3/pushrules/
+   4.416 bob WIZ: → #9 GET v3/capabilities
+   4.417 bob WIZ: → #10 GET v1/rtc/transports
+   4.422 alice JSC: ← #5 200 after 9 ms
+   4.423 alice JSC: → #11 POST v3/user/@alice-chromium-extension-shots:localhost/filter
+   4.430 alice JSC: ← #7 200 after 16 ms
+   4.431 alice JSC: ← #6 200 after 17 ms
+   4.431 bob WIZ: ← #10 200 after 15 ms
+   4.432 bob WIZ: ← #9 200 after 16 ms
+   4.432 alice JSC: ← #11 200 after 9 ms
+   4.433 alice JSC: → #12 GET v3/sync
+   4.433 bob WIZ: ← #8 200 after 17 ms
+   4.433 bob WIZ: → #13 POST v3/user/@bob-chromium-extension-shots:localhost/filter
+   4.440 bob WIZ: ← #13 200 after 7 ms
+   4.440 bob WIZ: → #14 GET v3/sync
+   4.451 alice JSC: ← #12 200 after 18 ms account: m.push_rules, m.presence
+   4.461 alice JSC: → #15 GET v3/sync
+   4.461 alice JSC: → #16 POST v3/keys/upload
+   4.462 bob WIZ: ← #14 200 after 22 ms account: m.push_rules, m.presence
+   4.469 bob WIZ: → #17 GET v3/sync
+   4.469 bob WIZ: → #18 POST v3/keys/upload
+   4.470 alice JSC: ← #15 200 after 9 ms devices of @alice-chromium-extension-shots
+   4.472 alice JSC: → #19 GET v3/sync
+   4.474 alice JSC: ← #16 200 after 13 ms
+   4.478 alice JSC: → #20 POST v3/keys/query
+   4.479 bob WIZ: ← #17 200 after 10 ms devices of @bob-chromium-extension-shots
+   4.481 bob WIZ: → #21 GET v3/sync
+   4.481 bob WIZ: ← #18 200 after 12 ms
+   4.484 bob WIZ: → #22 POST v3/keys/query
+   4.484 test: has seen first sync
+   4.484 test: waits for the server to have its keys
+   4.485 alice JSC: ← #20 200 after 7 ms @alice-chromium-extension-shots has JSCHXYOPQE
+   4.488 alice JSC: → #23 POST v3/keys/query
+   4.488 test: has seen first sync
+   4.488 test: waits for the server to have its keys
+   4.489 bob WIZ: ← #22 200 after 5 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   4.489 bob WIZ: → #24 POST v3/keys/query
+   4.491 test: has seen the server to have its keys
+   4.491 alice JSC: ← #23 200 after 3 ms @alice-chromium-extension-shots has JSCHXYOPQE
+   4.493 test: has seen the server to have its keys
+   4.496 alice JSC: → #25 POST v3/keys/device_signing/upload
+   4.496 bob WIZ: → #26 POST v3/keys/device_signing/upload
+   4.497 bob WIZ: ← #24 200 after 8 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   4.506 alice JSC: ← #25 200 after 10 ms
+   4.509 alice JSC: → #27 POST v3/keys/signatures/upload
+   4.510 alice JSC: → #28 GET v3/room_keys/version
+   4.510 bob WIZ: ← #26 200 after 14 ms
+   4.511 bob WIZ: → #29 POST v3/keys/signatures/upload
+   4.511 bob WIZ: → #30 GET v3/room_keys/version
+   4.511 alice JSC: ← #19 200 after 39 ms devices of @alice-chromium-extension-shots
+   4.514 alice JSC: → #31 GET v3/sync
+   4.514 alice JSC: → #32 POST v3/keys/query
+   4.515 bob WIZ: ← #21 200 after 34 ms devices of @bob-chromium-extension-shots
+   4.517 bob WIZ: → #33 GET v3/sync
+   4.518 bob WIZ: → #34 POST v3/keys/query
+   4.518 alice JSC: ← #28 404 after 8 ms M_NOT_FOUND No backup found
+   4.519 alice JSC: ← #27 200 after 10 ms took them all
+   4.519 test: waits for the app to hear that its device is signed
+   4.523 bob WIZ: ← #30 404 after 12 ms M_NOT_FOUND No backup found
+   4.523 alice JSC: ← #31 200 after 9 ms devices of @alice-chromium-extension-shots
+   4.526 alice JSC: → #35 GET v3/sync
+   4.527 bob WIZ: ← #33 200 after 10 ms devices of @bob-chromium-extension-shots
+   4.530 bob WIZ: → #36 GET v3/sync
+   4.530 bob WIZ: ← #34 200 after 12 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   4.532 bob WIZ: → #37 POST v3/keys/query
+   4.532 alice JSC: ← #32 200 after 18 ms @alice-chromium-extension-shots has JSCHXYOPQE
+   4.534 alice JSC: → #38 POST v3/keys/query
+   4.535 test: has seen the app to hear that its device is signed
+   4.539 bob WIZ: ← #29 200 after 28 ms took them all
+   4.539 test: waits for the app to hear that its device is signed
+   4.540 bob WIZ: ← #36 200 after 10 ms devices of @bob-chromium-extension-shots
+   4.542 bob WIZ: → #39 GET v3/sync
+   4.544 alice JSC: ← #38 200 after 10 ms @alice-chromium-extension-shots has JSCHXYOPQE
+   4.545 bob WIZ: ← #37 200 after 13 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   4.546 bob WIZ: → #40 POST v3/keys/query
+   4.547 alice JSC: → #41 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.secret_storage.key.GIY39dLxwBSFAevjh5ZS60rFah3rjjgK
+   4.549 bob WIZ: ← #40 200 after 3 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   4.551 test: has seen the app to hear that its device is signed
+   4.551 alice JSC: ← #41 200 after 4 ms
+   4.552 bob WIZ: → #42 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.secret_storage.key.lox3Ey5MxiLVee4L58FHraOFueo7xO8b
+   4.552 alice JSC: ← #35 200 after 26 ms account: m.secret_storage.key.GIY39dLxwBSFAevjh5ZS60rFah3rjjgK
+   4.555 alice JSC: → #43 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.secret_storage.default_key
+   4.555 alice JSC: → #44 GET v3/sync
+   4.555 bob WIZ: ← #42 200 after 3 ms
+   4.556 bob WIZ: ← #39 200 after 14 ms account: m.secret_storage.key.lox3Ey5MxiLVee4L58FHraOFueo7xO8b
+   4.558 bob WIZ: → #45 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.secret_storage.default_key
+   4.559 bob WIZ: → #46 GET v3/sync
+   4.559 alice JSC: ← #43 200 after 4 ms
+   4.561 alice JSC: ← #44 200 after 6 ms account: m.secret_storage.default_key
+   4.564 alice JSC: → #47 GET v3/sync
+   4.564 bob WIZ: ← #45 200 after 6 ms
+   4.565 bob WIZ: ← #46 200 after 6 ms account: m.secret_storage.default_key
+   4.568 bob WIZ: → #48 GET v3/sync
+   4.568 alice JSC: → #49 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.cross_signing.master
+   4.569 bob WIZ: → #50 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.cross_signing.master
+   4.572 alice JSC: ← #49 200 after 4 ms
+   4.573 bob WIZ: ← #50 200 after 4 ms
+   4.576 bob WIZ: ← #48 200 after 8 ms account: m.cross_signing.master
+   4.580 bob WIZ: → #51 GET v3/sync
+   4.580 alice JSC: ← #47 200 after 16 ms account: m.cross_signing.master
+   4.584 alice JSC: → #52 GET v3/sync
+   4.585 bob WIZ: → #53 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.cross_signing.user_signing
+   4.585 alice JSC: → #54 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.cross_signing.user_signing
+   4.589 bob WIZ: ← #53 200 after 3 ms
+   4.589 alice JSC: ← #54 200 after 4 ms
+   4.591 bob WIZ: ← #51 200 after 11 ms account: m.cross_signing.user_signing
+   4.594 bob WIZ: → #55 GET v3/sync
+   4.594 alice JSC: ← #52 200 after 10 ms account: m.cross_signing.user_signing
+   4.597 alice JSC: → #56 GET v3/sync
+   4.598 bob WIZ: → #57 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.cross_signing.self_signing
+   4.598 alice JSC: → #58 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.cross_signing.self_signing
+   4.602 bob WIZ: ← #57 200 after 4 ms
+   4.602 alice JSC: ← #58 200 after 4 ms
+   4.604 bob WIZ: ← #55 200 after 10 ms account: m.cross_signing.self_signing
+   4.606 bob WIZ: → #59 GET v3/room_keys/version
+   4.606 bob WIZ: → #60 GET v3/sync
+   4.607 alice JSC: ← #56 200 after 10 ms account: m.cross_signing.self_signing
+   4.609 alice JSC: → #61 GET v3/room_keys/version
+   4.610 alice JSC: → #62 GET v3/sync
+   4.610 bob WIZ: ← #59 404 after 4 ms M_NOT_FOUND No backup found
+   4.612 bob WIZ: → #63 POST v3/room_keys/version
+   4.612 alice JSC: ← #61 404 after 3 ms M_NOT_FOUND No backup found
+   4.613 alice JSC: → #64 POST v3/room_keys/version
+   4.614 bob WIZ: ← #63 200 after 2 ms
+   4.619 alice JSC: ← #64 200 after 6 ms
+   4.620 bob WIZ: → #65 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.megolm_backup.v1
+   4.620 alice JSC: → #66 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.megolm_backup.v1
+   4.624 bob WIZ: ← #65 200 after 4 ms
+   4.624 alice JSC: ← #66 200 after 4 ms
+   4.626 bob WIZ: ← #60 200 after 20 ms account: m.megolm_backup.v1
+   4.629 bob WIZ: → #67 GET v3/sync
+   4.629 alice JSC: ← #62 200 after 19 ms account: m.megolm_backup.v1
+   4.632 alice JSC: → #68 POST v3/createRoom
+   4.632 alice JSC: → #69 GET v3/sync
+   4.684 alice JSC: ← #69 200 after 52 ms devices of @alice-chromium-extension-shots; !Uqw8TrL: m.room.create $Uqw8T ×2, m.room.member $OOqYX ×2
+   4.700 alice JSC: → #70 GET v3/sync
+   4.700 alice JSC: → #71 POST v3/keys/query
+   4.706 alice JSC: ← #71 200 after 6 ms @alice-chromium-extension-shots has JSCHXYOPQE
+   4.716 alice JSC: ← #70 200 after 16 ms !Uqw8TrL: m.room.power_levels $xgd-N ×2, m.room.join_rules $UGk2e ×2, m.room.history_visibility $S7jxD ×2, m.room.guest_access $4Vqr6 ×2, m.room.encryption $Sx3HB ×2, m.room.name $hlpe2 ×2
+   4.722 alice JSC: → #72 GET v3/sync
+   4.724 alice JSC: ← #68 200 after 92 ms
+   4.724 alice JSC: → #73 GET v3/rooms/!Uqw8TrLz…/state/m.room.encryption/
+   4.727 bob WIZ: ← #67 200 after 98 ms !Uqw8TrL: m.room.create, m.room.join_rules, m.room.encryption, m.room.name, m.room.member ×2
+   4.741 bob WIZ: → #74 GET v3/sync
+   4.742 alice JSC: ← #73 200 after 18 ms
+   4.742 test: waits for @alice-chromium-extension-shots:localhost to have the new room
+   4.743 test: has seen @alice-chromium-extension-shots:localhost to have the new room
+   4.743 bob WIZ: → #75 POST v3/join/!Uqw8TrLz…
+   4.743 alice JSC: ← #72 200 after 21 ms devices of @bob-chromium-extension-shots; account: m.presence; !Uqw8TrL: m.room.member $-EH8v ×2
+   4.747 alice JSC: → #76 GET v3/sync
+   4.747 alice JSC: → #77 POST v3/keys/query
+   4.751 alice JSC: ← #77 200 after 4 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   4.764 bob WIZ: ← #75 200 after 21 ms
+   4.765 bob WIZ: → #78 POST v3/keys/query
+   4.768 bob WIZ: ← #78 200 after 3 ms @alice-chromium-extension-shots has JSCHXYOPQE
+   4.770 bob WIZ: → #79 GET v3/rooms/!Uqw8TrLz…/state/m.room.encryption/
+   4.771 alice JSC: ← #76 200 after 24 ms devices of @bob-chromium-extension-shots; account: m.presence; !Uqw8TrL: m.room.member $0XHxK ×2
+   4.774 alice JSC: → #80 GET v3/sync
+   4.774 alice JSC: → #81 POST v3/keys/query
+   4.775 bob WIZ: ← #79 200 after 5 ms
+   4.775 test: waits for @bob-chromium-extension-shots:localhost to have the new room
+   4.778 bob WIZ: ← #74 200 after 37 ms devices of @alice-chromium-extension-shots, @bob-chromium-extension-shots; acc … t: m.presence; !Uqw8TrL: m.room.create $Uqw8T ×2, m.room.member $OOqYX ×2, m.room.power_levels $xgd-N ×2, m.room.join_rules $UGk2e ×2, m.room.history_visibility $S7jxD ×2, m.room.guest_access $4Vqr6 ×2, m.room.encryption $Sx3HB ×2, m.room.name $hlpe2 ×2, m.room.member $-EH8v, m.room.member $0XHxK ×2
+   4.783 bob WIZ: → #82 GET v3/sync
+   4.783 bob WIZ: → #83 POST v3/keys/query
+   4.784 alice JSC: ← #81 200 after 10 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   4.785 test: has seen @bob-chromium-extension-shots:localhost to have the new room
+   4.785 test: waits for Bob to see Alice
+   4.785 test: has seen Bob to see Alice
+   4.786 bob WIZ: ← #83 200 after 3 ms @alice-chromium-extension-shots has JSCHXYOPQE; @bob-chromium-extension-shots has WIZIXZCPXY
+   4.788 bob WIZ: → #84 POST v3/keys/claim
+   4.790 bob WIZ: ← #84 200 after 2 ms
+   4.803 bob WIZ: → #85 PUT v3/sendToDevice/m.room.encrypted/f919aef2454f4313a2ef4929a2a2c80d
+   4.806 bob WIZ: → #86 PUT v3/room_keys/keys
+   4.807 bob WIZ: ← #85 200 after 4 ms
+   4.810 bob WIZ: → #87 PUT v3/rooms/!Uqw8TrLz…/send/m.room.encrypted/m1798873658710.0
+   4.810 alice JSC: ← #80 200 after 36 ms account: m.room.encrypted
+   4.824 alice JSC: → #88 GET v3/sync
+   4.824 alice JSC: → #89 POST v3/keys/upload
+   4.825 bob WIZ: ← #86 200 after 19 ms
+   4.826 alice JSC: → #90 PUT v3/room_keys/keys
+   4.827 bob WIZ: ← #87 200 after 17 ms
+   4.827 test: waits for Alice’s first device to read it
+   4.828 bob WIZ: ← #82 200 after 45 ms !Uqw8TrL: m.room.encrypted $kTTS0
+   4.835 bob WIZ: → #91 GET v3/sync
+   4.835 alice JSC: ← #89 200 after 11 ms
+   4.838 alice JSC: ← #90 200 after 12 ms
+   4.838 alice JSC: ← #88 200 after 14 ms !Uqw8TrL: m.room.encrypted $kTTS0
+   4.842 alice JSC: → #92 GET v3/sync
+   4.842 test: has seen Alice’s first device to read it
+   4.842 test: waits for the key backup
+   4.844 test: has seen the key backup
+   7.154 page.2: resize 980×2121 (heard 98 ms later)
+   7.160 bob WIZ: → #93 PUT v3/profile/@bob-chromium-extension-shots:localhost/displayname
+   7.167 bob WIZ: ← #93 200 after 7 ms
+   7.192 alice JSC: ← #92 200 after 2350 ms devices of @bob-chromium-extension-shots; account: m.presence; !Uqw8TrL: m.room.member $R3leU ×2
+   7.196 alice JSC: → #94 GET v3/sync
+   7.196 alice JSC: → #95 POST v3/keys/query
+   7.197 bob WIZ: ← #91 200 after 2362 ms devices of @bob-chromium-extension-shots; !Uqw8TrL: m.room.member $R3leU ×2
+   7.201 bob WIZ: → #96 GET v3/sync
+   7.201 bob WIZ: → #97 POST v3/keys/query
+   7.203 alice JSC: ← #95 200 after 7 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   7.205 bob WIZ: ← #97 200 after 4 ms @bob-chromium-extension-shots has WIZIXZCPXY
+   7.217 page: on the screen: + “Garden clubWe sowed 40 carrots🌱 40And 12 beans🌱 52 so farM” “Garden club” “We sowed 40 carrots🌱 40” “We sowed 40 carrots” and 16 more
+   7.270 bob WIZ: → #98 POST v3/upload
+   7.273 bob WIZ: ← #98 200 after 3 ms
+   7.276 page: on the screen: + “Seeds this year🥕 Carrots: 40🫘 Beans: 12🫛 Peas: 30🌻 Sunfl” “Seeds this year” “🥕 Carrots: 40” and 14 more − “Garden clubWe sowed 40 carrots🌱 40And 12 beans🌱 52 so farM”
+   7.315 bob WIZ: → #99 POST v3/upload
+   7.317 bob WIZ: ← #99 200 after 2 ms
+   7.319 page: on the screen: + “On a computer🥕 40 🫘 12 🫛 30 🌻 3 🥬 25Mira: I do, on Frid” “On a computer” “🥕 40 🫘 12 🫛 30 🌻 3 🥬 25” and 7 more − “Seeds this year🥕 Carrots: 40🫘 Beans: 12🫛 Peas: 30🌻 Sunfl”
+   7.370 bob WIZ: → #100 POST v3/upload
+   7.372 bob WIZ: ← #100 200 after 2 ms
+   7.375 page: on the screen: + “Tea timerGreen tea⏲ 2 minutes leftCamomile⏲ 6 minutes leftWh” “Tea timer” “Green tea⏲ 2 minutes left” “Green tea” and 13 more − “On a computer🥕 40 🫘 12 🫛 30 🌻 3 🥬 25Mira: I do, on Frid”
+   7.398 bob WIZ: → #101 POST v3/upload
+   7.400 bob WIZ: ← #101 200 after 2 ms
+   7.403 bob WIZ: → #102 POST v3/createRoom
+   7.434 bob WIZ: ← #102 400 after 31 ms M_UNKNOWN Creator user @bob-chromium-extension-shots:localhost must not appear in content.users
+   7.434 test: failed: MatrixError: [400] Creator user @bob-chromium-extension-shots:localhost must not appear in content.users (http://localhost:20801/_matrix/client/v3/createRoom)
+   7.438 bob WIZ: ← #96 200 after 237 ms devices of @bob-chromium-extension-shots; !SqviMJR: m.room.create $SqviM ×2, m.room.member $xQtu8 ×2
+   7.442 bob WIZ: → #103 GET v3/sync
+   7.442 bob WIZ: → #104 POST v3/keys/query
+   7.444 bob WIZ: ← #104 200 after 2 ms @bob-chromium-extension-shots has WIZIXZCPXY
+browser-test: FAIL
