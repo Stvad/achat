@@ -82,6 +82,7 @@ const NOT_SHOWN: ReturnType<typeof inBoxes> = {isOnPage: true, rows: 0, boxes: [
 
 export const WORDS = {
   new: 'Not on yet.',
+  waiting: 'Waiting for you to look at it.',
   off: 'Off.',
   stuck: 'Off, because achat froze while it was running.',
   safe: 'Paused, because you started achat without extensions.',
@@ -107,15 +108,16 @@ export const DangerAsBefore = () => <p><b>Like the version you have, it can do a
 /** The page of a room, for those that it carries. */
 export const PANEL = 'extensions'
 /** Where the version that's asked about isn't on. They can still have another one on (`isInUse`). */
-export const OFF = ['new', 'changed', 'kept', 'off', 'stuck']
+export const OFF = ['new', 'waiting', 'changed', 'kept', 'off', 'stuck']
 /** Of the version that they decided about last, whichever one the chat has. */
 export const stateOfTheirs = (state: ExtensionState): StateOfOne => ('theirs' in state ? state.theirs : state)
 /** Whether they have it on, in whichever version. */
 export const isInUse = (state: ExtensionState) => !OFF.includes(stateOfTheirs(state).kind)
-/** For an off on the chat's page or their own. */
-export const offLabelOf = (state: ExtensionState) => (stateOfTheirs(state).kind === 'stuck' ? 'Turn off on all my devices' : isInUse(state) ? 'Turn off' : 'No, thanks')
+/** For an off on the chat's page or their own. What's off or waits only here runs on their other devices. */
+export const offLabelOf = (state: ExtensionState) => (['stuck', 'waiting'].includes(stateOfTheirs(state).kind) ? 'Turn off on all my devices' : isInUse(state) ? 'Turn off' : 'No, thanks')
 /** What becomes of theirs while the chat has another version, or is getting one. */
 export const aboutTheirs = ({kind}: StateOfOne, theirs = 'yours') => (kind === 'new' || kind === 'off' ? 'It’s off for you.'
+  : kind === 'waiting' ? 'Yours is waiting for you to look at it.'
   : ['on', 'own', 'starting'].includes(kind) ? `You’re still using ${theirs}.` : `The one you have: ${WORDS[kind]}`)
 /** `isShown` where the version that the chat has is on the page, and `isNext` if that surely comes right after theirs. */
 export const statusOf = (state: ExtensionState, {isShown = false, isNext = false} = {}) => {

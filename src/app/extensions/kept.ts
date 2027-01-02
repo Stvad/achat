@@ -57,6 +57,11 @@ export interface Copy {
    *  change, and weigh as much as a decision. */
   known: Readonly<Record<string, Known>>
 }
+/** After so many versions that nobody looked at, the next one asks. */
+export const MOST_UNTOLD = 10
+/** How much a decision by hand about one of a room counts as a change (`merge`): more than all that can come to a device by itself before somebody presses “OK”
+ *  there, which is each version, and for each and the one before them where its code is by now. So what only came never outweighs it. */
+export const BY_HAND = 2 * (MOST_UNTOLD + 1)
 export const NOWHERE: readonly string[] = []
 const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, pictures: {}, leftOver: [], known: {}}
 /** Long code stands apart. An achat from before there was any would try to save it, fail, and then tell the other devices nothing any more, not even an off. */
@@ -86,7 +91,9 @@ export const hasNews = (extension: Pick<OwnExtension, 'came'>) => untold(extensi
 /** Whether nobody has looked yet at the code that it has. */
 export const isUntold = (extension: Pick<OwnExtension, 'came' | 'hash'>) => untold(extension).some(({hash}) => hash === extension.hash)
 export const isWaiting = (extension: Kept) => extension.waits !== null && extension.waits === extension.hash && (isUntold(extension) || !extension.version)
-const isOnHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !extension.unseen && !isWaiting(extension)
+/** Whether it doesn't run here before they've looked at it, though it may on another device. */
+export const waitsHere = (extension: Kept) => extension.unseen || isWaiting(extension)
+const isOnHere = (extension: Kept) => hasAgreedCode(extension) && isOn(extension) && !waitsHere(extension)
 export const mayRunHere = (extension: Kept) => isOnHere(extension) && !extension.stuck
 /** One of a room that's off leaves no copy here. The room has the code. One that achat got stuck in does: by then, the server may have lost it. */
 export const keepsCopy = (extension: Kept) => (isOwn(extension) ? isThere(extension) : isOnHere(extension))

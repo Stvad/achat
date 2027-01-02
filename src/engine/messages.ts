@@ -9,6 +9,7 @@ export type EngineRequest =
   | {kind: 'call'; method: string; params: unknown}
   | {kind: 'media'; source: string; within: number}
   | {kind: 'upload'; mime: string; bytes: Uint8Array<ArrayBuffer>}
+  | {kind: 'linkPicture'; roomId: string; bytes: Uint8Array<ArrayBuffer>}
   | {kind: 'hasMedia'; address: string}
   | {kind: 'getFile'; address: string; most: number}
   | {kind: 'putFile'; bytes: Uint8Array<ArrayBuffer>}
