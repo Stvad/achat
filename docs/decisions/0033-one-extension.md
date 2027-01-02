@@ -49,6 +49,7 @@ The owner's idea was to tie an extension to a message: "the original message get
 
 - **Each version in a chat is a message that names the one before** (`after`, `afterId`). "Versions" on the extension's page lists them: who, when, and which is yours. `comesAfter` in `taking.ts` already walks back like that.
 - **The card under an older one says "This chat uses another version",** and leads to it.
+- **Who has which version on** is on the page and in that list, since [decision 36](0036-who-has-an-extension-on.md).
 - **The code ID** is the beginning of a hash, as `3F9A C271`, with the rest on a tap. If two people's differ, their code does. achat itself compares all of it, and says "The same code as in Garden club". It's taken from the code without what sending adds at its end (`isSameCode`), or the same extension would have two.
 
 ### Adding one in a chat

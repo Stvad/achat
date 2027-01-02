@@ -478,3 +478,16 @@ it('keeps the last five rooms ready, each with the thread that was open beside i
   for (let i = 0; i < 20; i++) chat.around.in('!f:x', `$${i}`).messages('!f:x')
   await vi.waitFor(() => expect([...open.values()], 'older places do count').toHaveLength(5))
 })
+
+it('goes on with what waits for a change to be told, also if somebody who hears of it changes something at once', async () => {
+  const {engine} = fakeEngine({
+    account: {setReadReceipts: async () => null},
+    timeline: {subscribeRoomList: async () => ({subscription: 1}), roomEventRelations: async () => ({chunk: []})},
+    room_state: {accountData: async () => null, sendEvent: async () => '$1', fullState: async () => [], eventsRaw: async () => []},
+  })
+  const chat = createEngineChat(engine, {userId: '@me:x', deviceId: 'D'})
+  let left = 5
+  chat.subscribe(() => { if (left-- > 0) chat.values.put('!r:x', 'n', left).catch(() => {}) })
+  await Promise.all([1, 2, 3].map(n => chat.roomExtensions.remove('!r:x', `x${n}`)))
+  chat.dispose()
+})

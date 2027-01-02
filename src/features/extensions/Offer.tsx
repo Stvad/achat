@@ -96,6 +96,7 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending, s
         : before ? <><b>{texts.replacesThere}</b>{before.by !== null && <Theirs text={texts.whichIsSharedBy(before.by)} />}. {texts.usersAreAsked}</>
           : `${texts.chatGetsMessage}${several.length ? '' : ` ${texts.eachDecidesToTurnOn}`}`}</p>
       <p>{texts.onThereRightAway}{elsewhere === 'stays' ? ` ${texts.yoursStays}` : elsewhere && ` ${texts.updatesYours}`}</p>
+      <p>{texts.everyoneSees}</p>
       {unread > 0 && <p><Theirs text={texts.maybeTwice(name, unread)} /></p>}
       {isLess && <p>{texts.worksOnlyPartly}</p>}
       {!same && <>

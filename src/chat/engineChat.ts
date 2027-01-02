@@ -72,7 +72,8 @@ import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type Threa
 import {createUnreadReactions} from './unreadReactions'
 import {createUnsentRooms} from './unsentRooms'
 import {createUnstarted} from './unstarted'
-import {createValues} from './values'
+import {createValues, withoutOurs} from './values'
+import {createWhoHas} from './whoHas'
 import {createVerification} from './verification'
 import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, roomOf, type Timeline} from './timeline'
@@ -113,8 +114,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       scheduled = undefined
       notifiedAt = Date.now()
       version++
+      const tellThese = tellResolved // one who listens can change something, and then there's another
       listeners.forEach(listener => listener())
-      tellResolved()
+      tellThese()
     }, atOnce ? 0 : Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
     return told
   }
@@ -473,7 +475,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     answers: createAnswers(unguarded, checkMayWrite),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
-    values,
+    values: withoutOurs(values),
+    whoHas: createWhoHas(values),
     search: createSearch(core),
     shared: createShared(core),
     spaces: createSpaces(core),

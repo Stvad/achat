@@ -38,6 +38,66 @@ const sharing = async () => {
   return {phone, tablet}
 }
 
+describe('what’s on of a chat’s extensions', () => {
+  const [poll, seeds] = ['poll', 'seeds'].map(id => ({id, eventId: `$${id}`, addedBy: '@bob:x'}))
+  const inUse = ({own}: Pick<Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>, 'own'>) => Object.fromEntries([...own.ofRooms.inUse()].map(([roomId, on]) => [roomId, on && Object.fromEntries(on)]))
+  const open = async () => {
+    const page = await account.createDevice().open()
+    page.extensions.follow(ROOM, [poll, seeds])
+    await page.extensions.turnOn(ROOM, poll, 'poll')
+    return page
+  }
+
+  it('is the version that they have, also after another one came and where theirs is off, without their own', async () => {
+    const page = await open()
+    await page.own.put(put('mine', [OTHER]), 'one')
+    expect(inUse(page)).toEqual({[ROOM]: {poll: '$poll'}})
+    page.extensions.follow(ROOM, [{...poll, eventId: '$newer'}, seeds])
+    page.extensions.turnOff(ROOM, seeds)
+    expect(inUse(page)).toEqual({[ROOM]: {poll: '$poll', seeds: null}})
+    page.extensions.turnOff(ROOM, poll)
+    expect(inUse(page)).toEqual({[ROOM]: {poll: null, seeds: null}})
+  })
+
+  it('has to be told where they decided it on this device, until it is, also after a restart', async () => {
+    const device = account.createDevice()
+    const page = await device.open()
+    const due = (from = page) => from.own.ofRooms.toTell()
+    page.extensions.follow(ROOM, [poll, seeds])
+    await page.own.put(put('mine', [OTHER]), 'one')
+    page.extensions.turnOff(ROOM, seeds)
+    expect(due(), 'it was never on').toEqual([])
+    await page.extensions.turnOn(ROOM, poll, '/** @name Poll */')
+    expect(due()).toEqual([ROOM])
+    await settle()
+    const again = await device.open()
+    expect(due(again)).toEqual([ROOM])
+    again.own.ofRooms.told(ROOM)
+    expect(due(again)).toEqual([])
+    again.own.removeAll('Poll')
+    expect([due(again), inUse(again)]).toEqual([[ROOM], {[ROOM]: {poll: null, seeds: null}}])
+  })
+
+  it('leaves out what the chat has no more', async () => {
+    const page = await open()
+    page.extensions.follow(ROOM, [seeds])
+    expect(inUse(page)).toEqual({})
+  })
+
+  it('isn’t known on a device that waits for the account’s list, or for a look at the code', async () => {
+    const first = await open()
+    await settle()
+    expect(first.own.isFollowing()).toBe(true)
+    const page = await account.createDevice().open()
+    expect([page.own.isFollowing(), inUse(page)]).toEqual([false, {}])
+    await page.own.accept(page.own.asking()!, new Set())
+    expect([page.own.isFollowing(), inUse(page)]).toEqual([true, {[ROOM]: null}])
+    account.server.lists.push({...account.server.lists.at(-1)!, id: 'another', revision: 9})
+    await account.tell()
+    expect(page.own.isFollowing(), 'once the account has another list').toBe(false)
+  })
+})
+
 it('runs what the person turned on, everywhere or only in the rooms they named', async () => {
   const {own, runs} = await account.createDevice().open()
   await own.put(put('all'), 'one')
@@ -1538,9 +1598,11 @@ describe('new versions in a conversation that needn’t ask', () => {
 
   it('come at once, and are told until the person has seen them', async () => {
     const {page} = await taking()
+    page.own.ofRooms.told(ROOM)
     expect([page.runs(ROOM), people(page), news(page)]).toEqual([[code(1)], ['@bob:x'], []])
     await enter(page, 2)
     expect([page.runs(ROOM), state(page, 2)]).toEqual([[code(2)], 'on'])
+    expect(page.own.ofRooms.toTell(), 'the person did nothing').toEqual([])
     expect(news(page)).toEqual([{roomId: ROOM, id: 'x', eventId: '$2', came: await came(2), known: await hashOf(code(1)), wasOff: false, hash: await hashOf(code(2)), isUntold: true, isOn: true, isWaiting: false, isOwn: false}])
     await enter(page, 3)
     expect(news(page)).toMatchObject([{came: await came(2, 3), known: await hashOf(code(1))}])

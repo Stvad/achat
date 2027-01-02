@@ -87,7 +87,7 @@ export const ChatsToo = ({chats: {all, chosen, tick, again}, has, isThere, name,
           {each.is === 'other' && <Look roomId={each.roomId} />}
         </div>
       ))}</fieldset>}
-      {comesOn.length > 0 && <p><Theirs text={texts.isOnRightAway(listed(comesOn.map(({roomId}) => nameOf(roomId))))} /></p>}
+      {comesOn.length > 0 && <p><Theirs text={texts.isOnRightAway(listed(comesOn.map(({roomId}) => nameOf(roomId))))} /> {texts.everyoneThereSees}</p>}
       {open.length > 0 && <p>{texts.goesOutInYourName}</p>}
       {open.length > 0 && writer !== null && <p><Theirs text={texts.theySeeYouNot(writer)} /></p>}
       {open.length > 0 && pictures.length > 0 && <SendPictures isOn={sendsPictures} disabled={disabled} onChange={onSendPictures} />}

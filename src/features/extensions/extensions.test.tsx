@@ -889,7 +889,7 @@ describe('a new version in a conversation', () => {
     await press(texts.update)
     await write(lines('mine'))
     expect(put).not.toHaveBeenCalled()
-    expect(page.textContent).toContain(texts.onRightAway)
+    expect(page.textContent).toContain(`${texts.onRightAway} ${texts.everyoneSees}`)
     expect(page.querySelector('ins')!.textContent).toContain('mine')
     expect(page.querySelector('.danger')).not.toBeNull()
     await press(texts.update)

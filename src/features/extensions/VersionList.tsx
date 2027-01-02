@@ -13,6 +13,7 @@ import * as texts from './texts'
 import {Progress, useTransfer} from './transfer'
 import {useCodeIds} from './useCodes'
 import {momentOf} from './versions'
+import {useWhoHas} from './WhoHas'
 
 interface Version extends ExtensionAbout {
   eventId: string
@@ -146,20 +147,22 @@ const Opened = ({roomId, extension, version, before: listed, read}: InList) => {
     </>
   )
 }
-const One = ({isNow, yours, ...inList}: InList & {isNow: boolean; yours: string}) => {
+/** `others` is how many have it on, besides oneself. */
+const One = ({isNow, isOfChat, yours, others, ...inList}: InList & {isNow: boolean; isOfChat: boolean; yours: string; others: number}) => {
   const [isOpen, setOpen] = useState(false)
   const id = useId()
   const {sentAt, writtenBy, writer, addedBy, codeId, trustIssue} = inList.version
   const moment = momentOf(sentAt) ?? texts.unknownDay
   return (
     <li>
-      <div className="choices"><b id={id}>{moment}</b><button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? texts.hideVersion : texts.showVersion}</button></div>
-      <p>{texts.sentBy} <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> <Theirs text={texts.accordingToServer(addedBy)} /></>}{yours && <b>{yours}</b>}{codeId !== null && <small className="quiet"> {texts.codeId} <code>{shortOf(codeId)}</code></small>}</p>
+      <div className="choices"><b id={id}>{moment}</b>{isOfChat && <small>{texts.chatsVersion}</small>}<button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? texts.hideVersion : texts.showVersion}</button></div>
+      <p>{texts.sentBy} <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> <Theirs text={texts.accordingToServer(addedBy)} /></>}{yours && <b>{yours}</b>}{others > 0 && ` ${texts.onForOthers(others)}`}{codeId !== null && <small className="quiet"> {texts.codeId} <code>{shortOf(codeId)}</code></small>}</p>
       {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>
   )
 }
-const List = ({roomId, extension}: {roomId: string; extension: RoomExtension}) => {
+const List = ({roomId, extension, ofChat}: {roomId: string; extension: RoomExtension; ofChat: string}) => {
+  const who = useWhoHas(roomId, extension)
   const {found, end, isReading, more, read} = useVersions(roomId, extension)
   const {yoursOf, isOneMissing} = useYours(roomId, extension, found)
   const encrypted = useStill(useChatData(chat => chat.room(roomId)?.encrypted, [roomId]))
@@ -167,7 +170,7 @@ const List = ({roomId, extension}: {roomId: string; extension: RoomExtension}) =
   return (
     <>
       {encrypted === false && <p className="quiet">{texts.notEncryptedSoUnsureOfAll}</p>}
-      <ol className="versions" aria-label={texts.versions}>{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} before={found[nth + 1]} isNow={nth === 0} yours={yoursOf(version)} read={read} />)}</ol>
+      <ol className="versions" aria-label={texts.versions}>{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} before={found[nth + 1]} isNow={nth === 0} isOfChat={version.eventId === ofChat} yours={yoursOf(version)} others={who?.on.get(version.eventId)?.filter(({me}) => !me).length ?? 0} read={read} />)}</ol>
       {isReading || (end === 'first' && isOneMissing === undefined) ? <p className="quiet" role="status">{texts.loading}</p>
         : end === 'first' ? <p className="quiet">{isOneMissing ? texts.yoursIsNotInList : texts.isFirst}</p>
           : end === null ? <div className="choices"><button className="chip" onClick={() => void more()}>{texts.showMore}</button></div>
@@ -181,7 +184,7 @@ export const Versions = ({roomId, extension}: {roomId: string; extension: RoomEx
   return (
     <>
       <div className="choices"><button className="chip" aria-expanded={from !== null} onClick={() => setFrom(from ? null : extension)}>{texts.versions}</button></div>
-      {from && <List roomId={roomId} extension={from} />}
+      {from && <List roomId={roomId} extension={from} ofChat={extension.eventId} />}
     </>
   )
 }

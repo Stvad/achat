@@ -83,6 +83,7 @@ it('says whose one it takes the place of before anything is sent, and leads ther
   const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
   await there(all)
   expect(page.textContent).toContain(`${texts.replacesThere}${texts.whichIsSharedBy('Bob')}.`)
+  expect(page.textContent).toContain(texts.everyoneSees)
   expect(page.textContent).toContain(`${texts.allOfThisCode} is sent to “Lunch”, and nothing else. Everyone there can read it.`)
   expect(page.textContent).toContain(texts.theySeeYouNot('Ann'))
   expect(page.textContent).toContain(texts.maybeTwice('Quiet', 1))

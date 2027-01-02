@@ -205,7 +205,7 @@ export const theOneYouShared = 'The one you shared'
 export const theOneSharedBy = (name: string) => `The one shared by ${name}`
 /** After `theOneYouShared` or `theOneSharedBy`. */
 export const onDay = (day: string) => `on ${day}`
-export const chatHasThis = 'This chat already has this version, so nothing is sent.'
+export const chatHasThis = 'This chat already has this version, so no message is sent.'
 export const replacesThere = 'This replaces the version that’s there'
 /** After `replacesThere`. */
 export const whichIsSharedBy = (name: string) => `, shared by ${name}`
@@ -483,6 +483,30 @@ export const yoursIsNotInList = 'You have or had a version here that isn’t in 
 export const isFirst = 'Its message says that it’s the first one.'
 export const cannotFindBefore = 'achat can’t find the ones before.'
 export const cannotReadNow = 'achat can’t read the version that this chat has.'
+
+// Who has a chat's one on
+/** Wherever somebody turns on what a chat has. What they have just for themselves isn't told. */
+export const everyoneSees = 'Everyone in this chat can see that you have it on, and which version.'
+export const everyoneThereSees = 'Everyone there can see that you have it on, and which version.'
+export const whoHasIt = 'Who has it'
+export const hideWho = 'Hide'
+export const onForNobody = 'Nobody here has it on.'
+export const onForNobodyKnown = 'Nobody here has it on, as far as achat knows.'
+export const onForAll = (all: number) => `On for all ${all} people here.`
+export const onForSome = (n: number, all: number) => `On for ${n} of ${all} people here.`
+export const onForAtLeast = (n: number, all: number) => `On for at least ${n} of ${all} people here.`
+/** In the list of versions, besides oneself. */
+export const onForOthers = (n: number) => `On for ${n === 1 ? 'one other person' : `${n} others`} here, as their achat says.`
+export const chatsVersion = 'This chat’s version'
+export const theirVersionFrom = (moment: string) => `Version from ${moment}`
+export const unknownVersion = 'Another version'
+export const otherVersions = 'Other versions'
+export const notOn = 'Not on'
+export const notKnown = 'Not known'
+export const notKnownMeans = 'Their achat hasn’t said. They may not have turned one on here, or use another app.'
+export const oneself = 'You'
+export const andMore = (n: number) => `and ${n} others`
+export const nobodyCanCheck = 'Each person’s achat tells this chat by itself. Nobody can check whether it’s true.'
 
 // Replying by itself
 export const askReplies = 'May it reply by itself?'

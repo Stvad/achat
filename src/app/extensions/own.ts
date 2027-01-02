@@ -8,7 +8,7 @@ import {beginningOf, isSameName, readClaims, asBeforeSending, asEarlier} from '.
 import {newMessagesFacet} from '../extensionPoints'
 import {freeInsteadId, inAllPlaces, isOnlyIn, justInId, withOffsOfChats, type Posted, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
-import {BY_HAND, hasAgreedCode, hasNews, hasPlace, idOf, isKnown, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, MOST_UNTOLD, NOWHERE, plain, previousFor, read, shownAsEarlier, stillAnswering, toStore, UNKNOWN, untold, waitsHere, type Copy, type Kept, type Known, type PicturesAt, type Previous, type Shown} from './kept'
+import {BY_HAND, hasAgreedCode, hasNews, hasPlace, idOf, isKnown, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, MOST_UNTOLD, NOWHERE, onThere, plain, previousFor, read, shownAsEarlier, stillAnswering, toStore, UNKNOWN, untold, waitsHere, type Copy, type Kept, type Known, type PicturesAt, type Previous, type Shown} from './kept'
 import {createLooks} from './looks'
 import {askedAgain, asTold, isOn, isSame, isTaking, merge, switchedOff, switchedOn, timesOf, wasSwitchedOffSince} from './merge'
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
@@ -497,20 +497,27 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     return going
   }
 
-  const decideAll = (make: () => readonly Kept[], id: string | null, code: Record<string, string>, {keepFirst = false, yes, pictures}: {keepFirst?: boolean; yes?: Yes; pictures?: Copy['pictures']}) => {
+  /** With those rooms where the person has just decided what's on. */
+  const withToTell = (extensions: readonly Kept[]): Pick<Copy, 'extensions' | 'toTell'> => {
+    const before = new Map(copy.extensions.map(each => [each.id, each]))
+    return {extensions, toTell: [...new Set([...copy.toTell, ...extensions.flatMap(each => (onThere(each) !== onThere(before.get(each.id)) ? [each.carried!.roomId] : []))])]}
+  }
+  /** `isByHand` unless it came by itself. */
+  interface How {keepFirst?: boolean; yes?: Yes; pictures?: Copy['pictures']; isByHand?: boolean}
+  const decideAll = (make: () => readonly Kept[], id: string | null, code: Record<string, string>, {keepFirst = false, yes, pictures, isByHand = true}: How) => {
     waits = 0
     try {
       const all = make()
       const extensions = withOffsOfChats(yes ? inAllPlaces(all, yes, id) : all, nameOf, false)
       if (keepFirst) checkLength(extensions.map(plain))
-      set({code: {...copy.code, ...code}, pictures: {...copy.pictures, ...pictures}, extensions}, keepFirst)
+      set({code: {...copy.code, ...code}, pictures: {...copy.pictures, ...pictures}, ...(isByHand ? withToTell(extensions) : {extensions})}, keepFirst)
     } finally {
       void sync()
     }
   }
   /** What the person decides counts here at once. The other devices hear of it when they can. With `yes` it's for all places where they have one
    *  with that name, in the same step. */
-  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, options: {keepFirst?: boolean; yes?: Yes; pictures?: Copy['pictures']} = {}) => {
+  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, options: How = {}) => {
     const known = copy.extensions.find(each => each.id === id)
     const now = known ?? {id, ...UNKNOWN}
     decideAll(() => {
@@ -570,7 +577,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const [by, name] = [code.writer.id, beginningOf(code.writtenBy, MOST_OF_NAME)]
       const next = {name: itsName, carried: {roomId, id, eventId}, hash, at: '', version: code.version, came: [...now.came ?? [], {version: code.version, eventId, nth: now.changes + 1, hash, by, name}], from: {id: by, name, isChanged: false, isSure: true}, changes: now.changes + 1}
       toCopy.add(now.id)
-      decide(now.id, () => ({...next, previous: previousFor(now, next)}), {[hash]: address}, {keepFirst: true})
+      decide(now.id, () => ({...next, previous: previousFor(now, next)}), {[hash]: address}, {keepFirst: true, isByHand: false})
     })
   }
   const onInRooms = () => copy.extensions.flatMap(extension => (extension.carried && isOn(extension) && hasAgreedCode(extension) ? [extension.carried] : []))
@@ -873,6 +880,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     },
     /** Null when there's nothing to agree to. */
     asking,
+    /** Whether the account's list was there since achat started, and this device goes by it. */
+    isFollowing: () => hasHeard && !asking(),
     /** Whether this device followed a list of the account before. That can get another one, and then it asks again. */
     hasFollowed: () => (copy.follows?.revision ?? 0) > 0,
     isPutOff: () => copy.notNow === account()?.id,
@@ -953,7 +962,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const isMeant = (each: Kept) => isSameName(nameOf(each), name) && (isOwn(each) ? isThere(each) : isOn(each))
       waits = 0
       try {
-        set({extensions: withOffsOfChats(copy.extensions.map(each => (!isMeant(each) ? each : isOwn(each) ? {...each, ...gone(each)} : {...each, stuck: false, ...off(each)})), nameOf, false)})
+        set(withToTell(withOffsOfChats(copy.extensions.map(each => (!isMeant(each) ? each : isOwn(each) ? {...each, ...gone(each)} : {...each, stuck: false, ...off(each)})), nameOf, false)))
       } finally {
         void sync()
       }
@@ -1051,6 +1060,16 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       has: (roomId: string, {id}: Pick<RoomExtension, 'id'>): boolean | undefined => idsIn(roomId)?.includes(id),
       /** Theirs, where the room is getting another version and nobody knows yet which one that is. */
       betweenVersions: (roomId: string): readonly RoomExtension[] => decidedIn(roomId).flatMap(({carried}) => (inOpened(carried!) ? [] : {id: carried!.id, eventId: carried!.eventId, addedBy: ''})),
+      /** What the person has on of each room that they decided anything about, as their account has it, so that all of their devices say the same: whichever version, and the
+       *  message that has it. Without what a room surely doesn't have any more. Null where this device waits for their word on one that the others may have on. */
+      inUse: (): ReadonlyMap<string, ReadonlyMap<string, string | null> | null> => {
+        const byRoom = Map.groupBy(copy.extensions.filter(each => each.carried && !isGone(each.carried) && idsIn(each.carried.roomId)?.includes(each.carried.id) !== false), each => each.carried!.roomId)
+        return new Map([...byRoom].map(([roomId, all]) => [roomId, all.some(({unseen}) => unseen) ? null
+          : new Map(all.map(each => [each.carried!.id, onThere(each)]))]))
+      },
+      /** The rooms where they decided that on this device, until `told`. */
+      toTell: (): readonly string[] => copy.toTell,
+      told: (roomId: string) => set({toTell: copy.toTell.filter(other => other !== roomId)}),
       /** What each room that was opened carries, as far as this knows. */
       opened: (): ReadonlyMap<string, readonly RoomExtension[]> => new Map(carriedBy),
       /** Runs what the room carries and the person agreed to, and nothing else there. */

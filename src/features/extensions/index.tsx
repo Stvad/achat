@@ -26,6 +26,7 @@ import {Pictures} from './Pictures'
 import {useRoomPictures} from './usePictures'
 import {CodeId} from './ShowCodeId'
 import {Versions} from './VersionList'
+import {WhoHas} from './WhoHas'
 import {ForEveryone} from './ForEveryone'
 import {AddHere} from './AddHere'
 import {JustForYou} from './JustForYou'
@@ -205,6 +206,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {hasMine && state.kind === 'off' && <p>{['on', 'starting'].includes(stateOfMine!.kind) ? mine.rooms ? texts.stillOnAsYourOwn : texts.stillOnInEveryChat : aboutTheirs(stateOfMine!)} <a className="chip" href={screenHref(SCREEN)}>{texts.yourExtensions}</a></p>}
       {isTaking && !isOn && !hasNewer && source !== null && <p>{texts.couldNotConfirm}</p>}
       {isMaybeOlder && <p><b>{texts.maybeOlder}</b> {texts.maybeOlderBecause}</p>}
+      <WhoHas roomId={roomId} extension={extension} />
       {theirs?.kind !== 'on' && <Notes state={stateOfTheirs(state)} />}
       {(isUsed ? hasRunOther : hasRun) && <StillRuns isNewer={isUsed} />}
       {waiting && <WaitingHere key={waiting.carried!.eventId} roomId={roomId} theirs={waiting} />}
@@ -231,7 +233,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
           <button className="secondary" onClick={() => { setShown(null); void load(LARGE) }}>{texts.showTheNewOne}</button>
         </div>
       ) : <>
-        {source !== null && !isOn && <>{isOneStep ? <DangerAsBefore /> : <Danger />}<p>{texts.onlyThisCode}{!(isTaking && before?.isNext) && ` ${texts.newOneAsks}`}</p></>}
+        {source !== null && !isOn && <>{isOneStep ? <DangerAsBefore /> : <Danger />}<p>{texts.onlyThisCode}{!(isTaking && before?.isNext) && ` ${texts.newOneAsks}`}</p>{!isUsed && <p>{texts.everyoneSees}</p>}</>}
         {another && <FromAnother than={another.from} />}
         {!isOn && elsewhere === 'updated' && <p>{texts.updatesYours}{isForAll && ` ${texts.nextPageAsksWhere}`}</p>}
         {mayKeep && isUnseen && <p><b>{texts.yoursCameWithoutAsking}</b></p>}
@@ -348,7 +350,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
           <Code source={source} isFolded />
           <Danger />
           {offered ? <WhatHappens offering={offering} offered={offered} writer={null} />
-            : <p>{texts.sendsCode} {staysOff ? texts.staysOffForYou : texts.onRightAway}{!staysOff && isElsewhereOther && ` ${texts.updatesYours}`}</p>}
+            : <p>{texts.sendsCode} {staysOff ? texts.staysOffForYou : texts.onRightAway}{!staysOff && `${isElsewhereOther ? ` ${texts.updatesYours}` : ''} ${texts.everyoneSees}`}</p>}
           {isTwin && <p><b><Theirs text={texts.chatHasAnotherCalled(name!)} /></b> {texts.thenTwoWithThatName}</p>}
           {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
           <Progress transfer={offered ? offering.transfer : transfer} />

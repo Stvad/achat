@@ -2,7 +2,7 @@ import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import type {ChatCore} from './core'
 import {createEngineChat} from './engineChat'
 import {fakeEngine, item, offline, refusal, tooOften} from './engine.testing'
-import {createValues} from './values'
+import {createValues, withoutOurs} from './values'
 
 const ROOM = '!r:x'
 const [ME, BEA, CEM] = ['@me:x', '@bea:x', '@cem:x']
@@ -366,6 +366,81 @@ it('keeps what another device set, if the answer to an older send comes later', 
   expect(of()).toEqual([[ME, 9]])
 })
 
+it('says with each that it’s no sign of having read anything', async () => {
+  const {values, sendRawEvent} = open()
+  await values.put(ROOM, 'n', 1)
+  expect(sendRawEvent.mock.calls[0][0].content).toMatchObject({'dev.achat.by_extension': {}})
+})
+
+it('gives extensions all but what achat says itself, which can be longer', async () => {
+  const [ours, long] = ['dev.achat.extensions', 'x'.repeat(4000)]
+  const {values, of, sent} = open([event(BEA, {n: {[BEA]: 1}, [ours]: {[BEA]: long}})])
+  const given = withoutOurs(values)
+  expect([given.of(ROOM, ours), given.of(ROOM, 'n')]).toEqual([null, null])
+  await settle()
+  expect([given.of(ROOM, ours), given.of(ROOM, 'n'), of(ours)]).toEqual([[], [{personId: BEA, value: 1}], [[BEA, long]]])
+  await expect(given.put(ROOM, ours, 'x')).rejects.toThrow('only for achat itself')
+  await expect(given.put(ROOM, 'n', long)).rejects.toThrow('at most 1000 characters')
+  await expect(values.put(ROOM, ours, `${long}x`)).rejects.toThrow('at most 4000 characters')
+  expect(sent()).toEqual([])
+  await given.put(ROOM, 'n', 2)
+  expect(sent(), 'and nobody passes it on for somebody').toEqual([{n: {[ME]: 2, [BEA]: 1}}])
+})
+
+it('takes only from each person themselves what achat says of them', async () => {
+  const ours = 'dev.achat.extensions'
+  const {of} = open([event(BEA, {[ours]: {[BEA]: 'a $1', [CEM]: 'a $1', [ME]: 'a $1'}}, 9), event(CEM, {[ours]: {[CEM]: 'a $2'}})])
+  of()
+  await settle()
+  expect(of(ours)).toEqual([[BEA, 'a $1'], [CEM, 'a $2']])
+})
+
+it('keeps what achat says out where extensions need the room', async () => {
+  const ours = 'dev.achat.extensions'
+  const full = Object.fromEntries(Array.from({length: 43}, (_, i) => [`v${i}`, {[ME]: 'x'.repeat(1000)}]))
+  const {values, sent} = open([event(ME, full), event(BEA, {n: {[BEA]: 1}})])
+  const [theirs, achats] = [values.put(ROOM, 'n', 1), values.put(ROOM, ours, 'x'.repeat(4000))]
+  await Promise.all([theirs, achats])
+  expect(sent()[0]).toEqual({...Object.fromEntries(Object.keys(full).map(name => [name, {[ME]: 'x'.repeat(1000)}])), n: {[ME]: 1, [BEA]: 1}})
+})
+
+it('asks right before it goes out whether that’s still to be, and sends the others without it', async () => {
+  const ours = 'dev.achat.extensions'
+  const {values, of, sent} = open()
+  await values.put(ROOM, 'n', 1)
+  let may = true
+  const refused = expect(values.put(ROOM, ours, 'a $1', () => may)).rejects.toThrow('any more')
+  may = false
+  await vi.advanceTimersByTimeAsync(5000)
+  await refused
+  expect([sent(), of(ours)]).toEqual([[{n: {[ME]: 1}}], []])
+  const both = [values.put(ROOM, ours, 'a $1', () => may), values.put(ROOM, 'n', 2)]
+  await vi.advanceTimersByTimeAsync(5000)
+  await Promise.all(both)
+  expect([sent().at(-1), of(ours)]).toEqual([{n: {[ME]: 2}}, []])
+})
+
+it('lets achat say nothing while one’s own can’t be read, because it would take the place of that', async () => {
+  const ours = 'dev.achat.extensions'
+  const locked = {type: 'm.room.encrypted', sender: ME, content: {}}
+  const {values, sent, roomEventRelations} = open([locked])
+  const refused = expect(values.put(ROOM, ours, 'a $1')).rejects.toThrow('can’t read yet')
+  await vi.advanceTimersByTimeAsync(5000)
+  await refused
+  expect(sent()).toEqual([])
+  roomEventRelations.mockResolvedValue({chunk: [event(ME, {n: {[ME]: 50}})]})
+  await vi.advanceTimersByTimeAsync(5000)
+  await values.put(ROOM, ours, 'a $1')
+  expect(sent(), 'once the key is there').toEqual([{n: {[ME]: 50}, [ours]: {[ME]: 'a $1'}}])
+  roomEventRelations.mockResolvedValue({chunk: [locked]})
+  values.opened(ROOM)
+  void values.put(ROOM, ours, 'b $1').catch(() => {})
+  const pressed = values.put(ROOM, 'n', 51)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await pressed
+  expect(sent().at(-1), 'what the person does goes out, with that').toEqual({n: {[ME]: 51}, [ours]: {[ME]: 'b $1'}})
+})
+
 it('sends nothing after signing out', async () => {
   const {values, roomEventRelations, sent, end} = open()
   const slow = Promise.withResolvers<{chunk: unknown[]}>()
@@ -384,7 +459,7 @@ it('takes over a value whose key comes after it, which the engine tells only of 
     timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: []}), unsubscribe: async () => null, roomEventRelations: async () => ({chunk: []})},
     room_state: {eventsRaw: async () => [{event_id: '$create'}], accountData: async () => null},
   })
-  const {values, messages, dispose} = createEngineChat(engine, {userId: ME, deviceId: 'D'})
+  const {values, whoHas, messages, dispose} = createEngineChat(engine, {userId: ME, deviceId: 'D'})
   messages(ROOM)
   values.of(ROOM, 'n')
   await settle()
@@ -396,5 +471,7 @@ it('takes over a value whose key comes after it, which the engine tells only of 
   expect(values.of(ROOM, 'n')).toEqual([])
   tell(2)
   expect(values.of(ROOM, 'n')).toEqual([{personId: BEA, value: 2}])
+  await expect(values.put(ROOM, 'dev.achat.extensions', ''), 'what achat says itself').rejects.toThrow('only for achat itself')
+  expect(whoHas.in(ROOM)).toEqual(new Map())
   dispose()
 })

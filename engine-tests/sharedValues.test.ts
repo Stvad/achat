@@ -48,19 +48,24 @@ it('adds up what two people press at once, tells the server and nobody else, and
   expect(rooms()).toEqual(before)
   await say('a message after it')
   await soon(() => expect(hers.chat.room(room)).toMatchObject({unread: before.find(({id}) => id === room)!.unread + 1, preview: expect.stringContaining('a message after it')}))
+  // The engine takes whatever somebody sends for having read all before it, but not this.
+  const {unread} = hers.chat.room(room)!
+  await her.press()
+  await soon(() => expect(all()).toEqual([8, 8]))
+  expect(hers.chat.room(room)!.unread).toBe(unread)
   await hers.stop()
 
   const again = await open()
   await again.untilItHas(room)
   again.chat.messages(room)
-  await soon(() => expect(cheers(again, room).all()).toBe(7))
+  await soon(() => expect(cheers(again, room).all()).toBe(8))
   await soon(() => expect(again.chat.messages(room).map(({body}) => body)).toEqual(['a message after it']))
 
   const fresh = await deviceOf(friend).open()
   await fresh.untilItHas(room)
   await soon(() => expect(fresh.chat.messages(room).map(({kind}) => kind), 'only what’s a message').toEqual(['undecryptable']))
   await fresh.unlockWith(friendsRecoveryKey)
-  await soon(() => expect(cheers(fresh, room).all()).toBe(7))
+  await soon(() => expect(cheers(fresh, room).all()).toBe(8))
   await cheers(fresh, room).press()
-  await soon(() => expect(cheers(again, room).all()).toBe(8))
+  await soon(() => expect(cheers(again, room).all()).toBe(9))
 })

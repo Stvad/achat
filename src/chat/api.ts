@@ -1180,6 +1180,16 @@ export interface ChatApi {
      *  in quick succession, only the last one may be sent. */
     put(roomId: string, name: string, value: PersonValue['value']): Promise<void>
   }
+  /** Who has which of a conversation's extensions on, for showing it (src/chat/whoHas.ts). It's what each person's achat says, and nobody can check that. So
+   *  nothing may run or be decided by it. */
+  whoHas: {
+    /** By the person: the extensions of the conversation that they have on, by their ids, each with the message that has their version. The same object until
+     *  something changes. Somebody who isn't in there has never said anything, and may use another app. Null while it isn't known. */
+    in(roomId: string): ReadonlyMap<string, ReadonlyMap<string, string>> | null
+    /** Says it of oneself, in place of what was said before. Nobody is notified. `may` is asked right before it goes out, which can be a while after. If it says no, or there's
+     *  no room for it, `in` doesn't have it then. */
+    tell(roomId: string, on: ReadonlyMap<string, string>, may: () => boolean): Promise<void>
+  }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {
     /** Those with every word, newest first. If there are none, those that nearly match, the best first. */

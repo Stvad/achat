@@ -1,5 +1,6 @@
 import {EngineError, type Engine} from '@/engine/engine'
 import type {TimelineItemView} from '@/engine/generated/protocol'
+import {MARK} from './answers'
 import type {ChatApi, PersonValue} from './api'
 import {isRefused, type ChatCore} from './core'
 import {handOut} from './handedOut'
@@ -13,8 +14,15 @@ export const VALUE = 'dev.achat.value'
  * (docs/decisions/0028-values-that-people-share.md).
  */
 const RELATION = 'm.replace'
+/** The engine takes whatever somebody sends for having read all before it, except with this (`answers.ts`). One of these can go out while nobody reads. */
+const READS_NOTHING = {[MARK]: {}}
 const PAGE = 100
 const [LONGEST_NAME, LONGEST_VALUE] = [100, 1000]
+/** What achat says itself begins with this (`whoHas.ts`). No extension may set or read it, or one could pass its own words off as achat's. Of each person, only their own word
+ *  counts, and nobody passes it on for them. */
+const OURS = 'dev.achat.'
+const isOurs = (name: unknown) => typeof name === 'string' && name.startsWith(OURS)
+const LONGEST_OF_OURS = 4000
 /** An event may have 64 KB, and encrypting makes it a third longer. */
 const MOST_BYTES = 45_000
 /** Synapse lets nobody send faster than that for long, and messages count for that, too. */
@@ -38,14 +46,15 @@ type Values = Map<string, Map<string, Known>>
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== ''
 const isName = (value: unknown): value is string => isText(value) && value.length <= LONGEST_NAME
-const isValue = (value: unknown): value is Value => (typeof value === 'string' ? value.length <= LONGEST_VALUE : typeof value === 'boolean' || Number.isFinite(value))
+const longestOf = (name: string) => (isOurs(name) ? LONGEST_OF_OURS : LONGEST_VALUE)
+const isValueOf = (name: string, value: unknown): value is Value => (typeof value === 'string' ? value.length <= longestOf(name) : typeof value === 'boolean' || Number.isFinite(value))
 
 /** As JSON in a text, because an event can't have a number such as 1.5. */
 const written = ({at, value}: Known) => JSON.stringify([at, value])
-const read = (text: unknown): Pick<Known, 'at' | 'value'> | null => {
+const read = (name: string, text: unknown): Pick<Known, 'at' | 'value'> | null => {
   try {
     const [at, value] = JSON.parse(text as string) as unknown[]
-    return Number.isSafeInteger(at) && isValue(value) ? {at: at as number, value} : null
+    return Number.isSafeInteger(at) && isValueOf(name, value) ? {at: at as number, value} : null
   } catch {
     return null
   }
@@ -68,25 +77,27 @@ export const learnFrom = (values: Values, event: unknown) => {
   for (const [name, byPerson] of Object.entries(fieldsOf(fieldsOf(content).values))) {
     if (!isName(name)) continue
     for (const [person, text] of Object.entries(fieldsOf(byPerson))) {
-      const found = read(text)
+      const found = person === sender || !isOurs(name) ? read(name, text) : null
       if (found) learn(values, name, person, {...found, isOwnWord: person === sender})
     }
   }
 }
 
 const lengthOf = (text: string) => new TextEncoder().encode(text).length
-/** All of one's own, and of what's known of others the newest that fits, so that nobody can fill it up for the rest. */
+/** All of one's own, and of what's known of others the newest that fits, so that nobody can fill it up for the rest. What achat says itself takes no room from extensions. */
 export const toContent = (values: Values, me: string): Raw => {
-  const all = [...values].flatMap(([name, byPerson]) => [...byPerson].map(([person, known]) => ({name, person, known, isMine: person === me})))
+  const all = [...values].flatMap(([name, byPerson]) => [...byPerson].flatMap(([person, known]) => (person !== me && isOurs(name) ? [] : [{name, person, known, rank: person !== me ? 2 : isOurs(name) ? 1 : 0}])))
   const content: Record<string, Record<string, string>> = {}
   let bytes = 0
-  for (const {name, person, known, isMine} of all.toSorted((one, other) => Number(other.isMine) - Number(one.isMine) || other.known.at - one.known.at)) {
+  for (const {name, person, known, rank} of all.toSorted((one, other) => one.rank - other.rank || other.known.at - one.known.at)) {
     const text = written(known)
-    bytes += lengthOf(JSON.stringify([name, person, text])) + 10
-    if (bytes > MOST_BYTES) {
-      if (isMine) throw new Error('Your extensions keep too much in this chat already.')
+    const length = lengthOf(JSON.stringify([name, person, text])) + 10
+    if (bytes + length > MOST_BYTES) {
+      if (rank === 1) continue
+      if (rank === 0) throw new Error('Your extensions keep too much in this chat already.')
       break
     }
+    bytes += length
     // Also for a name such as `__proto__`.
     if (!Object.hasOwn(content, name)) Object.defineProperty(content, name, {value: {}, enumerable: true})
     Object.defineProperty(content[name], person, {value: text, enumerable: true})
@@ -114,12 +125,14 @@ interface Room {
   values: Values
   /** Whether that's all there is, as far as the server says. */
   isKnown: boolean
+  /** This device can't read what this person set last, which may be more than it knows of. */
+  isOwnLocked: boolean
   looking: Promise<void> | null
   failures: number
   /** After a failure, before it's tried again by itself. */
   isWaiting: boolean
   /** This person's own that aren't sent yet. */
-  own: Map<string, {value: Value}>
+  own: Map<string, {value: Value; may?: () => boolean}>
   /** Everything put until it begins goes out with it. */
   next: Promise<void> | null
   last: Promise<void>
@@ -127,7 +140,10 @@ interface Room {
 }
 const NONE: readonly PersonValue[] = handOut([])
 
-export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId: string): void; heard(roomId: string, items: readonly TimelineItemView[]): void} => {
+/** `may` is asked right before it goes out, which can be a while after. If it says no, that one stays unsent. */
+type Put = (...given: [...Parameters<ChatApi['values']['put']>, may?: () => boolean]) => Promise<void>
+
+export const createValues = (core: ChatCore): Pick<ChatApi['values'], 'of'> & {put: Put; opened(roomId: string): void; heard(roomId: string, items: readonly TimelineItemView[]): void} => {
   const {engine, userId, changed, onDispose, onGap} = core
   const {messages, timeline, widgets} = engine.rpc
   const rooms = new Map<string, Room>()
@@ -159,7 +175,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
         // The newest first, and each has all of its sender's own.
         const isOwnLocked = given.filter(({sender}) => sender === userId).slice(0, 1).some(isLocked)
         events.forEach(event => learnFrom(room.values, event))
-        if (isNewest() && (wait === null || !isOwnLocked)) Object.assign(room, {isKnown: true, failures: 0})
+        if (isNewest() && (wait === null || !isOwnLocked)) Object.assign(room, {isKnown: true, isOwnLocked, failures: 0})
         show(room)
         if (wait === null || !given.some(isLocked)) return
         await new Promise<void>(resolve => after(wait, resolve))
@@ -182,7 +198,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
 
   let hears: Promise<unknown> | null = null
   const follow = (roomId: string): Room => {
-    const room = rooms.get(roomId) ?? {values: new Map(), isKnown: false, looking: null, failures: 0, isWaiting: false, own: new Map(), next: null, last: Promise.resolve(), shown: null}
+    const room = rooms.get(roomId) ?? {values: new Map(), isKnown: false, isOwnLocked: false, looking: null, failures: 0, isWaiting: false, own: new Map(), next: null, last: Promise.resolve(), shown: null}
     rooms.set(roomId, room)
     hears ??= widgets.setWidgetFeed({enabled: true}).catch(error => {
       hears = null
@@ -215,10 +231,17 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
   }))
 
   const send = async (roomId: string, room: Room) => {
-    const sent = [...room.own] // now, because what's put from here on goes out with the next one
+    const put = [...room.own] // now, because what's put from here on goes out with the next one
     try {
       while (!room.isKnown) await (room.looking ?? look(roomId, room)) // or it could go back to something older
       if (isOver) throw new Error('achat was closed or signed out.')
+      const sent = put.filter(([, {may}]) => may?.() ?? true)
+      if (!sent.length) throw new Error('This isn’t to be sent any more.')
+      // It would take the place of that one, and what's only in there would be lost. What the person does is worth that, but not what achat tells by itself.
+      if (room.isOwnLocked && sent.every(([name]) => isOurs(name))) {
+        room.isKnown = false // the key may come
+        throw new Error('This device can’t read yet what you share in this chat.')
+      }
       const values: Values = new Map([...room.values].map(([name, byPerson]) => [name, new Map(byPerson)]))
       for (const [name, {value}] of sent) {
         const byPerson = values.get(name) ?? new Map<string, Known>()
@@ -228,11 +251,11 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       }
       const content = toContent(values, userId)
       const relation = {rel_type: RELATION, event_id: await beginningOf(engine, roomId)}
-      await within(SEND_MS, messages.sendRawEvent({room_id: roomId, event_type: VALUE, content: {...content, 'm.relates_to': relation}}), 'This couldn’t be sent in time.')
+      await within(SEND_MS, messages.sendRawEvent({room_id: roomId, event_type: VALUE, content: {...content, 'm.relates_to': relation, ...READS_NOTHING}}), 'This couldn’t be sent in time.')
       learnFrom(room.values, {type: VALUE, sender: userId, content})
     } finally {
       // Unless there's a newer one meanwhile. After a failure, what was there before shows again.
-      for (const [name, put] of sent) if (room.own.get(name) === put) room.own.delete(name)
+      for (const [name, each] of put) if (room.own.get(name) === each) room.own.delete(name)
       show(room)
     }
   }
@@ -252,11 +275,11 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
       }))
       return room.shown.get(name) ?? NONE
     },
-    put: async (roomId, name, value) => {
+    put: async (roomId, name, value, may) => {
       if (!isName(name)) throw new Error(`A value needs a name of at most ${LONGEST_NAME} characters.`)
-      if (!isValue(value)) throw new Error(`Only a number, true, false or a text of at most ${LONGEST_VALUE} characters can be shared.`)
+      if (!isValueOf(name, value)) throw new Error(`Only a number, true, false or a text of at most ${longestOf(name)} characters can be shared.`)
       const room = follow(roomId)
-      room.own.set(name, {value})
+      room.own.set(name, {value, may})
       show(room)
       room.next ??= room.last.then(() => {
         room.next = null
@@ -273,3 +296,15 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
     },
   }
 }
+
+/** What extensions get of it: all but what achat says itself. */
+export const withoutOurs = ({of, put}: Pick<ReturnType<typeof createValues>, 'of' | 'put'>): ChatApi['values'] => ({
+  of: (roomId, name) => {
+    const there = of(roomId, name)
+    return there && isOurs(name) ? NONE : there
+  },
+  put: async (roomId, name, value) => {
+    if (isOurs(name)) throw new Error(`A name that begins with “${OURS}” is only for achat itself.`)
+    await put(roomId, name, value)
+  },
+})

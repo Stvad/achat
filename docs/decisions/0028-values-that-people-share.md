@@ -21,12 +21,16 @@ It isn't an edit in Matrix's sense, because the first event is somebody else's a
 
 **A device without the keys sees locked messages** where these are, because the engine lists all that it can't decrypt. So achat asks the server which of them are values, and leaves those out.
 
+**Each says that it's no sign of having read anything,** with the mark that answers of extensions have. Otherwise the engine takes what somebody sends for having read all before it. Others still see it as that.
+
+**achat uses it, too,** for who has which extension on ([decision 36](0036-who-has-an-extension-on.md)). Names that begin with `dev.achat.` are only for that.
+
 ## What it doesn't do
 
 - **Prove anything.** Somebody can change their achat to say anything, also about people who haven't set anything lately, or who don't exist. It's for games and counts among friends, not for what matters.
 - **Hide who and when.** The server sees that it's a value, who set it and when, but not its name or what it is.
 - **Join what one person does on two devices at the same moment.** Of one name, the later value counts, so a press can be lost.
-- **Hold much:** 45 KB for a whole conversation, and 1000 characters for a value. If others' don't fit any more, the oldest of them are left out, so nobody can stop the rest from sharing.
+- **Hold much:** 45 KB for a whole conversation, and 1000 characters for a value (4000 for achat's own). If others' don't fit any more, the oldest of them are left out, so nobody can stop the rest from sharing.
 - **Hand on anything but numbers, true, false and texts.** What the chat gives out counts as its own (`src/chat/handedOut.ts`), so an object that somebody made up could pass for a message or a picture.
 - **Work without the keys.** A device waits five seconds for those to the person's own values. If they don't come, because it wasn't unlocked, the person starts over with the next change, and that counts for everybody (unless the clock of the device that set the one before was ahead: then others go on seeing that one until then).
 - **Reach back for people who joined later** and can't read what was before. They see a value once somebody who knows it sets one of theirs. If they themselves send a hundred before that, others who open achat anew miss the older ones until then. Where the server doesn't show them how the conversation began, they have only what's on their device, and see the locked ones as messages. So does everybody of those before the newest thousand.
