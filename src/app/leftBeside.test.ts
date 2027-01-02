@@ -168,7 +168,7 @@ it('a page that covers everything takes nothing away, and doesn’t come back it
   addresses.open(panelHref(LAKE, 'photo', '$1'))
   addresses.open(work)
   addresses.open(lake)
-  expect(now()).toBe(panelHref(LAKE, 'search'))
+  expect(now()).toBe(panelHref(LAKE, 'search', undefined, '$t'))
 })
 
 it.each([
@@ -199,13 +199,19 @@ it('so does a tapped notification, also one after the other', () => {
   expect(addresses.all()).toEqual([roomListHref, thread, work, thread])
 })
 
-it('in the conversation itself such a link closes what’s beside it, as before', () => {
-  addresses.open(panelHref(LAKE, 'search'))
+it('in the conversation itself such a link leaves what’s beside it, too, unless there’s no space for that', () => {
+  const search = panelHref(LAKE, 'search')
+  addresses.open(search)
   addresses.open(messageHref(LAKE, '$m'))
   goInstead(lake)
-  expect(now()).toBe(lake)
+  expect([now(), hasComeBack()]).toEqual([search, false])
   addresses.open(work)
   addresses.open(lake)
+  expect(now()).toBe(search)
+  resize(false)
+  addresses.open(search)
+  addresses.open(messageHref(LAKE, '$m'))
+  goInstead(lake)
   expect(now()).toBe(lake)
 })
 
@@ -362,7 +368,7 @@ it('knows where somebody came from also before the browser tells of the address'
   addresses.open(panelHref(LAKE, 'search'))
   addresses.open(messageHref(LAKE, '$m'), true)
   goInstead(lake)
-  expect(now(), 'from the conversation itself').toBe(lake)
+  expect(now(), 'from the conversation itself').toBe(panelHref(LAKE, 'search'))
   addresses.open(thread)
   addresses.open(work)
   addresses.open(writeHref(LAKE, null, '$m'), true)

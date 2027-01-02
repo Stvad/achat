@@ -77,6 +77,8 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   await thread.locator('.message', {hasText: 'I do'}).first().waitFor() // the answer quotes it
   await shot('thread')
   await page.setViewportSize({width: 390, height: 844})
+  // With space beside the room the thread would stay there, and WebKit tells achat of the new width only with the next frame.
+  await page.locator('.room[data-beside]').waitFor({state: 'detached'})
   step('and in the thread without knowing it, also with the room beside it')
 
   // On an iPhone or iPad, the system itself sends the open window to the notification's address.
