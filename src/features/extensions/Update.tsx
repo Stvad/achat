@@ -32,7 +32,7 @@ export const WasThere = ({id, source}: {id: string; source: string}) => {
 type Chosen = Extract<ChatToo, {is: 'mine' | 'other'}>
 
 /** Another version of one that the person has: what changed, and one press for all places. It never says that it's newer, because the server says when a message was sent. */
-export const Update = ({name, source, had, have, whose, pictures, brought, besides, isOneStep, isMine, isSent, warnings, edit, back, hold, onLeave, onKept, onDone}: {
+export const Update = ({name, source, had, have, whose, pictures, brought, besides, alsoIn = [], isOneStep, isMine, isSent, warnings, edit, back, hold, onLeave, onKept, onDone}: {
   name: string
   source: string
   /** The one that they have: their own, or a chat's that's on. */
@@ -45,6 +45,8 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
   brought: readonly ExtensionPicture[]
   /** What the message says besides, such as who asked for it. */
   besides: string | null | undefined
+  /** Chats that get it along with that, just for them, unless it works there already. */
+  alsoIn?: readonly string[]
   /** It's surely from the same person as the one that they have. */
   isOneStep: boolean
   isMine: boolean
@@ -71,7 +73,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
   const transfer = useTransfer()
   const leftOut = useLeftOut()
   /** What the page was about when they pressed. Theirs is this version right afterwards, and nothing on the page may change by that. */
-  const [pressed, setPressed] = useState<{had: OwnExtension; have: string | null; isOff: boolean; isThere: boolean} | null>(null)
+  const [pressed, setPressed] = useState<{had: OwnExtension; have: string | null; isOff: boolean; isThere: boolean; addsTo: readonly string[]} | null>(null)
   const before = pressed?.had ?? had
   const theirs = pressed ? pressed.have : have
   const chats = useChatsToo(name, source, {hash: before.hash, source: theirs})
@@ -92,7 +94,10 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
 
   const isOnElsewhere = own.placesOf(name).some(({id, isOn}) => id !== before.id && isOn)
   const isOff = pressed?.isOff ?? (!before.carried && OFF.includes(own.state(before.id).kind))
-  const turnsOn = isOff && !isOnElsewhere
+  const notYetIn = () => alsoIn.filter(roomId => !own.placesOf(name).some(({isOn, rooms}) => isOn && (rooms?.includes(roomId) ?? true)))
+  const addsTo = pressed?.addsTo ?? notYetIn()
+  /** What's off elsewhere stays off when they only want it in one more chat. */
+  const turnsOn = isOff && !isOnElsewhere && !addsTo.length
   /** By now, such as from another device, which can have it without its code being here. Not one that still waits for their yes on this device. */
   const isInAll = useElsewhere(name, source) === 'stays' && own.state(had.id).kind !== 'new'
   const isThere = pressed?.isThere ?? (have === null ? isInAll : isSameCode(have, source))
@@ -109,6 +114,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
       if (before.carried || result) await own.putInAll(about)
       else await own.put({...about, rooms: before.rooms, isOff: isOff && !turnsOn}, before.id, before)
       unsaid.current = []
+      for (const roomId of notYetIn()) await own.addIn(roomId, own.versionsOf(name)[0], source)
     }
     const left = chosen.filter(({roomId}) => !got.has(roomId))
     if (left.length) await own.mayAdd({name, source, from: whose}, left.map(({roomId, there}) => ({roomId, id: there.before!.id})))
@@ -135,7 +141,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
     dropSecondTap(event)
     const here = hrefNow()
     hold(true)
-    setPressed({had: before, have: theirs, isOff, isThere})
+    setPressed({had: before, have: theirs, isOff, isThere, addsTo})
     const isDone = await attempt(async () => {
       const failed = await share(chats.chosen)
       if (!failed.size) return onDone(before.id, hrefNow() === here ? event : null)
@@ -171,7 +177,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
     </section>
   )
   const chosen = chats.chosen.filter(({roomId}) => !has.has(roomId))
-  const isNothing = isThere && !isOff && !chosen.length && !has.size
+  const isNothing = isThere && !isOff && !chosen.length && !has.size && !addsTo.length
   const keeping = isRenamed ? own.placesOf(own.nameOf(before)).flatMap(({carried, isOn}) => (carried && isOn ? [nameOf(carried.roomId)] : [])) : []
   return (
     <section key="update" ref={place}>
@@ -185,11 +191,11 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
         <div className="answers">
           {back ? <button className="secondary" disabled={busy} onClick={back}>Back</button> : <button className="secondary" disabled={busy} onClick={onLeave}>{isThere ? 'Close' : 'Keep mine'}</button>}
           {!isNothing && <button className="primary" disabled={busy || !chats.all} onClick={event => void update(event)}>{busy ? 'One moment…'
-            : isThere && isOff && !chosen.length ? 'Turn on' : `${isOlder ? 'Use this version' : 'Update'}${turnsOn ? ' and turn on' : ''}`}</button>}
+            : isThere && addsTo.length && !chosen.length ? 'Add' : isThere && isOff && !chosen.length ? 'Turn on' : `${isOlder ? 'Use this version' : 'Update'}${turnsOn ? ' and turn on' : addsTo.length ? ' and add' : ''}`}</button>}
         </div>
       </>}>
         {isThere ? <Named name={name} isNext /> : <Heading isNext>Update “<Theirs text={name} />”?</Heading>}
-        {isThere && <p>You have this version.</p>}
+        {isThere && <p>You have this version.{addsTo.length > 0 && <> You can add it to <Theirs text={listed(addsTo.map(nameOf))} />, just for you.</>}</p>}
         {isRenamed ? <p><b>This replaces “<Theirs text={own.nameOf(before)} />”, which you have,</b> on all your devices.{keeping.length > 0 && <> With another name it’s another extension. <Theirs text={listed(keeping)} /> {keeping.length === 1 ? 'keeps' : 'keep'} “<Theirs text={own.nameOf(before)} />”.</>}</p>
           : !isThere && theirs !== null && !isMuchLeft(theirs, source) && <p><b>This looks like a different extension with the same name.</b></p>}
         {isOlder && !isThere && <p><b>This was sent before the version you have.</b></p>}
@@ -201,6 +207,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
         {besides && <Claim title="The rest of the message"><Theirs text={besides} /></Claim>}
         {isSent && !isThere && before.from?.isChanged && <p><b>You’ve changed the version you have yourself.</b> Your changes aren’t in this one, so updating drops them.</p>}
         <EndsThen id={before.id} />
+        {!isThere && addsTo.length > 0 && <p>It’s also added to <Theirs text={listed(addsTo.map(nameOf))} />, just for you.</p>}
         <ChatsToo chats={chats} has={has} isThere={isThere} name={name} source={source} pictures={pictures} writer={whose && !isMine ? whose.name : null} disabled={busy} sendsPictures={sendsPictures} onSendPictures={setSendsPictures} />
       </ToDecide>
     </section>

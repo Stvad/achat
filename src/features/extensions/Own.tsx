@@ -355,7 +355,7 @@ export const WhichVersion = ({name, list, onChosen}: {name: string; list: readon
           dropSecondTap(event)
           void attempt(async () => {
             await own.agree(id, hash)
-            onChosen?.(versions.find(each => each.id === id)!)
+            onChosen?.(own.versionsOf(name).find(each => own.isSameVersion(each.hash, hash)) ?? versions[i]) // the one they pressed can be gone, if another has its places
           })
         }}>{carried ? <><Theirs text={nameOf(carried.roomId)} />’s</> : hasOneOwn ? 'Yours' : rooms ? <>Yours in <Theirs text={rooms.map(nameOf).join(', ')} /></> : 'Yours, everywhere'}{!carried && nthOf(list, versions[i])}{dayOfMessage(from) !== null && `, from ${dayOfMessage(from)}`}</button>
       ))}</div>

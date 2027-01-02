@@ -142,9 +142,11 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
 }
 
 /** What somebody reads before they say yes to code: the page for adding one, or for updating the one that they have with its name. `isSent` if it's as it came in a message. */
-export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange, onKept = () => {}, onDone, onShared}: {
+export const Review = ({name, proposal, alsoIn, isSent, onEdit, back, onLeave, onChange, onKept = () => {}, onDone, onShared}: {
   name: string
   proposal: Proposal
+  /** Chats that they're adding it to just for themselves, if it turns out that they have it elsewhere. */
+  alsoIn?: readonly string[]
   isSent: boolean
   onEdit: () => void
   /** To the code, for whoever wrote or changed it. Null for what was sent. */
@@ -205,6 +207,6 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
   if (isWaiting && !held) return <p key="waiting" className="quiet" role="status">One moment…</p>
   const parts: Parts = {name, proposal, whose, from, pictures, brought, warnings, isSent, hold, onLeave}
   const edit = (isBusy: boolean) => isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={onEdit}>Edit the code</button></div>
-  return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true}} besides={isSent ? from?.besides : null} edit={edit} back={back} onKept={onKept} onDone={(id, event) => onDone(id, event, false)} />
+  return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true, alsoIn}} besides={isSent ? from?.besides : null} edit={edit} back={back} onKept={onKept} onDone={(id, event) => onDone(id, event, false)} />
     : <Add {...parts} mine={mine} compared={compared} have={have ?? null} edit={edit} back={back} onChange={change => onChange({...proposal, ...change})} onAdded={(id, event) => onDone(id, event, true)} onShared={onShared} />
 }

@@ -112,7 +112,7 @@ beforeEach(() => {
   stopClock()
   localStorage.clear()
   vi.clearAllMocks()
-  look.mockImplementation(async (_, {eventId}) => codeOf(eventId))
+  for (const read of [look, load]) read.mockImplementation(async (_, {eventId}) => codeOf(eventId))
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   ;[has, sources, mayChange] = [{[HERE]: [], [THERE]: []}, {}, true]
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: ({textLinksFacet}) => textLinksFacet.of({id: 'x', find: () => []})})})
@@ -269,6 +269,42 @@ it('never shows them the page for sharing, also not for code with the name of on
   await until(() => expect(page.textContent).toContain('What changed since'))
   expect(heading()).toBe('Update “Tea timer”?')
   expect(button('Share')).toBeUndefined()
+  expect(page.textContent).toContain('It’s also added to Garden club, just for you.')
+  await press('Update and add')
+  await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
+  expect(new Set(extensions.own.list().map(({hash}) => hash))).toEqual(new Set([await hashOf(code('Tea timer', ' // better'))]))
+  expect(put).not.toHaveBeenCalled()
+})
+
+it('adds pasted code along with an update of one that they have from another chat', async () => {
+  mayChange = false
+  await extensions.turnOn(THERE, post(THERE, 'tea', TEA), TEA)
+  await open()
+  await paste(code('Tea timer', ' // better'))
+  await press('Update and add')
+  await until(() => expect(places().filter(([, isOn]) => isOn)).toEqual(expect.arrayContaining([[[HERE], true], [[THERE], true]])))
+  expect(extensions.own.versionsOf('Tea timer').map(({hash}) => hash)).toEqual([await hashOf(code('Tea timer', ' // better'))])
+})
+
+it('adds pasted code that they have elsewhere already, and what’s off there stays off', async () => {
+  mayChange = false
+  await mine('Tea timer', [THERE], 'tea')
+  extensions.own.turnOff('tea')
+  await open()
+  await paste(TEA)
+  await until(() => expect(page.textContent).toContain('You have this version. You can add it to Garden club, just for you.'))
+  await press('Add')
+  await until(() => expect(places()).toEqual([[[THERE], false], [[HERE], true]]))
+})
+
+it('has nothing more to add for pasted code that works here already', async () => {
+  mayChange = false
+  await mine('Tea timer', null, 'tea')
+  await open()
+  await paste(TEA)
+  await until(() => expect(page.textContent).toContain('You have this version.'))
+  await until(() => expect(page.textContent).not.toContain('Checking which chats have it'))
+  expect([page.textContent!.includes('just for you.'), button('Add')]).toEqual([false, undefined])
 })
 
 it('adds it here just for them in one press, and nobody is told', async () => {
@@ -475,6 +511,18 @@ it('asks first which version they want if they have two, under what they pressed
   expect(agree).toHaveBeenCalledExactlyOnceWith('tea', one.hash)
 })
 
+it('goes on with the one that’s left if the one they chose has no place of its own any more', async () => {
+  await mine('Tea timer', [THERE], 'tea')
+  await open()
+  const [left] = extensions.own.list()
+  const versions = vi.spyOn(extensions.own, 'versionsOf').mockReturnValue([{...left, hash: 'other', rooms: null}, {...left, id: 'narrow'}])
+  vi.spyOn(extensions.own, 'agree').mockImplementation(async () => void versions.mockReturnValue([left]))
+  await press(JUST_ME)
+  await press('Yours in Balcony')
+  await press('Add')
+  await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
+})
+
 it('gets code that isn’t on this device first, and a large one only on a press, with a way back meanwhile', async () => {
   await extensions.turnOn(THERE, post(THERE, 'tea', TEA), TEA)
   vi.spyOn(extensions.own, 'code').mockResolvedValue(null)
@@ -502,4 +550,18 @@ it('asks Claude about this chat, for those whom Claude listens to', async () => 
   await press('Ask Claude to make one')
   expect(pick).toHaveBeenCalledExactlyOnceWith(page.querySelector('.room'))
   expect(sheet()).toBeNull()
+})
+
+it('opens the code of the chat’s one for editing only once it’s there', async () => {
+  const {promise, resolve} = Promise.withResolvers<ExtensionCode>()
+  load.mockReturnValue(promise)
+  look.mockReturnValue(promise)
+  const extension = post(HERE, 'tea', TEA)
+  extensions.follow(HERE, has[HERE])
+  chat = makeChat()
+  await draw()
+  await until(() => expect(button('Edit the code')?.disabled).toBe(true))
+  resolve(await codeOf(extension.eventId))
+  await press('Edit the code')
+  expect(page.querySelector('textarea')!.value).toBe(TEA)
 })

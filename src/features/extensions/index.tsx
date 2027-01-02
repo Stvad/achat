@@ -246,7 +246,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         {!extensions.own.placesOf(name).some(({carried, rooms, isOn: isOnThere}) => !carried && !rooms && isOnThere) && <button className="chip" onClick={() => takeTo({onlyIn: roomId})}>Use it everywhere</button>}
       </div>}
       {mayChange && <div className="choices">
-        <button className="chip" onClick={() => (isOn && shown && isInOther ? takeTo({isToEdit: true}) : onReplace(source ?? '', true))}>Edit the code</button>
+        <button className="chip" disabled={source === null && !problem} onClick={() => (isOn && shown && isInOther ? takeTo({isToEdit: true}) : onReplace(source ?? '', true))}>Edit the code</button>
         <button className="chip" disabled={busy} onClick={() => void remove()}>Remove for everyone here</button>
       </div>}
       <Versions roomId={roomId} extension={extension} />
@@ -335,7 +335,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
       {!isKept && <NotKept />}
-      {looking === 'new' ? <Review name={readClaims(source).name!} proposal={{rooms: [roomId], forWhom: 'all', ...unsent, here: roomId}} isSent={false} onEdit={() => {}} back={() => setLooking(false)} onLeave={onDone}
+      {looking === 'new' ? <Review name={readClaims(source).name!} proposal={{rooms: [roomId], forWhom: 'all', ...unsent, here: roomId}} alsoIn={unsent.forWhom === 'one' ? unsent.rooms ?? [roomId] : []} isSent={false} onEdit={() => {}} back={() => setLooking(false)} onLeave={onDone}
         onChange={({forWhom, rooms}) => onChange({...unsent, forWhom, rooms})} onDone={onDone} onShared={onDone} /> : looking ? (
         <section key={`look ${onto}`}>{/* Another one once there's something else to read, so that the second half of a double tap sends nothing. */}
           {offered ? <Heading isNext>Share “<Theirs text={offered.name} />” with “{plainly(offering.room?.name ?? '')}”?</Heading> : <Named name={readClaims(source).name ?? ''} isNext />}
