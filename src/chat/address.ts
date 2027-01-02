@@ -59,3 +59,5 @@ export const webAddress = (value: unknown): string | null => {
   const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null
   return url && ['http:', 'https:'].includes(url.protocol) && url.host.length <= LONGEST_HOST ? url.href : null
 }
+/** Not to people and rooms, as every mention does. */
+export const leadsToWeb = (address: string | null): address is string => address !== null && new URL(address).hostname !== 'matrix.to'
