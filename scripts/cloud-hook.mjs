@@ -187,6 +187,8 @@ const startOf = code => {
   const line = /^[ \t*]*@name[ \t]+\S.*$/m.exec(/^\s*\/\*[^]*?\*\//.exec(code)?.[0].slice(2, -2).replace(/^\*/, '') ?? '')?.[0].slice(0, 500)
   return line ? `/**\n${line}\n*/` : null
 }
+/** Whether the code is in the words, in a block that begins with its comment and has an end. Our Worker looks more closely (shared/extension.ts). */
+const isInWords = words => /^[ \t]*(`{3,}|~{3,}).*\n(?:[\w+#-]+\n)?\s*\/\*(?:(?!\*\/)[^])*@name[ \t]+\S[^]*?\n\s*\/\/ ?End\.?\s*\n[ \t]*\1/im.test(words)
 /** Our Worker won't take it however often it's tried. */
 class Refused extends Error {}
 const WHY = {401: 'this session may not say anything in the chat any more', 413: 'the chat’s server takes no file that large', 429: 'this session has handed over as many as it may'}
@@ -249,7 +251,7 @@ const answerWithExtension = async (key, words, how) => {
     }
     extension = 'lost' // which our Worker says beside the words
   }
-  const isThere = extension ? extension !== 'lost' : /@name\s/.test(words)
+  const isThere = extension ? extension !== 'lost' : isInWords(words)
   const pictures = isThere && existsSync(file(PICTURES)) ? await handInPictures(key) : []
   answer(words, {...how, extension, ...(pictures.length && {pictures})})
   for (const name of ['was-not-handed-in', EXTENSION]) rmSync(file(name), {force: true})

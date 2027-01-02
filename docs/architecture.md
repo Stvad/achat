@@ -220,12 +220,12 @@ The version before works until the new one has loaded, so nothing flickers, and 
 
 ### Pictures of an extension
 
-Up to four come with a version, as PNG, JPEG or WebP of at most 1 MB each (`src/chat/extensionPictures.ts`). What a message says of them is beside the code in its field for extensions: `pictures`, each with its address (and its key where the conversation is encrypted), the hash and size of what has to come, its width and height, and a caption. Neither the code's hash nor the version counts them, so no yes is about them. What can't be a picture is left out. An event that gets too long goes without them, before its code becomes a file.
+Up to four come with a version, as PNG, JPEG or WebP of at most 1 MB each (`src/chat/extensionPictures.ts`). What a message says of them is beside the code in its field for extensions: `pictures`, each with its address (and its key where the conversation is encrypted), the hash and size of what has to come, its width and height, and a caption. Neither the code's hash nor the version counts them, so no yes is about them. What can't be a picture is left out. An event that gets too long goes without them, before its code becomes a file. In a text message, the formatted text goes first, which has the code once more.
 
 - **They show what the author wants to show,** so they're called “Pictures from the author”. They're fetched only near the screen, through `codeFiles.ts` as long code is, count only if they have their hash, and are only ever drawn with `<img>`.
-- **For one's own** they're in the account's entry with the code, not in the list (`save` in `ownExtensions.ts`). Each device keeps what it was told of them, addresses and keys, beside its copy of the code, because the account may not have them yet.
-- **Sent to somebody or shared with a conversation,** they're uploaded again, encrypted where that is (`copy`). One that can't be had is left out.
-- **A version without any shows the last ones from before,** each marked `isEarlier`: for one's own that's settled when the version is added (`put` in `own.ts`), and for a conversation's the page looks up to three versions back by `after` and `afterId` (`usePictures.ts`).
+- **For one's own** they're in the account's entry with the code, not in the list (`save` in `ownExtensions.ts`). Each device keeps what it was told of them, addresses and keys, beside its copy of the code, because the account may not have them yet. What it hasn't been told yet is kept as the place in the account (`PicturesAt` in `kept.ts`), never as none: a new version waits with going to the account until that has answered, and the old place stays until then.
+- **Sent to somebody or shared with a conversation,** they're uploaded again, encrypted where that is (`copy`). One that can't be had within 30 seconds is left out, and achat says so afterwards (`onLeftOut`).
+- **A version without any shows the last ones from before,** each marked `isEarlier`: for one's own that's settled when the version is added (`put` in `own.ts`), and for a conversation's the page looks up to three versions back by `after` and `afterId` (`usePictures.ts`). Only if both versions are surely from the same person, or the new one is one's own: under somebody else's they'd pass for what that author shows.
 
 ### Which ones a room has
 

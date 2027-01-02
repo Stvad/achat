@@ -376,4 +376,6 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (From before) |  | From an earlier version | 6 |
 | (It can’t be loaded, or the server lost it) |  | This picture couldn’t be loaded. | 6 |
 | (While sharing) |  | [✓] Send the pictures along | 6 |
+| (Afterwards, if the message had no room for them) |  | Sent without its pictures: the message would have been too long. | 6 |
+| (Afterwards, if some couldn’t be had or sent) |  | Sent without one of its pictures: achat couldn’t get or upload it. / Sent without 2 of its pictures: achat couldn’t get or upload them. | 6 |
 | (For screen readers, without a caption) |  | Picture 2 of 3 from the author | 6 |

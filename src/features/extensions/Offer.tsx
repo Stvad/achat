@@ -7,7 +7,7 @@ import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {lookIn, offer, type Offered, type There} from './offering'
-import {Pictures, SendPictures} from './Pictures'
+import {Pictures, SendPictures, useLeftOut} from './Pictures'
 import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useElsewhere} from './useCodes'
@@ -28,6 +28,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const [isSending, setSending] = useState(false)
   const [sendsPictures, setSendsPictures] = useState(true)
   const transfer = useTransfer()
+  const leftOut = useLeftOut()
   useEffect(() => {
     if (asked === null) return
     let left = false
@@ -51,7 +52,7 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
       const from = hrefNow()
       setSending(true)
       await attempt(async () => {
-        await offer(chat, extensions, about, {...found!.offered, pictures: sendsPictures ? offered!.pictures : undefined}, there!, transfer.follow) // as it was when they were told what happens
+        await offer(chat, extensions, about, {...found!.offered, pictures: offered!.pictures, sendsPictures}, there!, act => leftOut(onLeftOut => transfer.follow(following => act({...following, onLeftOut})))) // as it was when they were told what happens
         onSent()
         if (!isThere && hrefNow() === from) location.hash = panelHref(about.id, PANEL)
       })

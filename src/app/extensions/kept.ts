@@ -22,6 +22,13 @@ export interface Kept extends OwnExtension {
    *  it waits here until they've looked at it, wherever that is. */
   waits: string | null
 }
+/** Where the account has the pictures of a version, which this device hasn't asked for yet. That isn't the same as none. `isEarlier` if they stand for those of another
+ *  version, which has none. */
+export type PicturesAt = Pick<OwnExtension, 'at' | 'hash'> & {isEarlier?: true}
+export type Shown = readonly ExtensionPicture[] | PicturesAt
+export const isKnown = (pictures: Shown): pictures is readonly ExtensionPicture[] => Array.isArray(pictures)
+/** As what they are with the next version. */
+export const asEarlier = (pictures: Shown): Shown => (isKnown(pictures) ? pictures.map(picture => ({...picture, isEarlier: true})) : {...pictures, isEarlier: true})
 export interface Known {
   name: string
   bare: string
@@ -40,7 +47,7 @@ export interface Copy {
   /** Those of them that are too long for an entry of the account's data. */
   longCode: Readonly<Record<string, string>>
   /** What came with code of their own, by its hash, until nothing has that code any more. The account has it beside the code, but perhaps not yet. */
-  pictures: Readonly<Record<string, readonly ExtensionPicture[]>>
+  pictures: Readonly<Record<string, Shown>>
   /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]

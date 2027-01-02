@@ -2,6 +2,7 @@ import {useEffect, useState} from 'react'
 import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import type {ExtensionAbout, ExtensionPicture, OwnExtension, RoomExtension} from '@/chat/api'
 import {inTime} from './inTime'
+import {fromOf, isFromSame} from './versions'
 
 type Pictures = readonly ExtensionPicture[]
 const NONE: Pictures = []
@@ -29,12 +30,13 @@ export const useOwnPictures = (extension: Pick<OwnExtension, 'at' | 'hash'> | nu
   return useFound(extension ? JSON.stringify([extension.at, extension.hash]) : null, () => own.pictures(extension!))
 }
 
-/** Those of a conversation's version, or else the last ones from before it. Each version has to be the one that the next one names. */
+const whose = (about: ExtensionAbout) => fromOf({id: about.writer.id, name: ''}, {...about, isUnverified: false})
+/** Those of a conversation's version, or else the last ones from before it, by the same person. Each version has to be the one that the next one names. */
 export const findPictures = async (look: (eventId: string) => Promise<ExtensionAbout>, about: ExtensionAbout): Promise<Pictures> => {
   let now = about
   for (let back = 0; !now.pictures?.length && back < MOST_BACK && now.after && now.afterId; back++) {
     const before = await look(now.afterId)
-    if (before.version !== now.after) return NONE
+    if (before.version !== now.after || !(about.writer.mine || isFromSame(whose(before), whose(about)))) return NONE
     now = before
   }
   return now === about ? now.pictures ?? NONE : asEarlier(now.pictures ?? NONE)

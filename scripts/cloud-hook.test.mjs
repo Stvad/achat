@@ -946,10 +946,11 @@ describe('an extension', () => {
       reports.length = 0
       await two()
       await end('Which colour?') // they wait for the code
+      await end('It begins with a comment that has its `@name `, like this:\n```\n/** @name Cake */\n```\nIs that fine?')
       answers = [{id: 8}, {id: 9}]
       await end(`Here it is.\n\`\`\`\n${SHORT}// End\n\`\`\``)
       await end(`And again.\n\`\`\`\n${SHORT}// End\n\`\`\``)
-      expect(said().map(({pictures}) => pictures)).toEqual([undefined, SHOWN, undefined])
+      expect(said().map(({pictures}) => pictures)).toEqual([undefined, undefined, SHOWN, undefined])
     })
 
     it('goes without those that don’t get through', async () => {

@@ -60,6 +60,10 @@ export const messageWith = (source: string, before = ''): string | null => {
 export const asBeforeSending = (source: string): string => source.trimEnd().replace(/\n[^\n]*$/, last => (END.test(last) ? '' : last)).trimEnd()
 export const isSameCode = (one: string, other: string): boolean => asBeforeSending(one) === asBeforeSending(other)
 
+type From = Readonly<{id: string; isSure: boolean}> | null
+/** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
+export const isFromSame = <It extends From>(before: It, now: It): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
+
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
 

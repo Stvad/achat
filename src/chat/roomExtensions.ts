@@ -364,7 +364,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       // The version doesn't count them, so they're the first thing to go if it gets too long.
       const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId), following), name}
       goOut(following)
-      const content = withPictures(contentWith(code), pictures, pictures => ({[FIELD]: {...contentWith(code)[FIELD], pictures}}))
+      const content = withPictures(contentWith(code), pictures, pictures => ({[FIELD]: {...contentWith(code)[FIELD], pictures}}), following)
       if (!replacing) unfinished.set(adding, id)
       const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
       const isOvertaken = () => new Error('Someone else changed this chat’s extensions at the same moment. Yours was sent as a message, but the chat isn’t using it. Look at theirs first.')

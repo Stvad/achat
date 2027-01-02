@@ -9,7 +9,7 @@ import {messageWith, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
-import {Pictures, SendPictures} from './Pictures'
+import {Pictures, SendPictures, useLeftOut} from './Pictures'
 import {CHECK_FIRST, Code, NO_CODE, NO_NAME, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 
@@ -37,13 +37,16 @@ const Ready = ({roomId, pictures, load, onOther, onSent}: {roomId: string; pictu
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void attempt(async () => setMessage(messageFor(await load()))), [])
   const transfer = useTransfer()
+  const leftOut = useLeftOut()
   const [sendsPictures, setSendsPictures] = useState(true)
   const send = () => attempt(async () => {
     const [{words, source}, from] = [message!, hrefNow()]
-    const copies = sendsPictures && pictures.length ? await transfer.follow(following => chat.extensionPictures.copy(pictures, roomId, following)) : []
-    if (source === undefined && copies.length) await chat.extensionPictures.send(roomId, words, copies)
-    else if (source === undefined) await chat.sendText(roomId, {body: words, ...(!fitsInOne(words) && {plain: true as const})})
-    else await transfer.follow(following => chat.extensionFiles.send(roomId, {source, words, ...(copies.length && {pictures: copies})}, following))
+    await leftOut(async onLeftOut => {
+      const copies = sendsPictures && pictures.length ? await transfer.follow(following => chat.extensionPictures.copy(pictures, roomId, {...following, onLeftOut})) : []
+      if (source === undefined && copies.length) await chat.extensionPictures.send(roomId, words, copies, {onLeftOut})
+      else if (source === undefined) await chat.sendText(roomId, {body: words, ...(!fitsInOne(words) && {plain: true as const})})
+      else await transfer.follow(following => chat.extensionFiles.send(roomId, {source, words, ...(copies.length && {pictures: copies})}, {...following, onLeftOut}))
+    })
     onSent()
     if (hrefNow() === from) location.hash = roomHref(roomId)
   })

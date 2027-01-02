@@ -285,7 +285,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   const whose = from ? fromOf({...from, isChanged: from.isEdited}, {...from, isUnverified}) : null
   const before = own.list().find(({id}) => id === replacing) ?? mineOf(own.list(), name)
   const brought = !from || !unsent.pictures?.length ? NO_PICTURES : source === from.original ? unsent.pictures : asEarlier(unsent.pictures)
-  const hadPictures = useOwnPictures(brought.length ? null : before)
+  const hadPictures = useOwnPictures(brought.length || !before || !own.keepsPictures(before.from, whose) ? null : before)
   const pictures = brought.length ? brought : asEarlier(hadPictures)
   const isElsewhere = useStill(own.asking()?.items.some(each => !each.carried && isSameName(each.name, name)) ?? false)
   /** Only as long as it goes there. */

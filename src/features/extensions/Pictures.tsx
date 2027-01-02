@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
-import {useStill, useWholeChat} from '@/app/context'
+import {useSheets, useStill, useWholeChat} from '@/app/context'
 import {Sheet, useOpened} from '@/app/Sheet'
-import type {ExtensionPicture, Message} from '@/chat/api'
+import type {ExtensionPicture, Following, Message} from '@/chat/api'
 import {useBlobUrl} from '../media/useBlobUrl'
 import {useNearView} from '../useNearView'
 import {plainly} from '../whom'
@@ -52,6 +52,19 @@ export const InMessagePictures = ({message}: {message: Message}) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extensionPictures, isNear, id, eventId, body])
   return <div ref={ref}><Pictures pictures={useStill(found)} isSmall /></div>
+}
+
+/** Runs what sends them, and says afterwards, wherever the person is by then, which ones didn't go along. */
+export const useLeftOut = () => {
+  const sheets = useSheets()
+  return async <T,>(send: (onLeftOut: NonNullable<Following['onLeftOut']>) => Promise<T>): Promise<T> => {
+    const left: string[] = []
+    const sent = await send(why => left.push(why))
+    const words = left.includes('long') ? 'Sent without its pictures: the message would have been too long.'
+      : left.length > 0 && `Sent without ${left.length === 1 ? 'one of its pictures' : `${left.length} of its pictures`}: achat couldn’t get or upload ${left.length === 1 ? 'it' : 'them'}.`
+    if (words) sheets.miss({by: Symbol(), action: null, what: 'pictures', words})
+    return sent
+  }
 }
 
 export const SendPictures = ({isOn, disabled, onChange}: {isOn: boolean; disabled?: boolean; onChange: (isOn: boolean) => void}) => (

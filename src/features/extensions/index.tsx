@@ -94,7 +94,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const source = !shown || (shown.before?.isNext && isLooking) ? null : isCopy ? shown.approved : shown.code.source
   const {name, description} = readClaims(source ?? '')
   const id = extensions.own.ofRooms.idOf(roomId, extension)
-  const pictures = useRoomPictures(roomId, extension, shown?.code)
+  /** Not with what they approved, if the server gives other code for that now. */
+  const pictures = useRoomPictures(roomId, extension, shown && source === shown.code.source ? shown.code : undefined)
   /** It's compared only while they decide about it. */
   const before = isTheirsOn ? shown?.before ?? null : null
   /** Their own of this name that works here, while the chat's isn't on for them. */
@@ -121,7 +122,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const turnOn = () => attempt(async () => {
     const {writer, writtenBy: name} = shown!.code
     // One's own message says nothing about whose code it is: it can be pasted.
-    await extensions.turnOn(roomId, extension, source!, {from: writer.mine ? null : fromOf({id: writer.id, name}, {...shown!.code, isUnverified}), version: source === shown!.code.source ? shown!.code.version : undefined, isNext: before?.isNext, ...(source === shown!.code.source && pictures.length && {pictures})})
+    await extensions.turnOn(roomId, extension, source!, {from: writer.mine ? null : fromOf({id: writer.id, name}, {...shown!.code, isUnverified}), version: source === shown!.code.source ? shown!.code.version : undefined, isNext: before?.isNext, ...(pictures.length && {pictures})})
     setShown(now => now && {...now, approved: source, swapped: false})
   })
   const keep = () => attempt(async () => extensions.own.ofRooms.keep(roomId, extension))

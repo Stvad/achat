@@ -12,8 +12,10 @@ export interface Offered {
   source: string
   /** Whose message it's from, for telling older versions from newer ones later. */
   from?: OwnExtension['from']
-  /** What goes along with it. */
+  /** What comes with it, for the person's own one, too. */
   pictures?: readonly ExtensionPicture[]
+  /** False if those aren't for the chat. */
+  sendsPictures?: boolean
 }
 interface Before {
   id: string
@@ -55,13 +57,13 @@ export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offere
 }
 
 /** `there` is what the person was told. `follow` runs what can take long and be called off. */
-export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, from, pictures = []}: Offered, there: There, follow: <T>(act: (following: Following) => Promise<T>) => Promise<T> = act => act({})): Promise<void> => {
+export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, from, pictures = [], sendsPictures = true}: Offered, there: There, follow: <T>(act: (following: Following) => Promise<T>) => Promise<T> = act => act({})): Promise<void> => {
   if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new Error('The extensions in this chat just changed. Go back, and look again.')
   const {same} = there
   if (there.several.length && !there.before) throw new Error('Choose first which one this replaces.')
   const added = same ? {...same.extension, version: same.version} : await follow(async following => {
-    const copies = pictures.length ? await chat.extensionPictures.copy(pictures, room.id, following) : []
+    const copies = pictures.length && sendsPictures ? await chat.extensionPictures.copy(pictures, room.id, following) : []
     return chat.roomExtensions.put(room.id, {name, source, ...(copies.length && {pictures: copies})}, there.before?.id, there.all, following)
   })
-  await own.ofRooms.turnOn(room.id, added, same?.source ?? source, {from, version: added.version, isNext: !same})
+  await own.ofRooms.turnOn(room.id, added, same?.source ?? source, {from, version: added.version, isNext: !same, ...(pictures.length && {pictures})}) // not the copies, which are the chat's
 }
