@@ -167,7 +167,8 @@ const contentsIn = (value, roomId, type, isInRoom = false) => {
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
-  const [note, late] = [noteHere(), lateHere()]
+  const [note, lateEach] = [noteHere(), lateHere()]
+  const late = (who, when, method, path) => (gate.isInTime?.(path) ? undefined : lateEach(who, when, method, path))
   const port = await freePort()
   const keysTold = new Map()
   /** By login and position: what a sync brought, until achat asks for what comes after it. */
@@ -189,6 +190,10 @@ export const startGate = async homeserver => {
     changeSync: null,
     /** Pairs of ids: what somebody is called on the server, and to the page, which then takes them for somebody on another server. */
     renamed: [],
+    /** Gets a path, and says whether nothing holds that back with `LATE`: for what achat gives up waiting for after a while, where that isn't what the scenario is about. */
+    isInTime: null,
+    /** Ends each request that has no answer yet, as when the connection goes. A browser that's offline still hears the answer to one that it sent before. */
+    cutOff: () => gate.unanswered.forEach(incoming => incoming.destroy()),
     /** Of each login that came by here, the first one first. */
     tokens: [],
     /** The ids of all devices that the server has told a login the keys of. */

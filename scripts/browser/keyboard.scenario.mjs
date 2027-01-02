@@ -223,8 +223,8 @@ export const run = async ({context, app, gate, me, alice, bob, step, shot}) => {
   await ask('e')
   await inJump(/^Edit/).first().waitFor()
   await shot('jump-actions', page)
-  const marked = () => jump.locator('.jump-results').evaluate(results => [...results.querySelectorAll('a, button')].filter(each => getComputedStyle(each).backgroundColor === getComputedStyle(document.querySelector('.message.mine .bubble')).backgroundColor).map(each => each.textContent))
-  assert.match((await marked()).join('|'), /^C?Canoe$/, 'only what Enter takes is marked')
+  const marked = () => jump.locator('.jump-results').evaluate(results => [...results.querySelectorAll('a, button')].filter(each => getComputedStyle(each).backgroundColor === getComputedStyle(document.querySelector('.message.mine .bubble')).backgroundColor).map(each => each.querySelector('.room-name').textContent)) // beside the name there can be how much is unread
+  assert.deepEqual(await marked(), ['Canoe'], 'only what Enter takes is marked')
   await keyboard.press(`${mod}+a`)
   await keyboard.type('reply')
   await inJump(/^Reply/).first().waitFor()
