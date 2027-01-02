@@ -38,8 +38,8 @@ export const Pictures = ({pictures, isSmall = false}: {pictures: readonly Extens
   </figure>
 )
 
-/** Under a message that brings one. What it says of them has to be asked for, so only once somebody gets near it. */
-export const InMessagePictures = ({message}: {message: Message}) => {
+/** Of a message that brings one. What it says of them has to be asked for, so only once somebody gets near `ref`. */
+export const useInMessagePictures = (message: Message) => {
   const {extensionPictures} = useWholeChat()
   const [ref, isNear] = useNearView<HTMLDivElement>()
   const [found, setFound] = useState<readonly ExtensionPicture[]>([])
@@ -51,7 +51,7 @@ export const InMessagePictures = ({message}: {message: Message}) => {
     return () => { left = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [extensionPictures, isNear, id, eventId, body])
-  return <div ref={ref}><Pictures pictures={useStill(found)} isSmall /></div>
+  return [ref, useStill(found)] as const
 }
 
 export const SendPictures = ({isOn, disabled, onChange}: {isOn: boolean; disabled?: boolean; onChange: (isOn: boolean) => void}) => (

@@ -25,9 +25,10 @@ import {CodeId, Versions} from './VersionList'
 import {ForEveryone} from './ForEveryone'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
+import {LookPage} from './Look'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
-import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold, useNameOfTheirs} from './Own'
-import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, FromAnother, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs} from './Shown'
+import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, Untold, useNameOfTheirs} from './Own'
+import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, FromAnother, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, LOOK, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -44,7 +45,7 @@ interface Shown {
   before: {source: string; isLast: boolean; isNext: boolean} | null
 }
 
-const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: (source?: string) => void}) => {
+const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: (source: string, isToEdit?: boolean) => void}) => {
   const chat = useChat()
   const wholeChat = useWholeChat()
   const encrypted = useStill(useChatData(c => c.room(roomId)?.encrypted, [roomId]))
@@ -197,8 +198,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         {!extensions.own.placesOf(name).some(({carried, rooms, isOn: isOnThere}) => !carried && !rooms && isOnThere) && <button className="chip" onClick={makeOwn}>Use it everywhere</button>}
       </div>}
       {mayChange && <div className="choices">
-        <button className="chip" onClick={() => onReplace()}>New version</button>
-        <button className="chip" disabled={busy} onClick={() => void remove()}>Remove for everyone</button>
+        <button className="chip" onClick={() => onReplace(source ?? '', true)}>Edit the code</button>
+        <button className="chip" disabled={busy} onClick={() => void remove()}>Remove for everyone here</button>
       </div>}
       <Versions roomId={roomId} extension={extension} />
       {isUsed && <OnlyHere />}
@@ -229,6 +230,8 @@ interface Unsent {
   replacing: string | null
   /** The message with the version that it takes the place of, as the person last saw it. */
   onto?: string
+  /** It's what the chat has, until they change it. Sending that again would only ask everybody. */
+  isUntouched?: true
 }
 const isWritten = ({source, replacing}: Partial<Unsent>) => typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string')
 
@@ -301,12 +304,12 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
         </section>
       ) : (
         <section key="write">
-          <h3>{replacing ? 'A new version' : 'Add an extension'}</h3>
-          <CodeField source={source} onChange={changed => onChange({...unsent, source: changed})} />
+          <h3>{replacing ? 'Edit the code' : 'Add an extension'}</h3>
+          <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, isUntouched: undefined})} />
           {error && <p className="error" role="alert">{error}</p>}
           <div className="answers">
             <button className="secondary" onClick={onDone}>Cancel</button>
-            <button className="primary" disabled={!source.trim()} onClick={() => void look()}>Next</button>
+            <button className="primary" disabled={!source.trim() || unsent.isUntouched} onClick={() => void look()}>Next</button>
           </div>
         </section>
       )}
@@ -333,7 +336,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
       <AllThatCame roomId={roomId} />
       {twice.map(({name, by}) => <p key={name}>This chat has “<Theirs text={name} />” {by.length === 2 ? 'twice' : `${by.length} times`}, shared {by.map((who, i) => <Fragment key={i}>{i > 0 && (i < by.length - 1 ? ', ' : ' and ')}by {who === null ? 'you' : <Theirs text={who} />}</Fragment>)}.</p>)}
       {inOrder.map(extension => between.includes(extension) ? <BetweenVersions key={`between ${extension.id}`} roomId={roomId} theirs={extension} /> :
-        <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange && unsent !== undefined} onReplace={(source = '') => setUnsent({source, replacing: extension.id, onto: extension.eventId})} />)}
+        <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange && unsent !== undefined} onReplace={(source, isToEdit) => setUnsent({source, replacing: extension.id, onto: extension.eventId, ...(isToEdit && source && {isUntouched: true})})} />)}
       {unsent === undefined ? <StillWaiting {...waiting} /> : mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
       <div className="after" {...settledAfter}>{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>
@@ -374,6 +377,7 @@ export const extensionsFeature = [
   messageExtrasFacet.of({fixed: true, id: 'extension-in-message', place: 'bottom', Component: InMessage}),
   settingsFacet.of({fixed: true, id: 'extensions', Component: OwnSetting}, {precedence: 0.5}), // after what more people need
   screensFacet.of({fixed: true, id: SCREEN, title: 'Your extensions', wide: true, Component: OwnExtensions}),
+  screensFacet.of({fixed: true, id: LOOK, title: 'Add an extension', wide: true, Component: LookPage}),
   noticesFacet.of({fixed: true, id: 'extensions-elsewhere', Component: OwnNotice}),
   panelsFacet.of({fixed: true, id: PANEL, title: 'Extensions', fromAbout: true, beside: true, Component: RoomExtensions}),
   roomBannersFacet.of({fixed: true, id: 'undecided-extension', Component: Undecided}),

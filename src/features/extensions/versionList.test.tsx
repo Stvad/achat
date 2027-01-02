@@ -314,6 +314,12 @@ describe('the code ID', () => {
     expect(await shown(1), 'a chat that they aren’t in any more').toEqual(['The same code as in Balcony.', 'Different code from yours.'])
   })
 
+  it('doesn’t say where the person’s own code is, which their page has just said', async () => {
+    await turnOn(1, BALCONY)
+    await draw(<CodeId source={code(1)} />)
+    expect([...page.querySelectorAll('.code-id > p')]).toHaveLength(2)
+  })
+
   it('reads the person’s own code only once for that, which can be long', async () => {
     await act(async () => extensions.own.put({name: 'Seeds', source: code('once'), rooms: null}))
     await act(async () => extensions.turnOn(BALCONY, one('$1'), code('once')))
@@ -350,8 +356,10 @@ describe('below the message of a version', () => {
     expect(page.textContent).toBe('This chat has another version now.Open')
   })
 
-  it('says nothing below the one that the chat has, other messages, and once the chat has none', async () => {
-    expect([await below('$3'), await below('$other')]).toEqual(['', ''])
+  it('has the same card below the one that the chat has as any other message, and nothing below other messages, and once the chat has none', async () => {
+    expect([await below('$3'), page.querySelector('a')!.getAttribute('href'), await below('$other')]).toEqual(['“Seeds”It’s in Garden club, but not on for you.Take a look', panelHref(GARDEN, 'extensions'), ''])
+    await act(async () => extensions.turnOn(GARDEN, one('$3'), code(3)))
+    expect(await below('$3')).toBe('“Seeds”You have this version.Open')
     putBy.mockClear()
     expect([await below('$1', {kind: 'm.text'}), putBy.mock.calls]).toEqual(['', []])
     list = []
