@@ -83,16 +83,6 @@ describe('what the page shows', () => {
     expect(await shown()).toMatchObject({view: {change: {problem: null, workflows: ['.github/workflows/old.yml', '.github/workflows/deploy.yml'], parts: expect.arrayContaining(['how checks and deploys run'])}}, approve: {sha: 'aaa'}})
   })
 
-  it('goes in with its commits, or as one if they say something that GitHub obeys', async () => {
-    await ready()
-    await press()
-    world.commits = ['The first', 'Dates [skip ci]']
-    await world.openPull({number: 13})
-    await world.finishChecks('success')
-    await press(await read())
-    expect(world.methods).toEqual(['merge', 'squash'])
-  })
-
   it('says why the button can’t merge the rest of .github, or more files than there’s a list of', async () => {
     world.files = [...OWNERS, ...WORKFLOW]
     await ready()

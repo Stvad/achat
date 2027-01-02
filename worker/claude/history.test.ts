@@ -11,7 +11,7 @@ beforeEach(() => {
 })
 afterEach(() => repository.remove())
 
-const approve = async (sha: string) => expect(await repository.approve(sha, await repository.changes(sha))).toBe('merged')
+const approve = async (sha: string) => expect(await repository.approve(sha)).toBe('merged')
 
 it('has what was built on a change still fit once that is merged, and show only what it adds', async () => {
   const {commit, start} = repository
@@ -54,8 +54,8 @@ it('tells if a comparison shows a change among lines that main never had', async
   expect(changes.isOnPage).toBe(false)
 })
 
-it('keeps words that GitHub obeys out of main, also those in a commit of a session', async () => {
+it('keeps the commits of a branch whatever they say, and puts one in our words on top, which GitHub goes by', async () => {
   const {commit, start} = repository
-  await approve(commit({b: 'b'}, [commit({a: 'a'}, [start], 'Dates [skip ci]')], 'The rest'))
-  expect(repository.wordsSince(start)).toBe('Merge A change (#1)\n\nApproved with the owner’s passkey.')
+  await approve(commit({a: 'a'}, [start], 'Dates [skip ci]'))
+  expect(repository.wordsSince(start)).toMatch(/^Merge A change \(#1\)\n\nApproved with the owner’s passkey\.\n+Dates \[skip ci\]$/)
 })

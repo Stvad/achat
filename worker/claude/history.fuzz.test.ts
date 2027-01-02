@@ -10,10 +10,10 @@ import {createRepository} from './repository.testing'
 
 const ROWS = 9
 /** Main has two branches from the start, because little can be hidden before that. */
-const BEGIN = [1, 7].flatMap(row => [{does: 'change' as const, from: 0, row, says: 'x'}, {does: 'approve' as const, from: -1}])
+const BEGIN = [1, 7].flatMap(row => [{does: 'change' as const, from: 0, row}, {does: 'approve' as const, from: -1}])
 /** One of the first commits, mostly of those from `BEGIN`, and for approving one of the last. */
 const nth = fc.nat({max: 5})
-const change = fc.record({does: fc.constant('change' as const), from: nth, row: fc.nat({max: ROWS - 1}), says: fc.constantFrom('x', 'x', 'x', '[skip ci]')})
+const change = fc.record({does: fc.constant('change' as const), from: nth, row: fc.nat({max: ROWS - 1})})
 const step = fc.oneof(
   {weight: 2, arbitrary: change},
   {weight: 3, arbitrary: fc.record({does: fc.constant('take in' as const), into: nth, from: nth, isTrue: fc.boolean()})},
@@ -33,7 +33,7 @@ fuzz('what’s shown is what goes in, whatever history it has', 8, fc.asyncPrope
     for (const [count, next] of [...BEGIN, ...steps].entries()) {
       if (next.does === 'change') {
         const changed = rows.get(pick(next.from))!.with(next.row, `row ${next.row} from ${count}`)
-        rows.set(commit({a: changed.join('\n')}, [pick(next.from)], next.says), changed)
+        rows.set(commit({a: changed.join('\n')}, [pick(next.from)]), changed)
       } else if (next.does === 'take in') {
         const [into, from] = [pick(next.into), pick(next.from)]
         const merged = next.isTrue ? mergeInto(into, from, 'A merge') : commit({}, [into, from])
@@ -47,9 +47,9 @@ fuzz('what’s shown is what goes in, whatever history it has', 8, fc.asyncPrope
         if (!changes.isOnPage) continue
         const page = pageOf(before, sha).map(({patch}) => patch).join('\n')
         for (const stretch of does.flatMap(({patch}) => stretchesIn(patch))) expect(page).toContain(stretch)
-        await repository.approve(sha, changes)
+        await repository.approve(sha)
         expect(between(before, main())).toEqual(does)
-        expect(repository.wordsSince(start)).not.toContain('[skip ci]')
+        expect(since(before)).toContain(sha)
         rows.set(main(), repository.read(main(), 'a').split('\n'))
       }
     }
