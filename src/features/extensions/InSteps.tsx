@@ -4,7 +4,7 @@ import {useSettled} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
 
 /** The list of conversations may have been scrolled, and what's to be read before pressing stands at the top. */
-const showFromTop = (step: HTMLElement | null) => {
+export const showFromTop = (step: HTMLElement | null) => {
   const sheet = step?.closest('dialog')
   if (sheet) sheet.scrollTop = 0
 }

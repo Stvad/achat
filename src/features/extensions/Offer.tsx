@@ -97,7 +97,8 @@ export const OfferButton = ({offering: {isSending, there, send}, label = 'Share'
 )
 
 type About = Omit<Offered, 'source'> & {writer: string | null; load: () => Promise<string | null>}
-const Ready = ({roomId, about: {load, writer, pictures, ...about}, onOther, onSent}: {roomId: string; about: About; onOther: () => void; onSent: () => void}) => {
+/** `back` is what the way back is called, and with `isThere` they're on the chat's page already. */
+export const Ready = ({roomId, about: {load, writer, pictures, ...about}, back = 'Another chat', isThere, onOther, onSent}: {roomId: string; about: About; back?: string; isThere?: boolean; onOther: () => void; onSent: () => void}) => {
   const [offered, setOffered] = useState<Offered | null>(null)
   const loading = useAttempt()
   const prepare = async () => {
@@ -109,7 +110,7 @@ const Ready = ({roomId, about: {load, writer, pictures, ...about}, onOther, onSe
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void loading.attempt(prepare), [])
   const withPictures = offered && {...offered, pictures}
-  const offering = useOffer(roomId, withPictures)
+  const offering = useOffer(roomId, withPictures, 0, isThere)
   const error = loading.error || offering.error
   return (
     <>
@@ -120,7 +121,7 @@ const Ready = ({roomId, about: {load, writer, pictures, ...about}, onOther, onSe
         {error && <p className="error" role="alert">{error}</p>}
         <Progress transfer={offering.transfer} />
         <div className="answers">
-          <button className="secondary" disabled={offering.isSending} onClick={onOther}>Another chat</button>
+          <button className="secondary" disabled={offering.isSending} onClick={onOther}>{back}</button>
           <OfferButton offering={offering} onSent={onSent} />
         </div>
       </div>

@@ -2,8 +2,9 @@ import {Fragment, useEffect, useState, type MouseEvent} from 'react'
 import {useAsk} from '@/app/ask'
 import {useChat, useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
-import {panelHref} from '@/app/route'
+import {panelHref, screenHref} from '@/app/route'
 import {dropSecondTap, useSettled} from '@/app/settled'
+import {useOpened} from '@/app/Sheet'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {checkSize, inMB, LARGE, Larger} from '../../../shared/codeFile'
 import {isSameCode, isSameName, readClaims} from '../../../shared/extension'
@@ -23,6 +24,7 @@ import {Pictures} from './Pictures'
 import {useRoomPictures} from './usePictures'
 import {CodeId, Versions} from './VersionList'
 import {ForEveryone} from './ForEveryone'
+import {AddHere} from './AddHere'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
@@ -321,7 +323,10 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
   const inOrder = useOrder([...carried, ...between])
   const twice = useStill(useTwice(roomId, carried))
   const hasNone = useStill(useChatData(chat => !chat.roomExtensions.replaced(roomId).length, [roomId])) && !carried.length
-  const mayChange = useStill(useMayChange(roomId) ?? false)
+  const may = useStill(useMayChange(roomId))
+  const mayChange = may ?? false
+  const adding = useOpened<true>()
+  const [added, setAdded] = useState<string | null>(null)
   const waiting = useUnsentCode<Unsent>(roomId, isWritten)
   const {value: unsent, set: setUnsent, isKept} = waiting
   const settled = useSettled<HTMLDivElement>() // what goes brings the next one under the finger
@@ -334,7 +339,13 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
       {twice.map(({name, by}) => <p key={name}>This chat has “<Theirs text={name} />” {by.length === 2 ? 'twice' : `${by.length} times`}, shared {by.map((who, i) => <Fragment key={i}>{i > 0 && (i < by.length - 1 ? ', ' : ' and ')}by {who === null ? 'you' : <Theirs text={who} />}</Fragment>)}.</p>)}
       {inOrder.map(extension => between.includes(extension) ? <BetweenVersions key={`between ${extension.id}`} roomId={roomId} theirs={extension} /> :
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange && unsent !== undefined} onReplace={(source = '') => setUnsent({source, replacing: extension.id, onto: extension.eventId})} />)}
-      {unsent === undefined ? <StillWaiting {...waiting} /> : mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}
+      {added !== null && <div key="added" className="asked">
+        <p role="status">“<Theirs text={added} />” is on in this chat now, just for you.</p>
+        <a className="chip" href={screenHref(SCREEN)}>Your extensions</a>
+        <OnlyHere />
+      </div>}
+      {unsent === undefined ? <StillWaiting {...waiting} /> : may !== undefined && <button className="secondary" onClick={() => adding.open(true)}>Add an extension</button>}
+      {adding.what && <AddHere key={`add ${adding.nth}`} roomId={roomId} carried={carried} mayShare={mayChange} onPaste={() => setUnsent({source: '', replacing: null})} onAdded={setAdded} onClose={adding.close} />}
       <div className="after" {...settledAfter}>{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>
         <Untold />

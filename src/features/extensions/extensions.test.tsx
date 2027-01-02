@@ -396,6 +396,7 @@ it('says so if the chat has one twice, and whose each is', async () => {
 it('makes what somebody adds in a chat a new version of the one with its name, and asks which one if there are two', async () => {
   const add = async () => {
     await press('Add an extension')
+    await press('Paste code or choose a file')
     await type(code('LINKS', 'better()'))
     await press('Next')
     await settle()
@@ -1186,8 +1187,8 @@ describe('offering for everyone', () => {
     await openAgain()
     expect(box()!.checked).toBe(true)
   })
-  it('comes, like the button for adding one, once achat knows what this person may do, and stays when that can’t be read for a moment', async () => {
-    const shown = () => [box() !== null, button('Add an extension') !== undefined]
+  it('comes, like the button for removing one for everyone, once achat knows what this person may do, and stays when that can’t be read for a moment', async () => {
+    const shown = () => [box() !== null, button('Remove for everyone') !== undefined]
     await openAgain()
     expect(shown()).toEqual([false, false])
     everyone = {isOn: false, mayDecide: true}
@@ -1381,6 +1382,7 @@ describe('what leads to extensions, and what the pages say while there’s somet
     await showPanel()
     says('This chat has none yet.')
     await press('Add an extension')
+    await press('Paste code or choose a file')
     await type('export default 1')
     await press('Next')
     expect(page.querySelector('[role=alert]')!.textContent).toContain('This code has no name.')

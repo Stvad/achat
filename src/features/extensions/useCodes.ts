@@ -70,6 +70,12 @@ export const useTwice = (roomId: string, carried: readonly RoomExtension[]): rea
   const all = [...found?.values() ?? []].flatMap(about => (about?.name ? [{name: about.name, by: about.writer.mine ? null : about.writtenBy}] : []))
   return all.filter((each, i) => all.findIndex(({name}) => isSameName(name, each.name)) === i).map(({name}) => ({name, by: all.filter(each => isSameName(each.name, name)).map(({by}) => by)})).filter(({by}) => by.length > 1)
 }
+/** What a chat's extensions call themselves, as far as they can be read. Undefined until that's known. */
+export const useNamesIn = (roomId: string, carried: readonly RoomExtension[]): readonly string[] | undefined => {
+  const {roomExtensions} = useWholeChat()
+  const found = useEach(carried.map(each => JSON.stringify(each)), async each => roomExtensions.look(roomId, JSON.parse(each) as RoomExtension))
+  return found && [...found.values()].flatMap(about => about?.name ?? [])
+}
 /** Goes up whenever something in the chat changes, to ask again then: a room can be there before the engine has its roles, and until then nobody may do anything. */
 const useVersion = (roomId: string | null) => useChatData(chat => (roomId === null ? 0 : chat.version()), [roomId])
 /** Whether they may change what this conversation has. Not knowing isn't a no: the server has the last word anyway. */

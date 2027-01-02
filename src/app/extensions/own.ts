@@ -828,6 +828,18 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const now = copy.extensions.find(each => each.id === id)
       return now && mayRunHere(now) ? decideForAll(id, change) : decide(id, change)
     },
+    /** Only for themselves in one more chat, with the version that this one has (`hash`, as it was on the screen), whose code they've looked at now or before. One of
+     *  their own that's on in some chats gets this one, too. Where it's off, or a chat's, that stays as it is, and there's another one: nothing else may start. */
+    addIn: async (roomId: string, {id, hash}: Pick<OwnExtension, 'id' | 'hash'>, source: string): Promise<void> => {
+      const one = copy.extensions.find(each => each.id === id)
+      if (one?.hash !== hash) throw new Error(CHANGED)
+      const name = nameOf(one)
+      const mine = named(name).filter(isOwn)
+      const some = mine.find(each => each.rooms && mayRunHere(each) && isSameVersion(each.hash, hash))
+      if (some) return decideForAll(some.id, ({rooms, changes}) => ({rooms: rooms && [...new Set([...rooms, roomId])], changes: changes + 1}))
+      const wasHere = mine.find(({rooms}) => rooms?.length === 1 && rooms[0] === roomId)
+      await put({name, source, rooms: [roomId], from: one.from, pictures: await within(PICTURES_MS, picturesOf(one), 'That took too long.').catch(() => [])}, wasHere?.id, wasHere)
+    },
     remove: (id: string) => decide(id, gone),
     /** Their own ones with this name, and it stops for them in the chats that have it. */
     removeAll: (name: string) => {

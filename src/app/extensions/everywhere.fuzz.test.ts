@@ -10,7 +10,7 @@ const ROOMS = ['!a:x', '!b:x'] as const
 /** Capitals make no difference. */
 const SOURCES = ['a', 'b', 'c', 'd'].map(letter => `/** @name ${letter < 'c' ? 'Poll' : 'POLL'} */ // ${letter}`)
 const step = fc.record({
-  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'rooms', 'back', 'choose', 'yes', 'yes', 'yes', 'no', 'keep', 'allow', 'allow', 'share', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
+  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'rooms', 'back', 'choose', 'add in', 'add in', 'yes', 'yes', 'yes', 'no', 'keep', 'allow', 'allow', 'share', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
   device: fc.nat(1), room: fc.nat(1), source: fc.nat(3), isEverywhere: fc.boolean(),
 })
 
@@ -69,6 +69,7 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         page = await devices[device].open()
         const asked = page.own.asking()
         if (asked) await page.own.accept(asked, new Set(asked.items.map(({id}) => id))).catch(() => {})
+        for (const {carried} of asked?.items ?? []) if (carried) agreed.add(server.inRoom.get(carried.eventId)!) // they were shown it, also what had come by itself
       }
       else if (act === 'connection') { if (!isAlwaysOnline) server.online = !server.online }
       else if (act === 'put') {
@@ -84,6 +85,11 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         const all = own.versionsOf('poll')
         const one = all[n % (all.length || 1)]
         if (one) await say(() => own.agree(one.id, one.hash), [])
+      } else if (act === 'add in') {
+        const all = own.versionsOf('poll')
+        const one = all[n % (all.length || 1)]
+        const shown = one && await own.code(one.hash)
+        if (shown) await say(() => own.addIn(roomId, one, shown), [roomId])
       } else if (act === 'yes') {
         if (!there) continue
         const shown = server.inRoom.get(there.eventId)!
@@ -101,7 +107,10 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
       } else if (act === 'keep') {
         try { if (there) ofRooms.keep(roomId, there) } catch { continue }
       } else if (act === 'no') { if (there) ofRooms.turnOff(roomId, there) }
-      else if (act === 'told') ofRooms.taking.news().forEach(each => ofRooms.taking.told(each.roomId, each, each.came))
+      else if (act === 'told') ofRooms.taking.news().forEach(each => {
+        each.came.forEach(({eventId}) => agreed.add(server.inRoom.get(eventId)!)) // shown, too, and that's what counts for having it elsewhere
+        ofRooms.taking.told(each.roomId, each, each.came)
+      })
       else if (act === 'off') { if (mine) own.turnOff(mine.id) }
       else if (act === 'remove') { if (mine) own.remove(mine.id) }
       else if (act === 'new version') post(room, source)

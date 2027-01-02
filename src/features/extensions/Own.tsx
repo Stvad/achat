@@ -443,7 +443,7 @@ interface Group {
   own: readonly OwnExtension[]
   rooms: readonly {id: string; carried: NonNullable<OwnExtension['carried']>}[]
 }
-const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<OwnExtension['carried']>[], {nameOf, whole, ofRooms: {idOf}}: ReturnType<typeof useExtensions>['own']): readonly Group[] => {
+export const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<OwnExtension['carried']>[], {nameOf, whole, ofRooms: {idOf}}: ReturnType<typeof useExtensions>['own']): readonly Group[] => {
   const rooms = inRooms.map(carried => {
     const id = idOf(carried.roomId, carried)
     const decision = whole().find(each => each.id === id)
@@ -458,7 +458,7 @@ const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<O
 
 const MOST_NUMBERS = ['no', 'one', 'two', 'three', 'four']
 /** From before a yes counted for all places, or after two devices decided differently. */
-const WhichVersion = ({name}: {name: string}) => {
+export const WhichVersion = ({name}: {name: string}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const {busy, error, attempt} = useAttempt()
@@ -479,7 +479,7 @@ const WhichVersion = ({name}: {name: string}) => {
   )
 }
 
-const inWords = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
+export const inWords = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 /** One line for each name: where it's on. The rest is behind it. */
 const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Group; isNext: boolean; onReplace: (extension: OwnExtension) => void}) => {
   const {own} = useExtensions()

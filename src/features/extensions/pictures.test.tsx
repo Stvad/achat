@@ -144,6 +144,7 @@ describe('pictures from the author', () => {
     await press('Next')
     expect(shown()[0].textContent).toContain('From an earlier version')
     await press('Turn on')
+    await until(() => expect(extensions.own.list()).toHaveLength(1))
     expect((await extensions.own.pictures(extensions.own.list()[0])).map(({isEarlier}) => isEarlier)).toEqual([true, true])
   })
 

@@ -1,0 +1,16 @@
+.add-here { display: grid; gap: .75rem; padding-bottom: .5rem; }
+.add-here > * { min-width: 0; }
+/* Names can be long, and what's asked about has to be there whole. */
+.add-here > h3 { margin: 0; padding: .75rem 1.25rem 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.add-here > h4, .add-here > p, .add-here > .asked { margin: 0 1.25rem; }
+.sheet .add-here .chip { width: auto; min-height: 40px; padding: 0 1rem; border: 1px solid var(--line); text-align: center; white-space: normal; }
+.add-here > .actions { margin: 0; padding: 0; list-style: none; }
+.add-here > .actions > li > button { padding-block: .6rem; }
+.add-here > .actions > li > button:disabled { opacity: .5; cursor: default; }
+.add-here > .actions > li > button > small { display: block; color: var(--quiet); font-size: .85rem; }
+/* The author's words. */
+.add-here > .actions .description { overflow: hidden; font-style: italic; text-overflow: ellipsis; white-space: nowrap; }
+.add-here > .actions .extension-pictures { padding: 0 1.25rem .4rem; }
+/* A picture is no row. */
+.sheet .add-here > .actions .extension-pictures li > button { width: auto; margin: 0; padding: 0; }
+.add-here > .send-extension { padding-top: 0; }
