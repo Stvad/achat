@@ -21,7 +21,7 @@ What a change does is read from a merge into today's `main`, not from comparing 
 **A merge keeps the commits of the branch** (the owner chose that on 2027-01-01), as `pnpm merge` always did. Before, our app made one commit of each pull request, and whatever was built on the same commits no longer fitted. One commit had two uses, and now something else sees to them:
 
 - **No session's history in `main`.** With it, a comparison of branches can more easily hide what a merge undoes, or show it among lines that `main` never had. So nobody can approve what GitHub's page doesn't show just as the merge above does it, with the three lines around (`isOnPage`, tried with real Git in `worker/claude/history.test.ts`). Then the branch has to take in the newest `main` first.
-- **No words that GitHub obeys.** With `[skip ci]` in any commit of a push, [no workflow starts](https://github.blog/changelog/2021-02-08-github-actions-skip-pull-request-and-push-workflows-with-skip-ci/), so nothing goes live. A branch with such a commit, or with more than GitHub lists (250), still goes in as one.
+- **No words that GitHub obeys.** With `[skip ci]` in the newest commit of a push, no workflow starts, so nothing would go live. When our app or `pnpm merge` merges, that's our merge commit, in our words. What the commits below it say doesn't count. [GitHub's announcement](https://github.blog/changelog/2021-02-08-github-actions-skip-pull-request-and-push-workflows-with-skip-ci/) says “any commit message in your push”, but on 2027-01-01 we tried it: workflows started with such words in an earlier commit and in one that a merge brought in, and not with them in the newest. Should that change one day, the chat says after three hours that a merged change isn't live.
 
 The price:
 
