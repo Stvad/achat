@@ -12,26 +12,16 @@ const piece = fc.oneof(
 )
 const words = fc.array(piece, {maxLength: 16}).map(all => all.join(''))
 
-/** What a reader sees of the formatted version, and the languages that only an app sees. */
-const read = (html: string) => ({
-  seen: html.replace(/<[^>]*>/g, ' '), hidden: [...html.matchAll(/class="language-([^"]*)"/g)].map(([, language]) => language),
-})
 const capitals = (text: string) => text.replace(/[^A-Z]/g, '').split('').sort().join('')
 
-fuzz('hides nothing of a session’s words but names of common languages, in either version', 500, fc.property(words, words => {
-  const {body, formatted_body: html} = inWords(quote(withinMessage(words)))
+for (const [name, write, kept] of [
+  ['hides nothing of a session’s words but names of common languages, in either version', withinMessage, LANGUAGES],
+  ['hides nothing at all of words that somebody approves something by', readable, new Set<string>()],
+] as const) fuzz(name, 500, fc.property(words, words => {
+  const {body, formatted_body: html} = inWords(quote(write(words)))
   expect(capitals(body as string)).toBe(capitals(words))
   if (html === undefined) return
-  const {seen, hidden} = read(html as string)
-  expect(hidden.filter(language => !LANGUAGES.has(language.toLowerCase()))).toEqual([])
-  expect(capitals(seen + hidden.join())).toBe(capitals(words))
-}))
-
-fuzz('hides nothing at all of words that somebody approves something by', 500, fc.property(words, words => {
-  const {body, formatted_body: html} = inWords(quote(readable(words)))
-  expect(capitals(body as string)).toBe(capitals(words))
-  if (html === undefined) return
-  const {seen, hidden} = read(html as string)
-  expect(hidden).toEqual([])
-  expect(capitals(seen)).toBe(capitals(words))
+  const hidden = [...(html as string).matchAll(/class="language-([^"]*)"/g)].map(([, language]) => language)
+  expect(hidden.filter(language => !kept.has(language.toLowerCase()))).toEqual([])
+  expect(capitals((html as string).replace(/<[^>]*>/g, ' ') + hidden.join())).toBe(capitals(words))
 }))

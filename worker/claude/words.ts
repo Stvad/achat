@@ -36,26 +36,25 @@ export const endsInQuestion = (text: string): boolean => {
 }
 
 const FENCE = /^([ \t]*`{3,})([\w+#-]*)[ \t]*$/gm
-/** What achat has colours for, by the names that people usually write. */
+/** Names that say nothing but a language, so formatting may hide them. achat colours code by them. */
 export const LANGUAGES: ReadonlySet<string> = new Set([
-  'bash', 'c', 'cpp', 'cs', 'csharp', 'css', 'diff', 'dockerfile', 'go', 'graphql', 'html', 'ini', 'java', 'javascript', 'js', 'json', 'jsonc', 'jsx', 'kotlin', 'kt', 'lua', 'makefile', 'markdown', 'md',
-  'php', 'plaintext', 'powershell', 'py', 'python', 'r', 'rb', 'ruby', 'rs', 'rust', 'scss', 'sh', 'shell', 'sql', 'svg', 'swift', 'text', 'toml', 'ts', 'tsx', 'txt', 'typescript', 'xml', 'yaml', 'yml', 'zsh',
+  'bash', 'c', 'c#', 'c++', 'cjs', 'console', 'cpp', 'cs', 'csharp', 'css', 'cts', 'diff', 'docker', 'dockerfile', 'go', 'graphql', 'html', 'ini', 'java', 'javascript', 'js', 'json', 'jsonc', 'jsx', 'kotlin', 'kt', 'lua', 'makefile', 'markdown', 'md', 'mjs', 'mts',
+  'patch', 'perl', 'php', 'plaintext', 'powershell', 'py', 'python', 'r', 'rb', 'ruby', 'rs', 'rust', 'scss', 'sh', 'shell', 'sql', 'svg', 'swift', 'text', 'toml', 'ts', 'tsx', 'txt', 'typescript', 'xml', 'yaml', 'yml', 'zsh',
 ])
-const isCommon = (language: string) => LANGUAGES.has(language.toLowerCase())
 
-/** Somebody else's Markdown, so that it reads the same with and without formatting. Formatting
- *  hides the language of a block of code, so it becomes the first line of it, except one that `mayHide`. And a block that was cut off ends here. */
-export const readable = (words: string, mayHide: (language: string) => boolean = () => false): string => {
+/** Somebody else's Markdown, so that it reads the same with and without formatting. Formatting hides the language of a block
+ *  of code, so it becomes the first line of it, unless it's one of `kept`. And a block that was cut off ends here. */
+export const readable = (words: string, kept: ReadonlySet<string> = new Set()): string => {
   const text = visible(words) // or a character that goes later would keep a language from being recognized
-  return text.replace(FENCE, (whole, fence: string, language: string) => (!language ? fence : mayHide(language) ? whole : `${fence}\n${language}`)) + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
+  return text.replace(FENCE, (whole, fence: string, language: string) => (!language ? fence : kept.has(language.toLowerCase()) ? whole : `${fence}\n${language}`)) + ((text.match(FENCE)?.length ?? 0) % 2 ? '\n```' : '')
 }
 
-/** As much of a session's words as a message can carry, made `readable`, which can make them longer. A common language stays
- *  where it is, for the colours: nobody approves anything by these words, and a name from that list says nothing else. */
+/** As much of a session's words as a message can carry, made `readable`, which can make them longer. They keep `LANGUAGES`,
+ *  which the words that somebody approves a pull request by don't: those hide nothing at all. */
 export const withinMessage = (words: string): string => {
   const upTo = (most: number): string => {
     const beginning = beginningOf(words, most)
-    const text = readable(beginning.length < words.length ? `${beginning}…` : words, isCommon)
+    const text = readable(beginning.length < words.length ? `${beginning}…` : words, LANGUAGES)
     return bytesOf(quote(text)) > MOST_BYTES_SAID ? upTo(Math.floor(most * 0.9)) : text
   }
   return upTo(MOST_SAID)

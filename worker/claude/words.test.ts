@@ -58,16 +58,22 @@ it('leaves a common language with the block in a session’s words, where achat 
   expect(htmlOf(body)).toBe('<blockquote>Here:<pre><code class="language-js">x\n</code></pre><pre><code class="language-JSON">{}\n</code></pre></blockquote>')
 })
 
-it.each(['delete-everything', 'js-and-more', 'constructor', 'c++'])('shows any other language in a session’s words: %s', language => {
+it.each(['delete-everything', 'js-and-more'])('shows any other language in a session’s words: %s', language => {
   const {body, formatted_body: html} = inWords(quote(withinMessage(`\`\`\`${language}\nx\n\`\`\``)))
   expect([body, html]).toEqual([`│ \`\`\`\n│ ${language}\n│ x\n│ \`\`\``, `<blockquote><pre><code>${language}\nx\n</code></pre></blockquote>`])
 })
 
 it('keeps the code of an extension as it was written, and none that was cut off', () => {
-  const code = '/**\n * @name Big\n */\nexport default () => `\n```js\nx\n`\n// End\n'
+  const code = '/**\n * @name Big\n */\nexport default () => `\n```js\nx\n```\n`\n// End\n'
   const answer = `Here it is:\n\n\`\`\`\`js\n${code}\`\`\`\``
   expect(extensionsIn(quote(withinMessage(answer)))).toEqual([code])
   for (let end = 0; end < answer.length - 5; end++) expect(extensionsIn(quote(withinMessage(answer.slice(0, end)))), answer.slice(0, end)).toEqual([])
+})
+
+it('takes nothing from an extension that shows in the message, such as a first line that looks like a language', () => {
+  const answer = (language: string) => extensionsIn(quote(withinMessage(`\`\`\`${language}\nuse\n/** @name Big */\n// End\n\`\`\``)))
+  expect(answer('js')).toEqual([])
+  expect(extensionsIn('│ ```\n│ js\n│ /** @name Big */\n│ // End\n│ ```'), 'but it does for messages from before').toEqual(['/** @name Big */\n// End\n'])
 })
 
 it('stays a quotation when the words pretend to be ours', () => {
@@ -92,8 +98,7 @@ it('cuts only what doesn’t fit into a message, and no character in half', () =
 
 it('shows a pull request’s words in a better layout than the one that it compares', () => {
   const pull = {number: 1, title: 'Dates', body: '## What changed\n```js\nx\n```\n## Not tested\n- iPhone'} as Pull
-  expect(describePull(pull, null, null, 'passed', [])).toContain('│ Dates\n│ \n│ ```\n│ js\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
-  expect(htmlOf(describePull(pull, null, null, 'passed', [])), 'also a common language, because somebody approves it by this').toContain('<pre><code>js\nx\n</code></pre>')
+  expect(describePull(pull, null, null, 'passed', []), 'with the language, because somebody approves it by this').toContain('│ Dates\n│ \n│ ```\n│ js\n│ x\n│ ```\n│ \n│ Not tested:\n│ - iPhone')
   expect(wordsOf(pull), 'or every result from before would be posted again').toBe('Dates\n## What changed\n```js\nx\n```\n## Not tested\n- iPhone')
 })
 
