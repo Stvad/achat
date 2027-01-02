@@ -38,6 +38,8 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
     /** What each device has heard of, and the account (the last one): each yes for a chat, and each no after which nothing of it was on there. */
     const heard = [0, 1, 2].map(() => new Set<Said>())
     let inUse = 0
+    /** Each yes of which the account may have only a part: one of several changes can wait for its code. */
+    const partly = new Set<Said>()
     const inRoom = ROOMS.map(() => null as {id: string; eventId: string; addedBy: string} | null)
     const post = (at: number, source: string) => {
       const [before, eventId] = [inRoom[at], `$${++nth}`]
@@ -51,6 +53,7 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
     /** The stand-in gives a device the account's list offline, too. */
     const hear = () => {
       heard[2].forEach(said => heard[inUse].add(said))
+      if (server.online) heard[inUse].forEach(said => said.is === 'yes' && partly.add(said))
       if (server.online && !page.own.isUntold()) heard[inUse].forEach(said => heard[2].add(said))
     }
     const isOnIn = (roomId: string) => page.own.whole().some(each => page.own.isOn(each) && !each.removed && each.hash !== '' && (each.carried ? each.carried.roomId === roomId : each.rooms?.includes(roomId) ?? true))
@@ -160,7 +163,7 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
       const now = running()
       if (!isApart) expect(now.map(each => each.length > 1), 'one version, unless two devices decided apart').toEqual([false, false])
       for (const {is, roomId: where, knew} of heard[inUse]) if (is === 'no' && page.runs(where).length) {
-        expect([...heard[inUse]].some(said => said.is === 'yes' && said.roomId === where && !knew.has(said)), `a no in ${where} holds`).toBe(true)
+        expect([...heard[inUse], ...partly].some(said => said.is === 'yes' && said.roomId === where && !knew.has(said)), `a no in ${where} holds`).toBe(true)
       }
       now.forEach((each, i) => each.forEach(code => expect(agreed.has(code) || came.get(code)?.has(ROOMS[i]), 'runs without a yes').toBe(true)))
     }
