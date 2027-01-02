@@ -131,10 +131,10 @@ it('is there again after achat was closed, without asking anew', async () => {
   before.asked[0].tell(WORDS)
   before.asked[0].tell(PICTURE)
   await moment()
-  const {see, asked, current, send, uploadPicture} = open()
+  const {see, asked, current, uploadPicture} = open()
   see(LINK)
   expect(current(ROOM)).toMatchObject({link: LINK, title: 'A post', description: 'About it', picture: null})
-  expect([asked.length, uploadPicture.mock.calls.length, send(ROOM, LINK)?.title]).toEqual([0, 0, 'A post'])
+  expect([asked.length, uploadPicture.mock.calls.length]).toEqual([0, 0])
   see('')
   expect(device.reopen().saved('link-card').size).toBe(0)
 })
@@ -155,6 +155,28 @@ it('comes back with words that didn’t get out, as it was', () => {
   see('')
   see(LINK)
   expect([current(ROOM), send(ROOM, LINK)]).toEqual([null, null])
+})
+
+it('remembers what was chosen if achat closes before the words got out', () => {
+  const before = open()
+  before.see(LINK)
+  before.asked[0].tell(WORDS)
+  before.remove(ROOM)
+  before.send(ROOM, LINK)
+  before.see('')
+  const {see, asked, send} = open()
+  see(LINK)
+  expect([asked.length, send(ROOM, LINK)]).toEqual([0, null])
+})
+
+it('leaves nothing on the device once the words got out', () => {
+  const {see, asked, send, sent} = open()
+  see(LINK)
+  asked[0].tell(WORDS)
+  send(ROOM, LINK)
+  see('')
+  sent(ROOM)
+  expect(device.reopen().saved('link-card').size).toBe(0)
 })
 
 it('asks again for words that come back before anything was known', () => {

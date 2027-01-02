@@ -62,11 +62,16 @@ export const createCards = (chat: Pick<ChatApi, 'drafts' | 'linkPreviews'>, {isO
     if (!entries.has(roomId)) entries.set(roomId, read(chat.drafts.saved(PART).get(roomId)))
     return entries.get(roomId)!
   }
+  /** What's leaving, too: if achat closes before it got out, its words are in the box again. Without the picture, which could take the place of
+   *  somebody's words on the device. */
+  const keep = (roomId: string) => {
+    const entry = entryIn(roomId) ?? leaving.get(roomId)?.entry
+    chat.drafts.save(PART, roomId, entry ? {link: entry.link, title: entry.title, description: entry.description, isAsked: entry.isAsked, isOff: entry.isOff} : null)
+  }
   const set = (roomId: string, entry: Entry | null) => {
     if (entry === entryIn(roomId)) return
     entries.set(roomId, entry)
-    // Without the picture: that could take the place of somebody's words, which are kept beside it.
-    chat.drafts.save(PART, roomId, entry && {link: entry.link, title: entry.title, description: entry.description, isAsked: entry.isAsked, isOff: entry.isOff})
+    keep(roomId)
     listeners.forEach(listener => listener())
   }
   /** Changes what's there, if it's still about that link. */
@@ -121,7 +126,9 @@ export const createCards = (chat: Pick<ChatApi, 'drafts' | 'linkPreviews'>, {isO
       return title || description || picture ? {url, title, description, picture} : undefined
     },
     /** They got out. */
-    sent: (roomId: string) => void leaving.delete(roomId),
+    sent: (roomId: string) => {
+      if (leaving.delete(roomId)) keep(roomId)
+    },
   }
 }
 export type Cards = ReturnType<typeof createCards>

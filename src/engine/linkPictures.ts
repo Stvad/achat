@@ -12,6 +12,7 @@ const IS_UPLOAD = /\/media\/.*upload/
 const UPLOADED_WITHIN_MS = 60_000
 
 interface Lent {
+  id: string
   picture: Uint8Array<ArrayBuffer>
   /** The engine has it. */
   isTaken: boolean
@@ -24,21 +25,19 @@ interface Lent {
  * engine's request for it is answered here. No such request goes out, also once the picture is gone.
  */
 export const answerForLinkPictures = (send: typeof fetch) => {
-  const lent = new Map<string, Lent>()
-  /** The engine doesn't say which picture it uploads, so this goes by the size, which encrypting doesn't change. */
-  const uploading = async (input: RequestInfo | URL, init?: RequestInit): Promise<Lent | undefined> => {
-    const waiting = [...lent.values()].filter(({isTaken}) => isTaken)
-    if (!waiting.length) return undefined
-    const {size} = await (input instanceof Request ? input.clone() : new Response(init?.body)).blob()
-    return waiting.find(({picture}) => picture.length === size)
-  }
+  /** One after the other. The engine doesn't say which picture it uploads, so this goes by the size, which encrypting doesn't change, and two can
+   *  be as large. */
+  let lent: Lent | null = null
+  let last: Promise<unknown> = Promise.resolve()
+  const isItsUpload = async ({picture}: Lent, input: RequestInfo | URL, init?: RequestInit): Promise<boolean> =>
+    (await (input instanceof Request ? input.clone() : new Response(init?.body)).blob()).size === picture.length
   return {
     fetch: (async (input, init) => {
       const {href, pathname} = new URL(input instanceof Request ? input.url : input)
       const [, id] = ASKS.exec(pathname) ?? []
       if (id === undefined) {
-        const one = IS_UPLOAD.test(pathname) ? await uploading(input, init) : undefined
-        if (!one) return send(input, init)
+        const one = lent
+        if (!one?.isTaken || !IS_UPLOAD.test(pathname) || !await isItsUpload(one, input, init)) return send(input, init)
         try {
           const answer = await send(input, init)
           if (answer.ok) one.uploaded.resolve()
@@ -49,25 +48,29 @@ export const answerForLinkPictures = (send: typeof fetch) => {
           throw error
         }
       }
-      const one = lent.get(id)
+      const one = lent?.id === id ? lent : null
       if (one) one.isTaken = true
       const answer = one ? new Response(one.picture, {headers: {'content-type': 'image/jpeg'}}) : Response.json({errcode: 'M_NOT_FOUND', error: 'It isn’t here'}, {status: 404})
       return Object.defineProperty(answer, 'url', {value: href}) // the engine crashes without an address
     }) as typeof fetch,
     /** Gives the address by which the engine knows the picture, once it's on the server. Before, a message with it would wait for that. `prepare` only
      *  has the engine begin. */
-    lend: async (picture: Uint8Array<ArrayBuffer>, prepare: (address: string) => Promise<unknown>): Promise<string> => {
-      const id = crypto.randomUUID()
-      const uploaded = Promise.withResolvers<void>()
-      lent.set(id, {picture, isTaken: false, uploaded})
-      const timer = setTimeout(() => uploaded.reject(new Error('The picture of a link took too long.')), UPLOADED_WITHIN_MS)
-      try {
-        await Promise.all([prepare(START + id), uploaded.promise])
-      } finally {
-        clearTimeout(timer)
-        lent.delete(id)
-      }
-      return START + id
+    lend: (picture: Uint8Array<ArrayBuffer>, prepare: (address: string) => Promise<unknown>): Promise<string> => {
+      const turn = last.then(async () => {
+        const id = crypto.randomUUID()
+        const uploaded = Promise.withResolvers<void>()
+        lent = {id, picture, isTaken: false, uploaded}
+        const timer = setTimeout(() => uploaded.reject(new Error('The picture of a link took too long.')), UPLOADED_WITHIN_MS)
+        try {
+          await Promise.all([prepare(START + id), uploaded.promise])
+        } finally {
+          clearTimeout(timer)
+          lent = null
+        }
+        return START + id
+      })
+      last = turn.catch(() => {})
+      return turn
     },
   }
 }

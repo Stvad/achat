@@ -6,7 +6,7 @@ const download = (address: string, way = 'client/v1/media/download') => `${SERVE
 const PICTURE = new Uint8Array([1, 2, 3])
 const upload = (bytes: number) => new Request(`${SERVER}/media/v3/upload`, {method: 'POST', body: new Uint8Array(bytes)})
 
-const start = () => {
+const start = async () => {
   const answers: PromiseWithResolvers<Response>[] = []
   const send = vi.fn<typeof fetch>(() => {
     const answer = Promise.withResolvers<Response>()
@@ -19,11 +19,12 @@ const start = () => {
   /** As the engine does it: the call is over before it has asked for the picture. */
   const lent = lend(PICTURE, async given => { address = given })
   lent.then(ended, ended)
+  await vi.waitFor(() => expect(address).not.toBe(''))
   return {fetch, send, answers, lent, ended, address: () => address}
 }
 
 it('gives the engine the picture, and its address once that’s on the server', async () => {
-  const {fetch, send, answers, lent, ended, address} = start()
+  const {fetch, send, answers, lent, ended, address} = await start()
   void fetch(upload(3)) // somebody's file, which happens to be as large
   await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
   answers[0].resolve(new Response('{}'))
@@ -50,7 +51,7 @@ it.each([
   ['the server refuses it', (answer: PromiseWithResolvers<Response>) => answer.resolve(new Response('{}', {status: 403}))],
   ['the connection goes', (answer: PromiseWithResolvers<Response>) => answer.reject(new TypeError('Failed to fetch'))],
 ])('gives no address if %s', async (_, end) => {
-  const {fetch, send, answers, lent, address} = start()
+  const {fetch, send, answers, lent, address} = await start()
   await fetch(download(address()))
   fetch(upload(3)).catch(() => {})
   await vi.waitFor(() => expect(send).toHaveBeenCalled())
@@ -59,9 +60,31 @@ it.each([
   expect((await fetch(download(address()))).status).toBe(404)
 })
 
+it('takes one after the other, because two can be as large', async () => {
+  const answers: PromiseWithResolvers<Response>[] = []
+  const {fetch, lend} = answerForLinkPictures(() => {
+    const answer = Promise.withResolvers<Response>()
+    answers.push(answer)
+    return answer.promise
+  })
+  const ended: string[] = []
+  /** As the engine does it, which goes on with what it was asked for. */
+  const begin = (name: string) => void lend(PICTURE, async address => {
+    void fetch(download(address)).then(() => fetch(upload(3))).catch(() => {})
+  }).then(() => ended.push(name), () => ended.push(`${name} failed`))
+  begin('one')
+  begin('two')
+  await vi.waitFor(() => expect(answers).toHaveLength(1))
+  answers[0].resolve(new Response('{}', {status: 500}))
+  await vi.waitFor(() => expect(answers).toHaveLength(2))
+  expect(ended).toEqual(['one failed'])
+  answers[1].resolve(new Response('{}'))
+  await vi.waitFor(() => expect(ended).toEqual(['one failed', 'two']))
+})
+
 it('gives up if it takes too long', async () => {
   vi.useFakeTimers()
-  const {lent} = start()
+  const {lent} = await start()
   const refused = expect(lent).rejects.toThrow('too long')
   await vi.advanceTimersByTimeAsync(60_000)
   await refused
