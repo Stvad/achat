@@ -102,7 +102,11 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
       } else if (act === 'ask again') {
         if (page.own.ofRooms.taking.people(ROOM, carried())) isTaking = false
         page.own.ofRooms.taking.stop(ROOM, carried())
-        if (hashHere(`${ROOM} poll`)) now.refused = new Set(now.ran)
+        // That's changed together with the code, and of two such changes at once only one stays.
+        if (hashHere(`${ROOM} poll`)) {
+          now.refused = new Set(now.ran)
+          record.say(now, `${ROOM} poll`, {hash: hashHere(`${ROOM} poll`)})
+        }
       } else if (act === 'keep') {
         try {
           page.own.ofRooms.keep(ROOM, carried())
@@ -111,7 +115,7 @@ fuzz('no decision is lost, and nothing runs that wasn’t agreed to on that devi
         }
         isTaking = false
         now.refused = new Set(now.ran)
-        // What they keep and the code are changed together, and of two such changes at once only one stays.
+        // The same.
         record.say(now, `${ROOM} poll`, {hash: hashHere(`${ROOM} poll`)})
         await settle()
         const state = page.extensions.state(ROOM, carried())
