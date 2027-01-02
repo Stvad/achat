@@ -152,6 +152,17 @@ it('has the conversation in the place of an invitation once the person is in it'
   await show({})
   expect(shown()).toEqual([false, 1])
 })
+it.each([[true, 1, 20], [false, 2, 220]])('with space beside the chat (%s), what opens there from a link in the header gets no second tap', async (hasSpace, heard, clientX) => {
+  isBeside = hasSpace
+  await show({})
+  const hears = vi.fn()
+  page.addEventListener('click', hears)
+  const tap = () => act(async () => void page.querySelector('.conversation header h2 a')!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, clientX, clientY: 30})))
+  await tap()
+  await tap()
+  expect(hears).toHaveBeenCalledTimes(heard)
+})
+
 it('has lines under the header, but not for an invitation', async () => {
   await show({})
   expect(page.querySelector('.conversation header + p')?.textContent).toBe('a line')

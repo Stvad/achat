@@ -96,10 +96,16 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
     assert.equal(Math.round(left.x + left.width), Math.round(right.x), 'each needs a place of its own')
     assert.equal(Math.round(right.x + right.width), 1280)
   }
+  const closesAtTheRight = async where => {
+    const [closing, title] = await Promise.all([where.getByRole('button', {name: 'Back to the conversation'}), where.locator('header').getByRole('heading')].map(place))
+    assert.ok(title.x + title.width <= closing.x, '× is after the title')
+    assert.ok(1280 - closing.x - closing.width < 10, `and at the right end, not at ${closing.x}`)
+  }
   await inTens(20, i => plainText(bob, id, `line ${i}.`)) // more than there's room for
   await openAbout()
   await about.getByText('2 in this room').waitFor()
   await areBeside(about)
+  await closesAtTheRight(about)
   await box.fill('while I read about it')
   await conversation.getByRole('button', {name: 'Send'}).click()
   await until('Bob to read it', () => bob.getRoom(id).getLiveTimeline().getEvents().some(event => event.getContent().body === 'while I read about it'))
@@ -189,8 +195,9 @@ export const run = async ({page, app, alice, bob, signIn, step, shot}) => {
   await conversation.locator('.thread-replies').click()
   await isShown(thread)
   await shot('thread')
-  const [closing, leading, title] = await Promise.all([thread.getByRole('button', {name: 'Back to the conversation'}), toList, thread.getByRole('heading')].map(place))
-  assert.ok(closing.x + closing.width <= leading.x && leading.x + leading.width <= title.x, 'it’s beside the button that closes the thread')
+  await closesAtTheRight(thread)
+  const [leading, title] = await Promise.all([toList, thread.getByRole('heading')].map(place))
+  assert.ok(leading.x + leading.width <= title.x, 'the way to all threads is before the title')
   await toList.focus()
   await page.keyboard.press('Enter')
   await page.keyboard.press('Enter') // must not open what has the focus now
