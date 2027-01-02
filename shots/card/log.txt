@@ -1,23 +1,272 @@
-(node:2857) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2692) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
-[chromium] extension-shots: in a message
-[chromium] extension-shots: before turning on: locator.evaluate: Timeout 40000ms exceeded.
-Call log:
-  - waiting for getByRole('button', { name: /^Turn on/ }).or(getByRole('link', { name: /^Turn on/ })).last()
+[chromium] extension-shots FAILED M_UNKNOWN: MatrixError: [400] Creator user @bob-chromium-extension-shots:localhost must not appear in content.users (http://localhost:30401/_matrix/client/v3/createRoom)
+    at parseErrorResponse (file:///home/runner/work/achat/achat/node_modules/.pnpm/matrix-js-sdk@45.4.0/node_modules/matrix-js-sdk/lib/http-api/utils.js:84:12)
+    at MatrixHttpApi.requestOtherUrl (file:///home/runner/work/achat/achat/node_modules/.pnpm/matrix-js-sdk@45.4.0/node_modules/matrix-js-sdk/lib/http-api/fetch.js:362:15)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async MatrixHttpApi.withTokenRefresh (file:///home/runner/work/achat/achat/node_modules/.pnpm/matrix-js-sdk@45.4.0/node_modules/matrix-js-sdk/lib/http-api/fetch.js:228:24)
+    at async client.<computed> [as createRoom] (file:///home/runner/work/achat/achat/scripts/browser/fixture.mjs:371:22)
+    at async makeRoom (file:///home/runner/work/achat/achat/scripts/browser/extension-shots.scenario.mjs:39:27)
+    at async run (file:///home/runner/work/achat/achat/scripts/browser/extension-shots.scenario.mjs:43:37)
+    at async attempt (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:112:5)
+    at async withHomeserver (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:68:12)
+    at async tryOne (file:///home/runner/work/achat/achat/scripts/browser-test.mjs:139:12) {
+  httpStatus: 400,
+  httpHeaders: Headers {
+    server: 'Synapse/1.167.1 (b=claude/extension-card,eacf0539)',
+    date: 'Sat, 02 Jan 2027 07:07:19 GMT',
+    'content-type': 'application/json',
+    'cache-control': 'no-cache, no-store, must-revalidate',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, HEAD, POST, PUT, DELETE, OPTIONS',
+    'access-control-allow-headers': 'X-Requested-With, Content-Type, Authorization, Date',
+    'access-control-expose-headers': 'Synapse-Trace-Id, Server, Retry-After',
+    'transfer-encoding': 'chunked'
+  },
+  errcode: 'M_UNKNOWN',
+  error: 'Creator user @bob-chromium-extension-shots:localhost must not appear in content.users',
+  data: {
+    errcode: 'M_UNKNOWN',
+    error: 'Creator user @bob-chromium-extension-shots:localhost must not appear in content.users'
+  },
+  url: 'http://localhost:30401/_matrix/client/v3/createRoom',
+  event: undefined
+} 
+The page said:
 
-[chromium] extension-shots: in Your extensions: locator.waitFor: Timeout 40000ms exceeded.
-Call log:
-  - waiting for locator('.extension-line').filter({ hasText: 'Seed counter' }) to be visible
 
-[chromium] extension-shots: an update without pictures: locator.evaluate: Timeout 40000ms exceeded.
-Call log:
-  - waiting for getByRole('button', { name: /^Update “Seed counter”|^See what changed/ }).or(getByRole('link', { name: /^Update “Seed counter”|^See what changed/ })).last()
-
-[chromium] extension-shots: on a chat’s page
-[chromium] extension-shots: the versions
-[chromium] extension-shots: in the chat
-[chromium] extension-shots: looking at one
-[chromium] extension-shots: an update with other chats
-[chromium] extension-shots: everything they have
-browser-test: chromium extension-shots passed (227.2s)
-browser-test: PASS
+What happened, by seconds:
+   5.087 alice KOF: → #1 GET v3/room_keys/version
+   5.088 bob OLB: → #2 GET v3/room_keys/version
+   5.089 alice KOF: → #3 GET versions
+   5.089 bob OLB: → #4 GET versions
+   5.103 bob OLB: ← #4 200 after 14 ms
+   5.107 test: waits for first sync
+   5.107 bob OLB: → #5 GET v3/pushrules/
+   5.108 bob OLB: → #6 GET v3/capabilities
+   5.108 bob OLB: → #7 GET v1/rtc/transports
+   5.109 alice KOF: ← #3 200 after 20 ms
+   5.110 test: waits for first sync
+   5.111 alice KOF: → #8 GET v3/pushrules/
+   5.111 alice KOF: → #9 GET v3/capabilities
+   5.113 alice KOF: → #10 GET v1/rtc/transports
+   5.114 alice KOF: ← #1 404 after 27 ms M_NOT_FOUND No backup found
+   5.116 bob OLB: ← #2 404 after 28 ms M_NOT_FOUND No backup found
+   5.134 bob OLB: ← #6 200 after 26 ms
+   5.135 bob OLB: ← #7 200 after 27 ms
+   5.135 alice KOF: ← #9 200 after 24 ms
+   5.136 alice KOF: ← #10 200 after 23 ms
+   5.136 bob OLB: ← #5 200 after 29 ms
+   5.138 bob OLB: → #11 POST v3/user/@bob-chromium-extension-shots:localhost/filter
+   5.138 alice KOF: ← #8 200 after 27 ms
+   5.139 alice KOF: → #12 POST v3/user/@alice-chromium-extension-shots:localhost/filter
+   5.146 bob OLB: ← #11 200 after 8 ms
+   5.147 bob OLB: → #13 GET v3/sync
+   5.148 alice KOF: ← #12 200 after 9 ms
+   5.148 alice KOF: → #14 GET v3/sync
+   5.169 bob OLB: ← #13 200 after 21 ms account: m.push_rules, m.presence
+   5.184 bob OLB: → #15 GET v3/sync
+   5.184 bob OLB: → #16 POST v3/keys/upload
+   5.185 test: has seen first sync
+   5.185 test: waits for the server to have its keys
+   5.187 alice KOF: ← #14 200 after 38 ms account: m.push_rules, m.presence
+   5.196 alice KOF: → #17 GET v3/sync
+   5.196 alice KOF: → #18 POST v3/keys/upload
+   5.199 bob OLB: ← #15 200 after 15 ms devices of @bob-chromium-extension-shots
+   5.203 bob OLB: → #19 GET v3/sync
+   5.210 test: has seen the server to have its keys
+   5.211 alice KOF: ← #17 200 after 15 ms devices of @alice-chromium-extension-shots
+   5.215 alice KOF: → #20 GET v3/sync
+   5.215 bob OLB: ← #16 200 after 31 ms
+   5.220 bob OLB: → #21 POST v3/keys/query
+   5.221 alice KOF: ← #18 200 after 25 ms
+   5.224 alice KOF: → #22 POST v3/keys/query
+   5.225 bob OLB: ← #21 200 after 5 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.229 bob OLB: → #23 POST v3/keys/query
+   5.229 alice KOF: ← #22 200 after 5 ms @alice-chromium-extension-shots has KOFCSFNJEY
+   5.230 alice KOF: → #24 POST v3/keys/query
+   5.231 bob OLB: ← #23 200 after 2 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.232 alice KOF: ← #24 200 after 2 ms @alice-chromium-extension-shots has KOFCSFNJEY
+   5.267 test: has seen first sync
+   5.267 test: waits for the server to have its keys
+   5.269 test: has seen the server to have its keys
+   5.273 alice KOF: → #25 POST v3/keys/device_signing/upload
+   5.273 bob OLB: → #26 POST v3/keys/device_signing/upload
+   5.309 alice KOF: ← #25 200 after 36 ms
+   5.314 alice KOF: → #27 POST v3/keys/signatures/upload
+   5.314 alice KOF: → #28 GET v3/room_keys/version
+   5.315 bob OLB: ← #26 200 after 42 ms
+   5.316 bob OLB: → #29 POST v3/keys/signatures/upload
+   5.316 bob OLB: → #30 GET v3/room_keys/version
+   5.317 alice KOF: ← #20 200 after 102 ms devices of @alice-chromium-extension-shots
+   5.325 alice KOF: → #31 GET v3/sync
+   5.325 alice KOF: → #32 POST v3/keys/query
+   5.326 bob OLB: ← #19 200 after 123 ms devices of @bob-chromium-extension-shots
+   5.328 page: resize 980×2121 (heard 30 ms later)
+   5.330 bob OLB: → #33 GET v3/sync
+   5.330 bob OLB: → #34 POST v3/keys/query
+   5.332 alice KOF: ← #28 404 after 18 ms M_NOT_FOUND No backup found
+   5.333 alice KOF: ← #27 200 after 19 ms took them all
+   5.333 test: waits for the app to hear that its device is signed
+   5.342 bob OLB: ← #30 404 after 26 ms M_NOT_FOUND No backup found
+   5.343 alice KOF: ← #31 200 after 18 ms devices of @alice-chromium-extension-shots
+   5.347 alice KOF: → #35 GET v3/sync
+   5.349 bob OLB: ← #33 200 after 18 ms devices of @bob-chromium-extension-shots
+   5.352 bob OLB: → #36 GET v3/sync
+   5.353 bob OLB: ← #34 200 after 23 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.355 bob OLB: → #37 POST v3/keys/query
+   5.356 bob OLB: ← #29 200 after 40 ms took them all
+   5.356 test: waits for the app to hear that its device is signed
+   5.357 alice KOF: ← #32 200 after 32 ms @alice-chromium-extension-shots has KOFCSFNJEY
+   5.362 alice KOF: → #38 POST v3/keys/query
+   5.363 bob OLB: ← #36 200 after 11 ms devices of @bob-chromium-extension-shots
+   5.366 bob OLB: → #39 GET v3/sync
+   5.367 bob OLB: ← #37 200 after 12 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.368 bob OLB: → #40 POST v3/keys/query
+   5.369 test: has seen the app to hear that its device is signed
+   5.373 test: has seen the app to hear that its device is signed
+   5.374 alice KOF: ← #38 200 after 12 ms @alice-chromium-extension-shots has KOFCSFNJEY
+   5.375 bob OLB: ← #40 200 after 7 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.379 bob OLB: → #41 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.secret_storage.key.1jdA9HqtO4EVQbfqap5cg3FUjlsReJmk
+   5.379 alice KOF: → #42 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.secret_storage.key.0EHSuVVynFgTmpREr62UA3fmoglSKJa1
+   5.385 bob OLB: ← #41 200 after 6 ms
+   5.388 alice KOF: ← #42 200 after 9 ms
+   5.391 bob OLB: ← #39 200 after 25 ms account: m.secret_storage.key.1jdA9HqtO4EVQbfqap5cg3FUjlsReJmk
+   5.396 bob OLB: → #43 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.secret_storage.default_key
+   5.396 bob OLB: → #44 GET v3/sync
+   5.398 alice KOF: ← #35 200 after 51 ms account: m.secret_storage.key.0EHSuVVynFgTmpREr62UA3fmoglSKJa1
+   5.403 alice KOF: → #45 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.secret_storage.default_key
+   5.403 alice KOF: → #46 GET v3/sync
+   5.439 bob OLB: ← #43 200 after 43 ms
+   5.440 alice KOF: ← #45 200 after 37 ms
+   5.442 bob OLB: ← #44 200 after 46 ms account: m.secret_storage.default_key
+   5.446 bob OLB: → #47 GET v3/sync
+   5.447 alice KOF: ← #46 200 after 44 ms account: m.secret_storage.default_key
+   5.450 alice KOF: → #48 GET v3/sync
+   5.450 bob OLB: → #49 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.cross_signing.master
+   5.451 alice KOF: → #50 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.cross_signing.master
+   5.454 bob OLB: ← #49 200 after 4 ms
+   5.454 alice KOF: ← #50 200 after 3 ms
+   5.456 bob OLB: ← #47 200 after 10 ms account: m.cross_signing.master
+   5.459 bob OLB: → #51 GET v3/sync
+   5.460 alice KOF: ← #48 200 after 10 ms account: m.cross_signing.master
+   5.463 alice KOF: → #52 GET v3/sync
+   5.463 bob OLB: → #53 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.cross_signing.user_signing
+   5.463 alice KOF: → #54 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.cross_signing.user_signing
+   5.467 bob OLB: ← #53 200 after 4 ms
+   5.467 alice KOF: ← #54 200 after 4 ms
+   5.469 bob OLB: ← #51 200 after 10 ms account: m.cross_signing.user_signing
+   5.472 bob OLB: → #55 GET v3/sync
+   5.473 alice KOF: ← #52 200 after 10 ms account: m.cross_signing.user_signing
+   5.476 alice KOF: → #56 GET v3/sync
+   5.476 bob OLB: → #57 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.cross_signing.self_signing
+   5.477 alice KOF: → #58 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.cross_signing.self_signing
+   5.569 alice KOF: ← #58 200 after 92 ms
+   5.569 bob OLB: ← #57 200 after 93 ms
+   5.571 bob OLB: ← #55 200 after 99 ms account: m.cross_signing.self_signing
+   5.574 bob OLB: → #59 GET v3/room_keys/version
+   5.574 bob OLB: → #60 GET v3/sync
+   5.574 alice KOF: ← #56 200 after 98 ms account: m.cross_signing.self_signing
+   5.577 alice KOF: → #61 GET v3/room_keys/version
+   5.577 alice KOF: → #62 GET v3/sync
+   5.578 bob OLB: ← #59 404 after 4 ms M_NOT_FOUND No backup found
+   5.579 bob OLB: → #63 POST v3/room_keys/version
+   5.580 alice KOF: ← #61 404 after 3 ms M_NOT_FOUND No backup found
+   5.580 alice KOF: → #64 POST v3/room_keys/version
+   5.581 bob OLB: ← #63 200 after 2 ms
+   5.585 alice KOF: ← #64 200 after 5 ms
+   5.587 bob OLB: → #65 PUT v3/user/@bob-chromium-extension-shots:localhost/account_data/m.megolm_backup.v1
+   5.587 alice KOF: → #66 PUT v3/user/@alice-chromium-extension-shots:localhost/account_data/m.megolm_backup.v1
+   5.590 bob OLB: ← #65 200 after 3 ms
+   5.591 alice KOF: ← #66 200 after 4 ms
+   5.592 bob OLB: ← #60 200 after 18 ms account: m.megolm_backup.v1
+   5.595 bob OLB: → #67 GET v3/sync
+   5.595 alice KOF: ← #62 200 after 18 ms account: m.megolm_backup.v1
+   5.598 alice KOF: → #68 POST v3/createRoom
+   5.598 alice KOF: → #69 GET v3/sync
+   5.701 alice KOF: ← #69 200 after 103 ms devices of @alice-chromium-extension-shots; !QWpeBgL: m.room.create $QWpeB ×2, m.room.member $u3xdh ×2
+   5.720 alice KOF: → #70 GET v3/sync
+   5.720 alice KOF: → #71 POST v3/keys/query
+   5.726 alice KOF: ← #71 200 after 6 ms @alice-chromium-extension-shots has KOFCSFNJEY
+   5.731 alice KOF: ← #68 200 after 133 ms
+   5.731 alice KOF: → #72 GET v3/rooms/!QWpeBgL6…/state/m.room.encryption/
+   5.735 alice KOF: ← #70 200 after 15 ms !QWpeBgL: m.room.power_levels $Qygcf ×2, m.room.join_rules $8Mck1 ×2, m.room.history_visibility $Xiirr ×2, m.room.guest_access $7Jvi5 ×2, m.room.encryption $Rdv-e ×2, m.room.name $wasYv ×2
+   5.741 alice KOF: → #73 GET v3/sync
+   5.741 alice KOF: ← #72 200 after 10 ms
+   5.741 test: waits for @alice-chromium-extension-shots:localhost to have the new room
+   5.742 test: has seen @alice-chromium-extension-shots:localhost to have the new room
+   5.742 bob OLB: → #74 POST v3/join/!QWpeBgL6…
+   5.742 bob OLB: ← #67 200 after 147 ms !QWpeBgL: m.room.create, m.room.join_rules, m.room.encryption, m.room.name, m.room.member ×2
+   5.754 bob OLB: → #75 GET v3/sync
+   5.755 alice KOF: ← #73 200 after 14 ms devices of @bob-chromium-extension-shots; account: m.presence; !QWpeBgL: m.room.member $OG9b4 ×2
+   5.760 alice KOF: → #76 GET v3/sync
+   5.760 alice KOF: → #77 POST v3/keys/query
+   5.764 alice KOF: ← #77 200 after 4 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.781 bob OLB: ← #74 200 after 39 ms
+   5.782 bob OLB: → #78 GET v3/rooms/!QWpeBgL6…/state/m.room.encryption/
+   5.785 bob OLB: ← #78 200 after 3 ms
+   5.785 test: waits for @bob-chromium-extension-shots:localhost to have the new room
+   5.788 alice KOF: ← #76 200 after 28 ms devices of @bob-chromium-extension-shots; account: m.presence; !QWpeBgL: m.room.member $v02G3 ×2
+   5.792 alice KOF: → #79 GET v3/sync
+   5.792 alice KOF: → #80 POST v3/keys/query
+   5.795 bob OLB: ← #75 200 after 41 ms devices of @bob-chromium-extension-shots, @alice-chromium-extension-shots; acc … t: m.presence; !QWpeBgL: m.room.create $QWpeB ×2, m.room.member $u3xdh ×2, m.room.power_levels $Qygcf ×2, m.room.join_rules $8Mck1 ×2, m.room.history_visibility $Xiirr ×2, m.room.guest_access $7Jvi5 ×2, m.room.encryption $Rdv-e ×2, m.room.name $wasYv ×2, m.room.member $OG9b4, m.room.member $v02G3 ×2
+   5.800 bob OLB: → #81 GET v3/sync
+   5.800 bob OLB: → #82 POST v3/keys/query
+   5.801 test: has seen @bob-chromium-extension-shots:localhost to have the new room
+   5.801 test: waits for Bob to see Alice
+   5.801 test: has seen Bob to see Alice
+   5.802 alice KOF: ← #80 200 after 10 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.803 bob OLB: ← #82 200 after 3 ms @alice-chromium-extension-shots has KOFCSFNJEY; @bob-chromium-extension-shots has OLBWCPOFNP
+   5.806 bob OLB: → #83 POST v3/keys/claim
+   5.808 bob OLB: ← #83 200 after 2 ms
+   5.822 bob OLB: → #84 PUT v3/sendToDevice/m.room.encrypted/19f14e24406249099e886eb8ca2e9ad5
+   5.824 bob OLB: → #85 PUT v3/room_keys/keys
+   5.826 bob OLB: ← #84 200 after 4 ms
+   5.829 bob OLB: → #86 PUT v3/rooms/!QWpeBgL6…/send/m.room.encrypted/m1798873638754.0
+   5.830 alice KOF: ← #79 200 after 38 ms account: m.room.encrypted
+   5.846 alice KOF: → #87 GET v3/sync
+   5.846 alice KOF: → #88 POST v3/keys/upload
+   5.846 bob OLB: ← #85 200 after 22 ms
+   5.849 alice KOF: → #89 PUT v3/room_keys/keys
+   5.850 bob OLB: ← #86 200 after 21 ms
+   5.850 test: waits for Alice’s first device to read it
+   5.851 bob OLB: ← #81 200 after 51 ms !QWpeBgL: m.room.encrypted $36TsG
+   5.858 bob OLB: → #90 GET v3/sync
+   5.859 alice KOF: ← #88 200 after 13 ms
+   5.862 alice KOF: ← #87 200 after 16 ms !QWpeBgL: m.room.encrypted $36TsG
+   5.866 alice KOF: → #91 GET v3/sync
+   5.866 test: has seen Alice’s first device to read it
+   5.866 test: waits for the key backup
+   5.867 alice KOF: ← #89 200 after 18 ms
+   5.868 test: has seen the key backup
+   5.869 bob OLB: → #92 PUT v3/profile/@bob-chromium-extension-shots:localhost/displayname
+   5.873 bob OLB: ← #92 200 after 4 ms
+   5.905 alice KOF: ← #91 200 after 38 ms devices of @bob-chromium-extension-shots; account: m.presence; !QWpeBgL: m.room.member $URL-3 ×2
+   5.912 alice KOF: → #93 GET v3/sync
+   5.912 alice KOF: → #94 POST v3/keys/query
+   5.914 bob OLB: ← #90 200 after 56 ms devices of @bob-chromium-extension-shots; !QWpeBgL: m.room.member $URL-3 ×2
+   5.921 bob OLB: → #95 GET v3/sync
+   5.921 bob OLB: → #96 POST v3/keys/query
+   5.922 page.2: resize 980×2121
+   5.923 alice KOF: ← #94 200 after 11 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.927 bob OLB: ← #96 200 after 6 ms @bob-chromium-extension-shots has OLBWCPOFNP
+   5.943 page.2: on the screen: + “Garden clubWe sowed 40 carrots🌱 40And 12 beans🌱 52 so farM” “Garden club” “We sowed 40 carrots🌱 40” “We sowed 40 carrots” and 16 more
+   5.973 bob OLB: → #97 POST v3/upload
+   5.992 bob OLB: ← #97 200 after 19 ms
+   5.996 page.2: on the screen: + “Seeds this year🥕 Carrots: 40🫘 Beans: 12🫛 Peas: 30🌻 Sunfl” “Seeds this year” “🥕 Carrots: 40” and 14 more − “Garden clubWe sowed 40 carrots🌱 40And 12 beans🌱 52 so farM”
+   6.037 bob OLB: → #98 POST v3/upload
+   6.040 bob OLB: ← #98 200 after 3 ms
+   6.043 page.2: on the screen: + “On a computer🥕 40 🫘 12 🫛 30 🌻 3 🥬 25Mira: I do, on Frid” “On a computer” “🥕 40 🫘 12 🫛 30 🌻 3 🥬 25” and 7 more − “Seeds this year🥕 Carrots: 40🫘 Beans: 12🫛 Peas: 30🌻 Sunfl”
+   6.092 bob OLB: → #99 POST v3/upload
+   6.095 bob OLB: ← #99 200 after 3 ms
+   6.100 page.2: on the screen: + “Tea timerGreen tea⏲ 2 minutes leftCamomile⏲ 6 minutes leftWh” “Tea timer” “Green tea⏲ 2 minutes left” “Green tea” and 13 more − “On a computer🥕 40 🫘 12 🫛 30 🌻 3 🥬 25Mira: I do, on Frid”
+   6.138 bob OLB: → #100 POST v3/upload
+   6.141 bob OLB: ← #100 200 after 3 ms
+   6.144 bob OLB: → #101 POST v3/createRoom
+   6.178 bob OLB: ← #101 400 after 34 ms M_UNKNOWN Creator user @bob-chromium-extension-shots:localhost must not appear in content.users
+   6.179 test: failed: MatrixError: [400] Creator user @bob-chromium-extension-shots:localhost must not appear in content.users (http://localhost:30401/_matrix/client/v3/createRoom)
+   6.184 bob OLB: ← #95 200 after 263 ms devices of @bob-chromium-extension-shots; !jF0vNkX: m.room.create $jF0vN ×2, m.room.member $7IwUA ×2
+   6.188 bob OLB: → #102 GET v3/sync
+   6.188 bob OLB: → #103 POST v3/keys/query
+   6.191 bob OLB: ← #103 200 after 3 ms @bob-chromium-extension-shots has OLBWCPOFNP
+browser-test: FAIL
