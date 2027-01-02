@@ -225,7 +225,7 @@ it('goes to another session when the first went silent before hearing of it', as
   await world.checkUp()
   await world.checkUp()
   expect(world.briefs).toHaveLength(2)
-  expect(world.bodies().join()).not.toContain('didn’t reach')
+  expect(since()).toEqual([])
 })
 
 it('is a conflict also when GitHub hasn’t noticed it', async () => {

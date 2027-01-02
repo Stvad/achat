@@ -70,7 +70,8 @@ it('asks only once when the checks pass while it still asks for an early one', a
   await world.openPull()
   const asking = world.sent.filter(({id}) => world.shown(id).includes('needs the owner’s approval'))
   expect(asking).toHaveLength(1)
-  expect(world.last().body).not.toContain('when its checks are done')
+  const [, ...more] = world.sent // after the answer to the request
+  expect(more.map(({id}) => world.shown(id))).toEqual([expect.stringMatching(/^The pull request is ready/), expect.stringMatching(/^This doesn’t count, because I’ve posted something else about it/)])
   await world.sign()
   expect(world.merges).toHaveLength(1)
 })
