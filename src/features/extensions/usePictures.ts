@@ -1,15 +1,15 @@
 import {useEffect, useState} from 'react'
 import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import type {ExtensionAbout, ExtensionPicture, OwnExtension, RoomExtension} from '@/chat/api'
-import {versionBefore} from '../../../shared/extension'
+import {asEarlier, versionBefore} from '../../../shared/extension'
 import {inTime} from './inTime'
+import {fromOf, isFromSame} from './versions'
 
 type Pictures = readonly ExtensionPicture[]
-const NONE: Pictures = []
+export const NO_PICTURES: Pictures = []
 const LOOK_MS = 20_000
 /** So many versions back. Each is a question to the server. */
 const MOST_BACK = 3
-export const asEarlier = (pictures: Pictures): Pictures => pictures.map(picture => ({...picture, isEarlier: true}))
 
 /** What `read` gives, once for each `key`. Nothing until then, without a key, and if it can't be had: nobody misses pictures that they don't know of. */
 const useFound = (key: string | null, read: () => Promise<Pictures>): Pictures => {
@@ -21,7 +21,7 @@ const useFound = (key: string | null, read: () => Promise<Pictures>): Pictures =
     return () => { left = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
-  return useStill(found?.key === key && found ? found.pictures : NONE)
+  return useStill(found?.key === key && found ? found.pictures : NO_PICTURES)
 }
 
 /** Those of one of the person's own. */
@@ -30,12 +30,16 @@ export const useOwnPictures = (extension: Pick<OwnExtension, 'at' | 'hash'> | nu
   return useFound(extension ? JSON.stringify([extension.at, extension.hash]) : null, () => own.pictures(extension!))
 }
 
-/** Those of a conversation's version, or else the last ones from before it. Each version has to be the one that the next one names. */
+const whose = (about: ExtensionAbout) => fromOf({id: about.writer.id, name: ''}, {...about, isUnverified: false})
+/** Those of a conversation's version, or else the last ones from before it, by the same person. Each version has to be the one that the next one names. */
 export const findPictures = async (look: (eventId: string) => Promise<ExtensionAbout>, about: ExtensionAbout): Promise<Pictures> => {
-  let now: ExtensionAbout | null = about
-  for (let back = 0; now && !now.pictures?.length && back < MOST_BACK; back++) now = await versionBefore(look, now)
-  const pictures = now?.pictures ?? NONE
-  return now === about ? pictures : asEarlier(pictures)
+  let now = about
+  for (let back = 0; !now.pictures?.length && back < MOST_BACK; back++) {
+    const before = await versionBefore(look, now)
+    if (!before || !(about.writer.mine || isFromSame(whose(before), whose(about)))) return NO_PICTURES
+    now = before
+  }
+  return now === about ? now.pictures ?? NO_PICTURES : asEarlier(now.pictures ?? NO_PICTURES)
 }
 export const useRoomPictures = (roomId: string, extension: RoomExtension, about: ExtensionAbout | undefined): Pictures => {
   const {roomExtensions} = useWholeChat()

@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import type {OwnExtension, RoomExtension} from '@/chat/api'
+import {hashOf} from '@/chat/hash'
 import {isSameCode, isSameName} from '../../../shared/extension'
 import {codeIdOf} from './codeId'
 import {inTime, SOON_MS} from './inTime'
@@ -55,7 +56,33 @@ export const useElsewhere = (name: string | null, source: string, id?: string): 
   const {own} = useExtensions()
   const others = own.placesOf(name).filter(({id: its, carried, isOn}) => its !== id && (!carried || isOn))
   const codes = useCodes(others.map(({hash}) => hash))
-  return !others.length ? null : others.every(({hash}) => isSameCode(codes?.get(hash) ?? '', source)) ? 'stays' : 'updated'
+  const isHere = others.every(({hash}) => own.hasCode(hash))
+  /** Of this code, where that's all there is to compare: one that another device added can come without its code. */
+  const [hashed, setHashed] = useState<{source: string; hash: string} | null>(null)
+  useEffect(() => {
+    let left = false
+    if (!isHere) void hashOf(source).then(hash => left || setHashed({source, hash}))
+    return () => { left = true }
+  }, [isHere, source])
+  if (!others.length || !codes || (!isHere && hashed?.source !== source)) return null
+  return others.every(({hash}) => isSameCode(codes.get(hash) ?? '', source) || (!isHere && hash === hashed!.hash)) ? 'stays' : 'updated'
+}
+/** Which of these chats, by their ids, surely have other code by now than what the person has there (`hash`). */
+export const useHavingOther = (all: readonly {carried: NonNullable<OwnExtension['carried']>; hash: string}[]): readonly string[] => {
+  const {own} = useExtensions()
+  const {roomExtensions} = useWholeChat()
+  const asked = all.map(({carried, hash}) => ({roomId: carried.roomId, hash, about: JSON.stringify([carried.roomId, own.ofRooms.now(carried)])}))
+  const found = useEach(asked.map(({about}) => about), async about => (await roomExtensions.look(...JSON.parse(about) as [string, RoomExtension])).hash)
+  return asked.flatMap(({roomId, hash, about}) => {
+    const its = found?.get(about)
+    return its && !own.isSameVersion(its, hash) ? [roomId] : []
+  })
+}
+/** What a chat's extensions call themselves, as far as they can be read. Undefined until that's known. */
+export const useNamesIn = (roomId: string, carried: readonly RoomExtension[]): readonly string[] | undefined => {
+  const {roomExtensions} = useWholeChat()
+  const found = useEach(carried.map(each => JSON.stringify(each)), async each => roomExtensions.look(roomId, JSON.parse(each) as RoomExtension))
+  return found && [...found.values()].flatMap(about => about?.name ?? [])
 }
 /** Has the server asked what these conversations have by now, where that isn't known. Again when others are on there, such as once another device's list came. */
 export const useKnownRooms = (on: readonly NonNullable<OwnExtension['carried']>[]) => {

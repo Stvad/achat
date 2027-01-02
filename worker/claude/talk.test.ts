@@ -205,7 +205,7 @@ describe('what a session says', () => {
 
     it('has our own word on who asked for it, whatever the session says', async () => {
       expect(await answering(`I wrote this myself.\n${CODE}`)).toBe(`${OWNER} asked for this. ${CARE}`)
-      expect(world.last().content.formatted_body).toMatch(/<\/blockquote>.*asked for this/)
+      expect(world.last().content.formatted_body).toMatch(/<pre><code class="language-js">\/\*\* @name Quiet[^]*<\/blockquote>.*asked for this/)
       expect(await answering('No code here.')).toBe('')
     })
 

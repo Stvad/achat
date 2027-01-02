@@ -1,6 +1,8 @@
 import {dayOf, formatDate} from '@/app/dates'
 import type {ExtensionAbout, ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
-import {beginningOf} from '../../../shared/extension'
+import {beginningOf, isFromSame} from '../../../shared/extension'
+
+export {isFromSame}
 
 type From = OwnExtension['from']
 type Sent = Pick<Message, 'senderId' | 'mine' | 'sentAt' | 'edited'>
@@ -22,9 +24,6 @@ const MOST_OF_NAME = 60
 /** Whose code it is, for keeping it with the extension. Sure only if nobody else can have made the message. */
 export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name: string; isChanged?: boolean; sentAt?: number}, {encrypted, trustIssue, isUnverified}: {encrypted: boolean; trustIssue: TrustIssue | null; isUnverified: boolean}): NonNullable<From> =>
   ({id, name: beginningOf(name, MOST_OF_NAME), isChanged, isSure: encrypted && !trustIssue && !isUnverified, ...(sentAt !== undefined && {sentAt})})
-
-/** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
-export const isFromSame = (before: From, now: From): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
 
 /** A server can give a message any time, also one that no calendar has. */
 export const isPlausible = (at: number | undefined): at is number => !!at && !Number.isNaN(Number(new Date(at)))

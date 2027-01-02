@@ -29,7 +29,7 @@ export const useTransfer = () => {
   }, [])
   return {
     underWay, callOff,
-    follow: async <T,>(act: (following: Required<Following>) => Promise<T>): Promise<T> => {
+    follow: async <T,>(act: (following: Following & Required<Omit<Following, 'onLeftOut'>>) => Promise<T>): Promise<T> => {
       callOff()
       if (isGone.current) throw new CalledOff()
       const now = over.current = new AbortController()

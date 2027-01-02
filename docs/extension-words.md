@@ -252,7 +252,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Read it first. Code can have private things in it, such as the name or the address of a conversation. |  | Check the code first. It can contain private things, such as the name or address of a chat. |  |
 | This is sent to “X”, and nothing else. Everyone there can read it. | Nothing else is sent, or to nobody else? | All of this code is sent to “X”, and nothing else. (Then the same three endings as today: Everyone there can read it. / It isn’t encrypted: everyone there and its server can read it. / achat doesn’t know yet whether it’s encrypted. If it isn’t, everyone there and its server can read it.) |  |
 | You may not change which extensions “X” has. An admin can allow it for everyone, on the conversation’s page “Extensions”. |  | You can’t change extensions in “X”. An admin can allow it for everyone there, on the chat’s page “Extensions”. |  |
-| What this conversation has changed meanwhile. Pick it again. |  | The extensions in this chat just changed. Choose the chat again. |  |
+| What this conversation has changed meanwhile. Pick it again. |  | The extensions in this chat just changed, so nothing was sent. Look at what happens now, and try again. |  |
 | Line in the chat: Added the extension “X” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves. |  | Shared the extension “X” with this chat. In achat, everyone can look at it and decide whether to turn it on. |  |
 | Line in the chat: Changed the extension “X” of this conversation. … | Same text as for a new one. And it’s sent before anybody has the new version, so “changed” isn’t true yet | Shared a new version of the extension “X” with this chat. In achat, everyone can look at it and decide whether to update. |  |
 | (Adding one of yours that’s on everywhere) | You can’t pick it there today | On for you already. Share it with everyone here? | 5 |
@@ -377,4 +377,6 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (From before) |  | From an earlier version | 6 |
 | (It can’t be loaded, or the server lost it) |  | This picture couldn’t be loaded. | 6 |
 | (While sharing) |  | [✓] Send the pictures along | 6 |
+| (Afterwards, if the message had no room for them) |  | Sent without its pictures: the message would have been too long. | 6 |
+| (Afterwards, if some couldn’t be had or sent) |  | Sent without one of its pictures: achat couldn’t get or upload it. / Sent without 2 of its pictures: achat couldn’t get or upload them. | 6 |
 | (For screen readers, without a caption) |  | Picture 2 of 3 from the author | 6 |

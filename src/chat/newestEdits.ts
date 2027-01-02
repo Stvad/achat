@@ -13,7 +13,8 @@ export const textOf = ({content}: TimelineItemView): string | null | undefined =
 const withText = (body: string, html: string | null) => remembered((item: TimelineItemView): TimelineItemView => {
   if (textOf(item) === undefined) return item
   const now = 'caption' in item.content ? {caption: body || null} : {body, jumbo: null}
-  return {...item, content: {...item.content, ...now, html, edited: true} as TimelineItemView['content']}
+  // The edit brings no previews, and those there are can be of a link that it takes out.
+  return {...item, bundled_link_previews: [], link_previews_removed: null, content: {...item.content, ...now, html, edited: true} as TimelineItemView['content']}
 })
 
 /** The engine shows an edit a moment after the server has it. */

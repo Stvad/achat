@@ -1,5 +1,6 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
+import type {LinkPreview} from './linkPreviews'
 import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
@@ -11,6 +12,7 @@ import type {UploadNote} from './uploadNotes'
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {MadePhotos, PhotoSize} from './smallerPhotos'
 export type {Fetching, Following} from './codeFiles'
+export type {LinkPreview} from './linkPreviews'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
@@ -241,6 +243,8 @@ export interface Message {
   replyTo: Quote | null
   /** Messages of the same room that it links to, except the one it answers. Only the first few. */
   linked: readonly Quote[]
+  /** What it brought along to show of the pages it links to (src/chat/linkPreviews.ts). Empty for most, and where its sender wants none. */
+  linkPreviews: readonly LinkPreview[]
   /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
    *  which shows only that first message. */
   threadId: string | null
@@ -1114,8 +1118,8 @@ export interface ChatApi {
     isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
     /** Saves code, before a list names it. Without `pictures`, those that are there stay. */
     save(at: string, source: string, following?: Following, pictures?: readonly ExtensionPicture[]): Promise<void>
-    /** Those that are there with exactly this code. */
-    pictures(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[]>
+    /** Those that are there with exactly this code. Null if that isn't there, and then nobody can say. */
+    pictures(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[] | null>
     /** For code that no list names any more. */
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
@@ -1137,10 +1141,10 @@ export interface ChatApi {
     in(message: Message): Promise<readonly ExtensionPicture[]>
     /** Rejects if the server has lost it, or has something else. */
     load(picture: ExtensionPicture): Promise<Blob>
-    /** Uploads them once more, encrypted where this room is. Those that can't be had are left out. */
+    /** Uploads them once more, encrypted where this room is. Those that can't be had in time are left out. */
     copy(pictures: readonly ExtensionPicture[], roomId: string, following?: Following): Promise<readonly ExtensionPicture[]>
     /** Sends a text that has an extension, with pictures of that room, or without them if it gets too long. */
-    send(roomId: string, words: string, pictures: readonly ExtensionPicture[]): Promise<void>
+    send(roomId: string, words: string, pictures: readonly ExtensionPicture[], following?: Pick<Following, 'onLeftOut'>): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {

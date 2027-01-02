@@ -10,7 +10,7 @@ export const nameOf = (character: string): string => `U+${character.codePointAt(
 /** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
 const QUOTED = /^(?:│|>) ?/
 const FENCE = /^([ \t]*)(`{3,}|~{3,})/
-/** The language of a block, which Claude's messages have as its first line (`readable` in worker/claude/words.ts). */
+/** The language of a block, which Claude's messages have as its first line if it isn't beside the marks (`readable` in worker/claude/words.ts). */
 const LANGUAGE = /^[\w+#-]+$/
 /** A message can be cut off on its way without a sign of it. */
 const END = /^\s*\/\/ ?End\.?\s*$/i
@@ -21,7 +21,7 @@ const ENDS = /^((?:│|>)?\s*\/\/ ?End\.?)\s*$/gim
 export const extensionsIn = (text: string): string[] => {
   if (!text.includes('@name')) return []
   const found: string[] = []
-  let block: {quoted: string; indent: string; fence: string; lines: string[]} | null = null
+  let block: {quoted: string; indent: string; fence: string; isNamed: boolean; lines: string[]} | null = null
   for (const whole of text.split(/\r?\n/)) {
     if (block && !whole.startsWith(block.quoted.trimEnd())) block = null // the quotation has ended
     // Only the quoting that the block began in: the code can have such marks of its own.
@@ -29,9 +29,9 @@ export const extensionsIn = (text: string): string[] => {
     const line = whole.slice(whole.startsWith(quoted) ? quoted.length : quoted.trimEnd().length)
     const [, indent, fence] = FENCE.exec(line) ?? []
     if (!block) {
-      if (fence) block = {quoted, indent, fence, lines: []}
+      if (fence) block = {quoted, indent, fence, isNamed: line.trim() !== fence, lines: []}
     } else if (fence?.startsWith(block.fence) && line.trim() === fence) {
-      const code = block.lines.slice(LANGUAGE.test(block.lines[0] ?? '') ? 1 : 0).join('\n').trimEnd()
+      const code = block.lines.slice(!block.isNamed && LANGUAGE.test(block.lines[0] ?? '') ? 1 : 0).join('\n').trimEnd()
       if (END.test(code.slice(code.lastIndexOf('\n') + 1)) && readClaims(code).name !== null) found.push(`${code}\n`)
       block = null
     } else block.lines.push(line.startsWith(block.indent) ? line.slice(block.indent.length) : line.trimStart())
@@ -60,6 +60,13 @@ export const messageWith = (source: string, before = ''): string | null => {
 export const asBeforeSending = (source: string): string => source.trimEnd().replace(/\n[^\n]*$/, last => (END.test(last) ? '' : last)).trimEnd()
 export const isSameCode = (one: string, other: string): boolean => asBeforeSending(one) === asBeforeSending(other)
 
+type From = Readonly<{id: string; isSure: boolean}> | null
+/** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
+export const isFromSame = <It extends From>(before: It, now: It): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
+
+/** What pictures of a version are to the next one, if that comes without any. */
+export const asEarlier = <Picture extends object>(pictures: readonly Picture[]) => pictures.map(picture => ({...picture, isEarlier: true as const}))
+
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
 
@@ -85,12 +92,11 @@ export const readClaims = (source: string): {name: string | null; description: s
   return {name: claim('name'), description: claim('description')}
 }
 
+/** The same for all that count as one name. */
+export const keyOfName = (name: string): string => name.normalize('NFC').toLocaleLowerCase('en')
 /** Whether two are the same extension, in whichever version. Anybody can choose any name, so it decides where a version is shown and what it's compared with, and
  *  never what runs. One without a name is never the same as another. */
-export const isSameName = (one: string | null, other: string | null): boolean => {
-  const [a, b] = [one, other].map(name => name?.normalize('NFC').toLocaleLowerCase('en'))
-  return !!a && a === b
-}
+export const isSameName = (one: string | null, other: string | null): boolean => !!one && !!other && keyOfName(one) === keyOfName(other)
 
 /** What a version says of itself and the one before (`ExtensionAbout`). */
 interface Followed {

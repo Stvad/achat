@@ -3,10 +3,11 @@ import {extensionsIn} from '../../shared/extension'
 import {MOST_IN_CAPTION, MOST_IN_PICTURE, MOST_PICTURES, PICTURE_TYPES} from '../../shared/extensionPicture'
 import {toOutgoing} from '../../shared/markdown'
 import type {ChatApi, ExtensionPicture, Message} from './api'
-import {fitsInEvent, keepBytes, loadBytes, parseCodeFile, type EncryptedFile} from './codeFiles'
+import {fitsInEvent, keepBytes, loadBytes, parseCodeFile, type EncryptedFile, type Following} from './codeFiles'
 import {eventIdOf, mayBeEncrypted, type ChatCore} from './core'
 import {fieldsOf} from './raw'
 import {trustIssueIn} from './trust'
+import {within} from './until'
 import {fitsInOne} from './words'
 
 const MAX_SIDE = 20_000
@@ -32,14 +33,19 @@ const parsePicture = (value: unknown): ExtensionPicture[] => {
 /** Somebody else can have written it, so what can't be a picture is left out. */
 export const parsePictures = (value: unknown): readonly ExtensionPicture[] => (Array.isArray(value) ? value.flatMap(parsePicture).slice(0, MOST_PICTURES) : [])
 
-/** The content of an event with these beside what it has, or as it is if it gets too long with them. */
-export const withPictures = <Content extends object>(content: Content, pictures: readonly ExtensionPicture[] = [], add: (pictures: readonly ExtensionPicture[]) => object = pictures => ({pictures})): Content => {
+/** The content of an event with these beside what it has, or as it is if it gets too long with them, which `onLeftOut` is told. */
+export const withPictures = <Content extends object>(content: Content, pictures: readonly ExtensionPicture[] = [], add: (pictures: readonly ExtensionPicture[]) => object = pictures => ({pictures}), {onLeftOut}: Pick<Following, 'onLeftOut'> = {}): Content => {
+  if (!pictures.length) return content
   const whole = {...content, ...add(pictures)}
-  return pictures.length && fitsInEvent(whole) ? whole : content
+  if (fitsInEvent(whole)) return whole
+  onLeftOut?.('long')
+  return content
 }
 
 /** So many stay at hand, or one that scrolls by would be fetched again each time. */
 const MOST_AT_HAND = 12
+/** For one picture, to come or to go out again. Somebody can be waiting for it before their message goes. */
+const [THERE_WITHIN_MS, LATE] = [30_000, 'That took too long.']
 
 export const createExtensionPictures = (core: Pick<ChatCore, 'engine' | 'rooms'>, files: Pick<ChatApi['extensionFiles'], 'in'>): ChatApi['extensionPictures'] => {
   const {engine} = core
@@ -57,7 +63,7 @@ export const createExtensionPictures = (core: Pick<ChatCore, 'engine' | 'rooms'>
   }
   const load = (picture: ExtensionPicture): Promise<Blob> => {
     const key = JSON.stringify([picture.hash, picture.mimetype, picture.url ?? picture.file])
-    const loading = atHand.get(key) ?? loadBytes(engine, picture).then(bytes => new Blob([bytes], {type: picture.mimetype}))
+    const loading = atHand.get(key) ?? within(THERE_WITHIN_MS, loadBytes(engine, picture), LATE).then(bytes => new Blob([bytes], {type: picture.mimetype}))
     atHand.delete(key)
     atHand.set(key, loading) // the last one now
     if (atHand.size > MOST_AT_HAND) atHand.delete(atHand.keys().next().value!)
@@ -81,19 +87,24 @@ export const createExtensionPictures = (core: Pick<ChatCore, 'engine' | 'rooms'>
         const {w, h, mimetype, caption, isEarlier} = picture
         try {
           const bytes = new Uint8Array(await (await load(picture)).arrayBuffer())
-          return [{...await keepBytes(engine, bytes, mayBeEncrypted(core, roomId), {signal: following.signal}), w, h, mimetype, ...(caption && {caption}), ...(isEarlier && {isEarlier})}]
+          return [{...await within(THERE_WITHIN_MS, keepBytes(engine, bytes, mayBeEncrypted(core, roomId), {signal: following.signal}), LATE), w, h, mimetype, ...(caption && {caption}), ...(isEarlier && {isEarlier})}]
         } catch (error) {
           following.signal?.throwIfAborted()
           console.warn('A picture of an extension doesn’t go along', error)
+          following.onLeftOut?.('lost')
           return []
         }
       }))
       return copies.flat()
     },
-    send: async (roomId, words, pictures) => {
+    send: async (roomId, words, pictures, following) => {
       const {body, formatted} = toOutgoing({body: words})
-      const content = {msgtype: 'm.text', body, ...(formatted && fitsInOne(words) && {format: 'org.matrix.custom.html', formatted_body: formatted}), 'm.mentions': {}}
-      await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: withPictures(content, pictures, pictures => ({[IN_FILE]: {pictures}}))})
+      const plain = {msgtype: 'm.text', body, 'm.mentions': {}}
+      const content = {...plain, ...(formatted && fitsInOne(words) && {format: 'org.matrix.custom.html', formatted_body: formatted})}
+      const add = (pictures: readonly ExtensionPicture[]) => ({[IN_FILE]: {pictures}})
+      // The code is in there twice otherwise, and achat goes by the text.
+      const isPlain = !fitsInEvent({...content, ...add(pictures)}) && fitsInEvent({...plain, ...add(pictures)})
+      await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: withPictures(isPlain ? plain : content, pictures, add, following)})
     },
   }
 }

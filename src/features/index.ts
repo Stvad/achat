@@ -12,6 +12,7 @@ import {groupingFeature} from './grouping'
 import {happeningsFeature} from './happenings'
 import {installFeature} from './install'
 import {keyboardFeature} from './keyboard'
+import {linkPreviewsFeature} from './linkPreviews'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
@@ -68,6 +69,7 @@ export const features: AppExtension[] = [
   happeningsFeature,
   installFeature,
   keyboardFeature,
+  linkPreviewsFeature,
   mediaFeature,
   mentionsFeature,
   repliesFeature,

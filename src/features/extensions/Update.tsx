@@ -5,7 +5,7 @@ import {isSameCode, readClaims} from '../../../shared/extension'
 import {ChangesOrAll} from './Changes'
 import {Where} from './ForWhom'
 import {Pictures} from './Pictures'
-import {Claim, DangerAsBefore, Named, OFF, Theirs, Whose} from './Shown'
+import {Claim, DangerAsBefore, Named, OFF, Theirs, UPDATES_YOURS, Whose} from './Shown'
 import {useCodes} from './useCodes'
 
 /** What another version ends, wherever somebody decides about one. */
@@ -50,7 +50,7 @@ export const Update = ({extension, extension: {id, name, rooms}, source, have, p
   return (
     <section>
       <Named name={name} isNext />
-      <p>{isThere ? 'You have this version.' : 'This takes the place of the version you have, at once and on all of your devices.'}{isMore && ' This updates yours, wherever you have it.'}{isOlder && <b> This was sent before the version you have.</b>}</p>
+      <p>{isThere ? 'You have this version.' : 'This takes the place of the version you have, at once and on all of your devices.'}{isMore && ` ${UPDATES_YOURS}`}{isOlder && <b> This was sent before the version you have.</b>}</p>
       <WasThere id={id} source={source} />
       {description && <Claim title="What the author says">{description}</Claim>}
       <Pictures pictures={pictures} />
