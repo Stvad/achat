@@ -1,4 +1,4 @@
-(node:2696) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2743) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] extension-shots: in a message
 [chromium] extension-shots: before turning on
@@ -9,10 +9,7 @@
 [chromium] extension-shots: in the chat
 [chromium] extension-shots: looking at one
 [chromium] extension-shots: an update with other chats
-[chromium] extension-shots: adding one of theirs: locator.evaluate: Timeout 40000ms exceeded.
-Call log:
-  - waiting for locator('dialog button, dialog a').filter({ hasText: 'Seed counter' }).last()
-
+[chromium] extension-shots: adding one of theirs
 [chromium] extension-shots: everything they have
-browser-test: chromium extension-shots passed (218.5s)
+browser-test: chromium extension-shots passed (203.8s)
 browser-test: PASS
