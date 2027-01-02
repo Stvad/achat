@@ -95,12 +95,12 @@ const press = async (name: string) => {
 }
 const said = () => [...page.querySelectorAll('.versions > li > p')].map(({textContent}) => textContent!)
 const days = () => [...page.querySelectorAll('.versions > li > .choices > b')].map(({textContent}) => textContent)
-/** The list, from the version in that message. */
 /** Shows or hides the one from then. */
 const pressOne = async (day: string) => {
   const line = [...page.querySelectorAll('.versions > li > .choices')].find(each => each.querySelector('b')!.textContent === day)!
   await act(async () => line.querySelector('button')!.click())
 }
+/** The list, from the version in that message. */
 const open = async (eventId: string) => {
   await act(async () => root.render(null))
   await draw(<Versions roomId={GARDEN} extension={one(eventId)} />)
