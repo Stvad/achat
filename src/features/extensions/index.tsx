@@ -4,7 +4,7 @@ import {useChat, useChatData, useExtensions, useStill, useWholeChat} from '@/app
 import {messageExtrasFacet, noticesFacet, panelsFacet, roomActionsFacet, roomBannersFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
 import {panelHref, screenHref} from '@/app/route'
 import {dropSecondTap, useSettled} from '@/app/settled'
-import type {ExtensionCode, RoomExtension} from '@/chat/api'
+import type {ExtensionCode, OwnExtension, RoomExtension} from '@/chat/api'
 import {checkSize, inMB, LARGE, Larger} from '../../../shared/codeFile'
 import {isSameCode, isSameName, readClaims} from '../../../shared/extension'
 import {pointing} from '../changeThis/pointing'
@@ -41,6 +41,36 @@ interface Shown {
   before: {source: string; isLast: boolean; isNext: boolean} | null
 }
 
+/** The version that they have on another device, while the chat has one more. It runs here once they've looked at it. Their word on the chat's one stays as it is. */
+const WaitingHere = ({roomId, theirs}: {roomId: string; theirs: OwnExtension}) => {
+  const extensions = useExtensions()
+  const [source, setSource] = useState<string | null>(null)
+  const {busy, error, failure, attempt} = useAttempt()
+  const transfer = useTransfer()
+  const load = (most: number) => attempt(async () => setSource(await transfer.follow(following => extensions.own.codeAsked(theirs, {...following, most}))))
+  // Only the first time. Another one gets a component of its own.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void load(LARGE), [])
+  const large = failure?.thrown instanceof Larger ? failure.thrown.size : null
+  const elsewhere = useElsewhere(readClaims(source ?? '').name, source ?? '', theirs.id)
+  return (
+    <div className="asked" role="group" aria-label="The version you have">
+      <p><b>You have another version than this chat.</b> It doesn’t run on this device until you’ve looked at it.</p>
+      <Progress transfer={transfer} />
+      {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} <button className="chip" disabled={busy} onClick={() => void load(large ?? LARGE)}>{large === null ? 'Try again' : 'Download'}</button></p>}
+      {source !== null && <>
+        <Code source={source} title="Code of the version you have" isFolded />
+        <Danger />
+        {elsewhere === 'updated' && <p>{UPDATES_YOURS}</p>}
+        <button className="chip" disabled={busy} onClick={event => {
+          dropSecondTap(event) // what's below comes up
+          void attempt(() => extensions.turnOn(roomId, {...theirs.carried!, addedBy: ''}, source))
+        }}>Use this version</button>
+      </>}
+    </div>
+  )
+}
+
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: (source?: string) => void}) => {
   const chat = useChat()
   const wholeChat = useWholeChat()
@@ -75,9 +105,10 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(LARGE), [])
   const hasNewer = shown !== null && shown.extension.eventId !== extension.eventId
-  const {state, hasRun, hasRunOther, isUnseen} = useStill({
+  const {state, hasRun, hasRunOther, isUnseen, usesNewer} = useStill({
     state: extensions.state(roomId, hasNewer ? shown.extension : extension), hasRun: extensions.hasRun(roomId, extension), hasRunOther: extensions.own.ofRooms.hasRunOther(roomId, extension),
     isUnseen: extensions.own.ofRooms.taking.news().some(news => news.roomId === roomId && news.id === extension.id && news.isUntold),
+    usesNewer: hasNewer && ['on', 'own'].includes(extensions.state(roomId, extension).kind),
   })
   const isOn = !hasNewer && !OFF.includes(state.kind)
   /** The one that they have instead of this version, if any. */
@@ -113,6 +144,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const isCopyNew = isOn && state.kind !== 'starting' && !!shown && shown.approved === null
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (isCopyNew) void load(LARGE) }, [isCopyNew])
+  const waiting = theirs?.kind === 'waiting' ? extensions.own.whole().find(each => each.id === id) : undefined
   /** The code of theirs got here only after the page was opened. */
   const isBeforeNew = isTheirsOn && !!shown && !before && extensions.own.agreedHash(id) !== null
   useEffect(() => {
@@ -157,6 +189,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {isMaybeOlder && <p><b>achat can’t tell whether this is newer than yours.</b> It may be older, or you may have missed versions in between.</p>}
       {theirs?.kind !== 'on' && <Notes state={stateOfTheirs(state)} />}
       {(isUsed ? hasRunOther : hasRun) && <StillRuns isNewer={isUsed} />}
+      {waiting && <WaitingHere key={waiting.carried!.eventId} roomId={roomId} theirs={waiting} />}
       {shown && <p className="quiet">
         {shown.code.addedBy ? `Sent by ${shown.code.writtenBy}. According to the server, ${shown.code.addedBy} shared it here.` : `Shared by ${shown.code.writtenBy}.`}
         {!shown.code.mayStillChange && ' Not everyone named here may still change extensions in this chat.'}
@@ -175,7 +208,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {source === null ? !problem && <><p className="quiet" role="status">Loading…</p><Progress transfer={transfer} /></> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} since={before.isLast ? undefined : 'the version you last looked at'} />}{!before && typeof have === 'string' && !isSameCode(have, source) && <Changes before={have} now={source} />}<Code source={source} isFolded /></>}
       {hasNewer ? (
         <div className="newer" role="status">
-          <p>The chat got another version while you were reading. What you see is the one before.{isUsed && ` ${aboutTheirs(stateOfTheirs(state), 'theirs' in state ? undefined : 'it')}`}</p>
+          <p>The chat got another version while you were reading. What you see is the one before.{usesNewer ? ` You’re using the new one.${isUnseen ? ' It came without asking.' : ''}` : isUsed && ` ${aboutTheirs(stateOfTheirs(state), 'theirs' in state ? undefined : 'it')}`}</p>
           <button className="secondary" onClick={() => { setShown(null); void load(LARGE) }}>Show the new one</button>
         </div>
       ) : <>
@@ -351,10 +384,12 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
 const Undecided = ({roomId}: {roomId: string}) => {
   const extensions = useExtensions()
   const carried = useCarried(roomId)
-  const kinds = carried.map(extension => extensions.state(roomId, extension).kind)
+  const states = carried.map(extension => extensions.state(roomId, extension))
+  const kinds = states.map(({kind}) => kind)
   if (extensions.safe) return null
   const [says, asks] = kinds.includes('changed') ? ['There’s a new version of an extension in this chat', 'Take a look']
     : kinds.includes('new') ? ['There’s an extension in this chat', 'Take a look']
+    : states.some(state => stateOfTheirs(state).kind === 'waiting') ? ['An extension in this chat is waiting for you', 'Take a look']
       : extensions.own.ofRooms.taking.news().some(news => news.roomId === roomId) ? ['An extension in this chat updated without asking, as you allowed', 'See what changed'] : []
   return says && <a className="undecided-extension" href={panelHref(roomId, PANEL)}>{says}<b>{asks}</b></a>
 }

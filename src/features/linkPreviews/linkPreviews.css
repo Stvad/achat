@@ -7,4 +7,9 @@
 /* All of it, however long: if the end was cut off, another site could pass for this one. */
 .link-card-words > small { color: var(--quiet); font-size: .75rem; }
 .link-card-picture { position: relative; flex: none; width: min(6rem, 30%); min-height: 5.5rem; background: color-mix(in srgb, var(--ink) 9%, transparent); }
-.link-card-picture > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: picture-in .15s; }
+.link-card-loading { position: absolute; inset: 0; }
+.link-card-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: picture-in .15s; }
+
+/* Above the text box. */
+.own-link-card { display: flex; align-items: center; gap: .25rem; padding: .35rem .5rem .35rem 1rem; }
+.own-link-card > .link-card { flex: 0 1 24rem; min-width: 0; margin: 0; }

@@ -58,6 +58,7 @@ import {createReplaced} from './replaced'
 import {createLoadedPictures} from './reminderPictures'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
+import {createOwnLinkPreviews, previewParams} from './ownLinkPreviews'
 import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
@@ -412,10 +413,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions), ...previewParams(text.linkPreview)})
     },
     media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
     attachments: createAttachments(core, uploads.handOver, loadedPictures),
+    linkPreviews: createOwnLinkPreviews(core),
     places: createPlaces(core),
     drafts,
     replies: replies.api,
