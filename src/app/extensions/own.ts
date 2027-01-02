@@ -97,11 +97,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   /** Only about what the room still has: once that's removed there, every version of it stops. */
   const decidedIn = (roomId: string) => (idsIn(roomId) ?? []).flatMap(id => lastDecision(roomId, {id}) ?? [])
+  /** The same version can have another hash, and only the code of that one may be lost here. */
+  const hasItsCode = ({hash}: Pick<OwnExtension, 'hash'>) => !!copy.code[hash]
   /** The person's own of exactly this code that's on there. Then the room's one waits, or they'd have everything twice. */
   const ownThere = (roomId: string, {hash}: Pick<OwnExtension, 'hash'>) =>
-    copy.extensions.find(each => isOwn(each) && isSameVersion(each.hash, hash) && mayRunHere(each) && (each.rooms?.includes(roomId) ?? true))
+    copy.extensions.find(each => isOwn(each) && isSameVersion(each.hash, hash) && mayRunHere(each) && (hasItsCode(each) || !copy.code[hash]) && (each.rooms?.includes(roomId) ?? true))
   /** Another of their own with the same code that's on in all of its places, so that it runs there once. */
-  const coveredBy = (own: Kept) => copy.extensions.find(each => each !== own && isOwn(each) && isSameVersion(each.hash, own.hash) && mayRunHere(each)
+  const coveredBy = (own: Kept) => copy.extensions.find(each => each !== own && isOwn(each) && isSameVersion(each.hash, own.hash) && mayRunHere(each) && (hasItsCode(each) || !hasItsCode(own))
     && (each.rooms === null ? own.rooms !== null || each.id < own.id : !!own.rooms?.length && own.rooms.every(roomId => each.rooms!.includes(roomId)) && (each.rooms.length > own.rooms.length || each.id < own.id)))
   /** The one that runs for this one of their own: itself, mostly. */
   const runsFor = (own: Kept): Kept => {
@@ -112,11 +114,11 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const runsIn = (roomId: string, decision: Kept): Kept => {
     const mine = ownThere(roomId, decision)
     if (mine) return runsFor(mine)
-    const alike = decidedIn(roomId).filter(each => mayRunHere(each) && isSameVersion(each.hash, decision.hash))
+    const alike = decidedIn(roomId).filter(each => mayRunHere(each) && isSameVersion(each.hash, decision.hash) && (hasItsCode(each) || !hasItsCode(decision)))
     return alike.find(({answers}) => answers?.rooms.includes(roomId)) ?? alike[0] ?? decision
   }
   const run = () => {
-    const mine = copy.extensions.filter(each => isOwn(each) && mayRunHere(each) && runsFor(each) === each)
+    const mine = copy.extensions.filter(each => isOwn(each) && mayRunHere(each) && hasItsCode(each) && runsFor(each) === each)
     // Two can have some chats in common, and then the first one runs there.
     const isFirst = (own: Kept, roomId: string) => mine.find(each => isSameVersion(each.hash, own.hash) && (each.rooms?.includes(roomId) ?? true)) === own
     runner.run('own', wanted(mine.map(each => ({...each, rooms: each.rooms && each.rooms.filter(roomId => isFirst(each, roomId))})), 'person'))
@@ -191,7 +193,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
     // the server made that list up from old ones. So it's kept, but the person decides.
     const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, stuckIn: null, unseen: isUnseen(theirs) || (isOld && isThere(theirs)), answers: null, previous: null, waits: null}))
-    const next = {follows: isOld || (seen === null && !isFollowed) ? follows : {id: list.id, revision: list.revision}, extensions: withOffsOfChats([...known, ...more], true)}
+    const next = {follows: isOld || (seen === null && !isFollowed) ? follows : {id: list.id, revision: list.revision}, extensions: withOffsOfChats([...known, ...more], nameOf, true)}
     if (JSON.stringify(next) !== JSON.stringify({follows, extensions: copy.extensions})) set(next)
   }
 
@@ -504,7 +506,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     try {
       const after = {...now, ...change(now)}
       const all = known ? copy.extensions.map(each => (each.id === id ? after : each)) : [...copy.extensions, after]
-      const extensions = withOffsOfChats(yes ? inAllPlaces(all, yes, id) : all, false)
+      const extensions = withOffsOfChats(yes ? inAllPlaces(all, yes, id) : all, nameOf, false)
       if (keepFirst) checkLength(extensions.map(plain))
       set({code: {...copy.code, ...code}, pictures: {...copy.pictures, ...pictures}, extensions}, keepFirst)
     } finally {
@@ -904,7 +906,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const isMeant = (each: Kept) => isSameName(nameOf(each), name) && (isOwn(each) ? isThere(each) : isOn(each))
       waits = 0
       try {
-        set({extensions: withOffsOfChats(copy.extensions.map(each => (!isMeant(each) ? each : isOwn(each) ? {...each, ...gone(each)} : {...each, stuck: false, ...off(each)})), false)})
+        set({extensions: withOffsOfChats(copy.extensions.map(each => (!isMeant(each) ? each : isOwn(each) ? {...each, ...gone(each)} : {...each, stuck: false, ...off(each)})), nameOf, false)})
       } finally {
         void sync()
       }
@@ -1041,10 +1043,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           if (isWaitingOne && !(isSame && isOn(now))) throw new Error(CHANGED) // they've decided about it on another device meanwhile
           if (isSame && version && now.version && version !== now.version) throw new Error('The server now calls this message a different version than before. So achat can’t tell which one it is.')
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
-          const kept = isSame && waitsHere(now) ? now.kept : undefined
+          const kept = isSame && (isWaitingOne || waitsHere(now)) ? now.kept : undefined
           // More than one “Keep mine” that didn't know of it. But once more to the same, or to what waits here, says little about what they decided elsewhere
           // meanwhile, however often they switch it off and on.
-          const weight = isSame && (waitsHere(now) || !isUntold(now)) ? 1 : 2 * BY_HAND
+          const weight = isSame && (isWaitingOne || waitsHere(now) || !isUntold(now)) ? 1 : 2 * BY_HAND
           return {...about, kept, at: isSame ? now.at : '', stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...next, name, changes: now.changes + weight}
         }, {[hash]: address}, {keepFirst: true, yes, pictures: shownFor({name, hash, from}, about.id, pictures)})
       }, sinceNow(idOf(roomId, {id}))),

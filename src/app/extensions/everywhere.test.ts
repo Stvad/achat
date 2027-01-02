@@ -738,6 +738,59 @@ it('leaves one alone that took the place of a chat’s, and has another name by 
   expect(page.runs(ROOM), 'nor is it meant by what’s said of the others').toEqual([renamed])
 })
 
+it('goes on with another name, whatever another device that hadn’t heard of that says of the chat’s', async () => {
+  const {device: phone} = await inBoth()
+  const tablet = account.createDevice()
+  const apart = await tablet.open()
+  await follow(apart)
+  await enter(apart, ROOM)
+  account.server.online = false
+  apart.extensions.turnOff(ROOM, inRoom(ROOM))
+  await settle()
+  account.close()
+  account.server.online = true
+  const there = await phone.open()
+  await enter(there, ROOM, OTHER)
+  await put(there, SECOND, ['!c:x'])
+  const renamed = '/** @name Survey */'
+  await there.own.put({name: 'Survey', source: renamed, rooms: null}, insteadIdOf({roomId: ROOM, id: 'x'}))
+  await settle()
+  for (const device of [tablet, phone]) {
+    const page = await device.open()
+    await enter(page, ROOM, OTHER)
+    expect(page.runs('!d:x')).toEqual([renamed])
+  }
+})
+
+it('goes on where they moved it to, also once it takes the place of the chat’s again', async () => {
+  const {page} = await inBoth()
+  await put(page, SECOND, ['!c:x'])
+  const id = insteadIdOf({roomId: ROOM, id: 'x'})
+  await page.own.setRooms(id, ['!d:x'])
+  await settle()
+  page.extensions.turnOff(OTHER, inRoom(OTHER))
+  await yes(page, ROOM, FIRST)
+  await put(page, THIRD, ['!c:x'])
+  expect([ROOM, '!c:x', '!d:x'].map(roomId => page.runs(roomId))).toEqual([[THIRD], [THIRD], [THIRD]])
+})
+
+it('runs the one whose code is still on the device, if two have the same version', async () => {
+  const device = account.createDevice()
+  const page = await device.open()
+  await put(page, FIRST, null, 'everywhere')
+  const sent = `${FIRST}\n// End`
+  await put(page, sent, [ROOM], 'here')
+  expect(page.runs(ROOM)).toHaveLength(1)
+  account.close()
+  account.server.online = false
+  const place = 'achat.extension own @me:x'
+  const stored = JSON.parse(device.stored.get(place)!) as {code: Record<string, string>}
+  delete stored.code[await hashOf(FIRST)]
+  device.stored.set(place, JSON.stringify(stored))
+  const after = await device.open()
+  expect([after.runs(ROOM), after.runs(OTHER)]).toEqual([[sent], []])
+})
+
 it('waits for no storage that hangs', async () => {
   const {device} = await inBoth()
   account.close()
