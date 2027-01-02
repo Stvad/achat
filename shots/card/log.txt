@@ -1,9 +1,9 @@
-(node:2752) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2739) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] extension-shots: in a message
 [chromium] extension-shots: before turning on: locator.evaluate: Timeout 40000ms exceeded.
 Call log:
-  - waiting for getByRole('button', { name: 'Look at this extension' }).last()
+  - waiting for getByRole('button', { name: /^(Look at this extension|Take a look)$/ }).last()
 
 [chromium] extension-shots: in Your extensions: locator.waitFor: Timeout 40000ms exceeded.
 Call log:
@@ -11,7 +11,7 @@ Call log:
 
 [chromium] extension-shots: an update without pictures: locator.evaluate: Timeout 40000ms exceeded.
 Call log:
-  - waiting for getByRole('button', { name: /^Update “Seed counter”/ }).last()
+  - waiting for getByRole('button', { name: /^Update “Seed counter”|^See what changed/ }).last()
 
 [chromium] extension-shots: on a chat’s page
 [chromium] extension-shots: the versions
@@ -19,5 +19,5 @@ Call log:
 [chromium] extension-shots: looking at one
 [chromium] extension-shots: an update with other chats
 [chromium] extension-shots: everything they have
-browser-test: chromium extension-shots passed (220.7s)
+browser-test: chromium extension-shots passed (218.0s)
 browser-test: PASS
