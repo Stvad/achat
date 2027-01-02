@@ -42,11 +42,11 @@ const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
 const button = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
 /** Until what it does is done: a button can't be pressed meanwhile. */
 const press = async (name: string) => {
-  passTime(SECOND_TAP_MS)
   await vi.waitFor(async () => {
     await settle()
     expect(button(name)?.disabled, name).toBe(false)
   })
+  passTime(SECOND_TAP_MS)
   const pressed = button(name)!
   await act(async () => pressed.click())
   await vi.waitFor(async () => {

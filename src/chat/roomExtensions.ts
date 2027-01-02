@@ -264,7 +264,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   /** Ids of those that were added with an error. It may have worked all the same, so trying again takes the same one. */
   const unfinished = new Map<string, string>()
   /** What was sent, but the chat wasn't told that it has it. Trying again tells it, and sends no second message. */
-  const untold = new Map<string, {eventId: string; version: string}>()
+  const untold = new Map<string, {eventId: string; code: InMessage; after: string | null}>()
 
   const point = async (roomId: string, id: string, event: string | null) => {
     await room_state.sendEvent({room_id: roomId, event_type: POINTER, state_key: id, content: event ? {event} : {}})
@@ -391,16 +391,16 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         goOut(following)
         const content = withPictures(contentWith(code), pictures, pictures => ({[FIELD]: {...contentWith(code)[FIELD], pictures}}))
         if (!replacing) unfinished.set(adding, id)
-        untold.set(which, {eventId: await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content}), version: await versionOf(id, code, after ?? null)})
+        untold.set(which, {eventId: await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content}), code, after: after ?? null})
       } else goOut(following)
-      const {eventId: sent, version} = untold.get(which)!
+      const {eventId: sent, code, after: named} = untold.get(which)!
       const isOvertaken = () => new Error('Someone else changed this chat’s extensions at the same moment. Yours was sent as a message, but the chat isn’t using it. Look at theirs first.')
       if (seen && JSON.stringify(await current(roomId)) !== JSON.stringify(seen)) throw isOvertaken()
       await point(roomId, id, sent)
       if (!known.get(roomId)?.list.some(extension => extension.id === id && extension.eventId === sent)) throw isOvertaken()
       if (!replacing) unfinished.delete(adding)
       untold.delete(which)
-      return {id, eventId: sent, addedBy: core.userId, version}
+      return {id, eventId: sent, addedBy: core.userId, version: await versionOf(id, code, named)}
     },
     remove: (roomId, id) => point(roomId, id, null),
   }

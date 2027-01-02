@@ -49,8 +49,8 @@ const until = (isSo: () => void) => vi.waitFor(async () => {
 })
 const button = (name: string) => [...page.querySelectorAll('button')].find(one => (one.getAttribute('aria-label') ?? one.textContent) === name)!
 const press = async (name: string) => {
-  passTime(SECOND_TAP_MS)
   await until(() => expect(button(name)?.disabled, name).toBe(false))
+  passTime(SECOND_TAP_MS)
   await act(async () => button(name).click())
   await settle()
 }
