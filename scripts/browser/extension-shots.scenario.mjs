@@ -92,7 +92,7 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
       step(`${name}: ${String(error.message).slice(0, 600)}`)
     }
   }
-  const button = name => page.getByRole('button', {name}).last()
+  const button = name => page.getByRole('button', {name}).or(page.getByRole('link', {name})).last()
   const figure = () => page.locator('.extension-pictures').last()
   await page.setViewportSize({width: 390, height: 844})
 
