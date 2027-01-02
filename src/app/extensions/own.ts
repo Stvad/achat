@@ -6,7 +6,7 @@ import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
 import {beginningOf, isSameName, readClaims, asBeforeSending} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
-import {inAllPlaces, insteadIdOf, type There, type Yes} from './agree'
+import {inAllPlaces, insteadIdOf, type Posted, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
 import {hasAgreedCode, hasNews, hasPlace, idOf, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, toStore, UNKNOWN, untold, type Copy, type Kept, type Known, type Previous} from './kept'
 import {createLooks} from './looks'
@@ -462,21 +462,26 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     return going
   }
 
-  /** What the person decides counts here at once. The other devices hear of it when they can. With `yes` it's for all places where they have one
-   *  with that name, in the same step. */
-  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, {keepFirst = false, yes, pictures}: {keepFirst?: boolean; yes?: Yes; pictures?: Copy['pictures']} = {}) => {
-    const known = copy.extensions.find(each => each.id === id)
-    const now = known ?? {id, ...UNKNOWN}
+  const decideAll = (make: () => readonly Kept[], id: string | null, code: Record<string, string>, {keepFirst = false, yes, pictures}: {keepFirst?: boolean; yes?: Yes; pictures?: Copy['pictures']}) => {
     waits = 0
     try {
-      const after = {...now, ...change(now)}
-      const all = known ? copy.extensions.map(each => (each.id === id ? after : each)) : [...copy.extensions, after]
+      const all = make()
       const extensions = yes ? inAllPlaces(all, yes, id) : all
       if (keepFirst) checkLength(extensions.map(plain))
       set({code: {...copy.code, ...code}, pictures: {...copy.pictures, ...pictures}, extensions}, keepFirst)
     } finally {
       void sync()
     }
+  }
+  /** What the person decides counts here at once. The other devices hear of it when they can. With `yes` it's for all places where they have one
+   *  with that name, in the same step. */
+  const decide = (id: string, change: (now: Kept) => Partial<Kept>, code: Record<string, string> = {}, options: {keepFirst?: boolean; yes?: Yes; pictures?: Copy['pictures']} = {}) => {
+    const known = copy.extensions.find(each => each.id === id)
+    const now = known ?? {id, ...UNKNOWN}
+    decideAll(() => {
+      const after = {...now, ...change(now)}
+      return known ? copy.extensions.map(each => (each.id === id ? after : each)) : [...copy.extensions, after]
+    }, id, code, options)
   }
   const on = (now: Kept) => ({offs: switchedOn(now)})
   /** Also if it's off already: someone may have turned it on elsewhere, and that can come later. */
@@ -627,10 +632,11 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** All that they have with this name, without what a chat surely has no more. */
   const named = (name: string) => copy.extensions.filter(each => hasAgreedCode(each) && isSameName(nameOf(each), name) && !(each.carried && isGone(each.carried)))
   /** A yes to this code for all places, with what the chats of the others have by now. `id` is where they said it, and `except` one that isn't touched. */
-  const forAll = async ({name, hash, from, at}: Pick<Yes, 'name' | 'hash' | 'from' | 'at'>, id: string | null, except?: string): Promise<Yes> => {
+  const forAll = async ({name, hash, from, at, posted = []}: Pick<Yes, 'name' | 'hash' | 'from' | 'at' | 'posted'>, id: string | null, except?: string): Promise<Yes> => {
     await learning
     const [asking, same] = [chat, new Map<string, {eventId: string; version: string}>()]
-    const others = named(name).flatMap(each => (each.carried && each.id !== id && each.id !== except && isOn(each) && !isSameVersion(each.hash, hash) ? [each.carried] : []))
+    const isPosted = ({roomId, id}: Carried) => posted.find(each => each.roomId === roomId && each.extension.id === id)
+    const others = named(name).flatMap(each => (each.carried && !isPosted(each.carried) && each.id !== id && each.id !== except && isOn(each) && !isSameVersion(each.hash, hash) ? [each.carried] : []))
     if (asking && others.length) {
       const look = async (carried: Carried) => {
         if (!inOpened(carried)) await lookIn(carried.roomId)
@@ -641,11 +647,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       await within(LOOKED_WITHIN_MS, Promise.allSettled(others.map(look)), 'The server doesn’t answer.').catch(() => {}) // then theirs takes the place of what's there
     }
     const there = (carried: Carried): There => {
+      const sent = isPosted(carried)
+      if (sent) return {is: 'same', extension: sent.extension, version: sent.version} // whatever the chat has told of it so far
       const [now, found] = [inOpened(carried) ?? inHeard(carried), same.get(idOf(carried.roomId, carried))]
       if (now) return found?.eventId === now.eventId ? {is: 'same', extension: now, version: found.version} : {is: 'other'}
       return {is: idsIn(carried.roomId)?.includes(carried.id) ? 'other' : isGone(carried) ? 'gone' : 'unknown'}
     }
-    return {name, hash, from, at, there, device: copy.device, isSame: other => isSameVersion(other, hash), isNamed: each => each.id !== except && isSameName(nameOf(each), name)}
+    posted.forEach(({roomId, extension}) => toCopy.add(idOf(roomId, extension)))
+    return {name, hash, from, at, there, posted, device: copy.device, isSame: other => isSameVersion(other, hash), isNamed: each => each.id !== except && isSameName(nameOf(each), name)}
   }
   /** Something that they say of one that they have, about the version that it has. If they have another one elsewhere, that's a yes to this one there, too. At once
    *  if not. */
@@ -666,8 +675,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one,
    *  as it was on the screen (`onto`): another device can have removed it or changed where it counts. With `isOff`, it's there but
    *  doesn't run. It's a yes for all places where they have one with this name.
-   *  Without `pictures`, those of the one before stay, as what they are. */
-  const put = async ({name, source, rooms, from = null, isOff = false, pictures}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']; isOff?: boolean; pictures?: readonly ExtensionPicture[]}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>, except?: string) => {
+   *  Without `pictures`, those of the one before stay, as what they are. `posted` are chats that they've sent this version to. */
+  const put = async ({name, source, rooms, from = null, isOff = false, pictures, posted}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']; isOff?: boolean; pictures?: readonly ExtensionPicture[]; posted?: readonly Posted[]}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>, except?: string) => {
     if (!name || !source.trim()) throw new Error('There’s no code here, or it has no name.')
     checkLength(source)
     checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
@@ -675,7 +684,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const had = copy.extensions.find(each => each.id === id)
     const shown = pictures ?? (had ? await within(PICTURES_MS, picturesOf(had), 'That took too long.').catch(() => []) : [])
     await withCopy(source, async (hash, address) => {
-      const yes = await forAll({name, hash, from, at}, id, except)
+      const yes = await forAll({name, hash, from, at, posted}, id, except)
       if (onto && copy.extensions.find(each => each.id === id)?.changes !== onto.changes) throw new Error(CHANGED)
       decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, stuckIn: now.stuckIn === hash && !isOff ? null : now.stuckIn, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
         {keepFirst: true, yes, pictures: {[hash]: pictures || had?.hash === hash ? shown : asEarlier(shown)}})
@@ -808,6 +817,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Whether the other devices don't know yet of something that was decided here. */
     isUntold: () => copy.extensions.length > 0 && (asking() !== null || account() === undefined || isAhead(account()!)),
     put,
+    /** A yes to code that the person was shown, for all places where they have one with its name. It's on and off where it was. `put` says it for one of their own. */
+    putInAll: ({name, source, from, pictures, posted}: {name: string; source: string; from: OwnExtension['from']; pictures?: readonly ExtensionPicture[]; posted: readonly Posted[]}): Promise<void> => withCopy(source, async (hash, address) => {
+      const yes = await forAll({name, hash, from, at: crypto.randomUUID(), posted}, null)
+      const shown = pictures ?? copy.pictures[hash]
+      decideAll(() => copy.extensions, null, {[hash]: address}, {keepFirst: true, yes, pictures: shown && {[hash]: shown}})
+    }),
     /** What `goBack` brings back, if its code is here. */
     previous: (id: string): Pick<Previous, 'hash' | 'from' | 'wasOff'> | null => previousOf(id),
     /** Puts the version before in the place of the one that's there, which is the one before then. It's off if it was. */

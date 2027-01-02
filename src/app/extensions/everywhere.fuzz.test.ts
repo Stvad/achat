@@ -10,7 +10,7 @@ const ROOMS = ['!a:x', '!b:x'] as const
 /** Capitals make no difference. */
 const SOURCES = ['a', 'b', 'c', 'd'].map(letter => `/** @name ${letter < 'c' ? 'Poll' : 'POLL'} */ // ${letter}`)
 const step = fc.record({
-  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'rooms', 'back', 'choose', 'yes', 'yes', 'yes', 'no', 'keep', 'allow', 'allow', 'share', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
+  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'rooms', 'back', 'choose', 'yes', 'yes', 'yes', 'no', 'keep', 'allow', 'allow', 'share', 'update', 'update', 'update', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
   device: fc.nat(1), room: fc.nat(1), source: fc.nat(3), isEverywhere: fc.boolean(),
 })
 
@@ -95,6 +95,14 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         const sent = post(room, shared)
         server.carried.set(roomId, [sent])
         await say(() => ofRooms.turnOn(roomId, sent, shared, {version: `version ${sent.eventId}`, isNext: true}), [roomId])
+      } else if (act === 'update') {
+        // Sent to one chat or both, as long as they have one. The page hears of it only afterwards.
+        const sent = ROOMS.flatMap((each, at) => ((at === room || isEverywhere) && inRoom[at] ? [{roomId: each, extension: post(at, source)}] : [])).map(each => ({...each, version: `version ${each.extension.eventId}`}))
+        sent.forEach(({roomId, extension}) => server.carried.set(roomId, [extension]))
+        agreed.add(source)
+        const about = {name: source.includes('POLL') ? 'POLL' : 'Poll', source, posted: sent}
+        const isOff = !!mine && !own.isOn(mine)
+        await say(() => (mine ? own.put({...about, rooms: mine.rooms, isOff}, mine.id, mine) : own.putInAll({...about, from: null})), [])
       } else if (act === 'allow') {
         const shown = there && server.inRoom.get(there.eventId)
         if (shown) await ofRooms.taking.allow(roomId, there, {source: shown, version: `version ${there.eventId}`, people: ['@bob:x']}).catch(() => {})

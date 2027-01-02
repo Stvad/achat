@@ -8,6 +8,12 @@ type Carried = NonNullable<OwnExtension['carried']>
 /** What a chat has in the place of the one that they have there. `same` if it names exactly the code that they said yes to, `unknown` if nobody could say whether
  *  it still has one. */
 export type There = {is: 'same'; extension: Pick<RoomExtension, 'eventId'>; version: string} | {is: 'other' | 'gone' | 'unknown'}
+/** What they've just sent to a chat, which has it now. */
+export interface Posted {
+  roomId: string
+  extension: Pick<RoomExtension, 'id' | 'eventId'>
+  version: string
+}
 /** A yes to exactly this code, which the person has looked at, now or when they agreed to it before. */
 export interface Yes {
   name: string
@@ -19,6 +25,8 @@ export interface Yes {
   /** Whether that's the same code, apart from what sending adds. */
   isSame: (hash: string) => boolean
   there: (carried: Carried) => There
+  /** The chats that have got it from them. */
+  posted?: readonly Posted[]
   /** This device's name, for what's switched off. */
   device: string
 }
@@ -29,14 +37,30 @@ export const insteadIdOf = (carried: Pick<Carried, 'roomId' | 'id'>) => `instead
 /** One that only an older list brought waits until they've decided about it. */
 const isOnThere = (extension: Kept) => isOn(extension) && hasAgreedCode(extension) && !extension.unseen
 
+/** What a chat has got from them has that version for them, too. It's on and off there as it was. Where they hadn't decided, it's on if their own one works there, and
+ *  otherwise they're asked as about any other. */
+const withPosted = (all: readonly Kept[], {name, from, hash, isNamed, isSame, device, posted = []}: Yes): readonly Kept[] => posted.reduce((all, {roomId, extension: {id, eventId}, version}) => {
+  const itsId = idOf(roomId, {id})
+  const before = all.find(each => each.id === itsId)
+  const isOwnThere = all.some(each => !each.carried && isOnThere(each) && (isSame(each.hash) || isNamed(each)) && (each.rooms?.includes(roomId) ?? true))
+  if (!before && !isOwnThere) return all
+  const now = before ?? {id: itsId, ...UNKNOWN}
+  const after: Kept = {
+    ...now, name, from, hash, at: '', carried: {roomId, id, eventId}, rooms: [roomId], version, kept: undefined, unseen: false, waits: null, changes: now.changes + 1,
+    offs: before && !isOnThere(before) ? switchedOff(before, device) : switchedOn(now), stuck: now.stuckIn === hash, previous: hasNews(now) ? now.previous : null,
+  }
+  return before ? all.map(each => (each === before ? after : each)) : [...all, after]
+}, all)
+
 /**
  * All of them after a yes. `id` is the one where they said it, which has that version already. What's on stays on, and what's off stays off.
  *
  * A chat's one can only be a version that the chat has. Where that's another one, theirs takes its place, as one of their own.
  */
-export const inAllPlaces = (all: readonly Kept[], {name, from, hash, at, isNamed, isSame, there, device}: Yes, id: string | null): readonly Kept[] => {
+export const inAllPlaces = (all: readonly Kept[], yes: Yes, id: string | null): readonly Kept[] => {
+  const {name, from, hash, at, isNamed, isSame, there, device} = yes
   const isMeant = (each: Kept) => each.id !== id && !isSame(each.hash) && isNamed(each)
-  const moved = all.map((each): Kept => {
+  const moved = withPosted(all, yes).map((each): Kept => {
     if (!isMeant(each)) return each
     const next = {...each, name, from, hash, changes: each.changes + 1, stuck: each.stuckIn === hash}
     if (!each.carried) return isThere(each) ? {...next, at, previous: previousFor(each, {hash, carried: null})} : each
