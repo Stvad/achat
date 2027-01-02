@@ -476,19 +476,50 @@ describe('a no that somebody says meanwhile', () => {
       await enter(page, ROOM, OTHER)
       pages.push([page.runs(ROOM), page.runs(OTHER), page.runs('!c:x')])
     }
-    return {phone, pages}
+    return {phone, tablet, pages}
   }
 
   it.each([
     ['in one chat', (page: Page) => page.extensions.turnOff(ROOM, inRoom(ROOM)), [SECOND]],
     ['to all of them', (page: Page) => page.own.removeAll('poll'), []],
   ])('counts for what takes the place of a chat’s, too: %s', async (_, say, inOther) => {
-    const {phone, pages} = await without(say)
+    const {phone, tablet, pages} = await without(say)
     expect(pages).toEqual([1, 2, 3].map(() => [[], inOther, [SECOND]]))
+    const again = await tablet.open()
+    await enter(again, ROOM, OTHER)
+    again.extensions.turnOff(ROOM, inRoom(ROOM))
+    await settle()
+    expect(again.runs(ROOM), 'also if it’s said again').toEqual([])
     const page = await phone.open()
     await page.own.turnOn(page.own.list().find(({id}) => id === INSTEAD)!)
     await settle()
     expect(page.runs(ROOM), 'until somebody who knows of it says yes').toEqual([SECOND])
+  })
+  it('counts also if what took its place was removed before, and another device is just bringing it back', async () => {
+    const {device: phone, page} = await inBoth()
+    await put(page, SECOND, ['!c:x'])
+    post(ROOM, SECOND, 2)
+    await enter(page, ROOM)
+    await yes(page, ROOM, SECOND, 2)
+    page.own.remove(INSTEAD)
+    await settle()
+    const tablet = account.createDevice()
+    await follow(await tablet.open())
+    const back = await phone.open()
+    await enter(back, ROOM)
+    account.server.online = false
+    await put(back, THIRD, ['!c:x'])
+    account.close()
+    const there = await tablet.open()
+    await enter(there, ROOM)
+    account.server.online = true
+    there.own.removeAll('poll')
+    await settle()
+    for (const device of [phone, tablet]) {
+      const now = await device.open()
+      await enter(now, ROOM)
+      expect(now.runs(ROOM)).toEqual([])
+    }
   })
   it('ends nothing if they turned it on again there', async () => {
     const {pages} = await without(async page => {

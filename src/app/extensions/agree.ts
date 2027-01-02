@@ -41,7 +41,9 @@ export const withOffsOfChats = (all: readonly Kept[], isNews: boolean): readonly
   const itsId = isOwn(each) && /^instead(?: \(\d+\))? of ([^]*)$/.exec(each.id)?.[1]
   const offs = Object.entries((itsId && all.find(({id}) => id === itsId)?.offs) || {}).flatMap(([device, [times, takenBack]]) => {
     const [there, [known, before]] = [`${device} there`, each.offs[`${device} there`] ?? [0, 0]]
-    return times > known ? [[there, [times, !isNews || takenBack === times ? times : before]] as const] : []
+    // One that's off or gone here was seen on by nobody, though another device may just be bringing it back.
+    const isKnown = isOn(each) && (!isNews || takenBack === times)
+    return times > known ? [[there, [times, isKnown ? times : before]] as const] : []
   })
   return offs.length ? {...each, offs: {...each.offs, ...Object.fromEntries(offs)}} : each
 })

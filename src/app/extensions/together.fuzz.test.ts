@@ -101,8 +101,9 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       else if (act === 'keep') {
         if (extensions.state(ROOM, carried()).kind !== 'changed' || !own.ofRooms.on().length) continue
         try { own.ofRooms.keep(ROOM, carried()) } catch { continue } // what came in an older list doesn't run before they've looked at it
-      } else if (act === 'put') await own.put({name: source, source, rooms: null}, id)
-      else if (!shown) continue
+      } else if (act === 'put') {
+        try { await own.put({name: source, source, rooms: null}, id) } catch { continue } // the same
+      } else if (!shown) continue
       else if (act === 'on') own.turnOn(shown, shown.hash)
       else if (act === 'off') own.turnOff(id)
       else if (act === 'remove') own.remove(id)

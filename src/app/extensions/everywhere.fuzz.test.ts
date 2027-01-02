@@ -146,6 +146,7 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         before.forEach((each, i) => { if (each.length) expect(after[i].length, `goes on in ${ROOMS[i]}`).toBe(1) })
       }
       await enter()
+      hear() // a version that came by itself also tells of what was said before
       const now = running()
       if (!isApart) expect(now.map(each => each.length > 1), 'one version, unless two devices decided apart').toEqual([false, false])
       for (const {is, roomId: where, knew} of heard[inUse]) if (is === 'no' && page.runs(where).length) {
