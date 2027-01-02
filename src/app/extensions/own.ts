@@ -713,9 +713,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     await withCopy(source, async (hash, address) => {
       const yes = await forAll({name, hash, from, at}, id, except)
       if (onto && copy.extensions.find(each => each.id === id)?.changes !== onto.changes) throw new Error(CHANGED)
-      const shown = pictures ?? copy.pictures[hash] ?? earlierOf(copy.extensions.find(each => each.id === id), from)
+      const shown = pictures ?? copy.pictures[hash] ?? earlierOf(copy.extensions.find(each => each.id === id), from) ?? [] // there are none, and that's known: `set` notes where those of all others are
       decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, stuckIn: now.stuckIn === hash && !isOff ? null : now.stuckIn, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
-        {keepFirst: true, yes, pictures: shown && {[hash]: shown}})
+        {keepFirst: true, yes, pictures: {[hash]: shown}})
     })
   }
   /** Of the version that they decided about, whatever the room names now. */

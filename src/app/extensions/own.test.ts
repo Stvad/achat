@@ -2652,6 +2652,19 @@ describe('pictures of one’s own', () => {
     expect(await own.pictures(shownIn({own}))).toEqual(pictures)
   })
 
+  it('hold up nothing where there are none: two with the same new code get to the account together', async () => {
+    const {own} = await account.createDevice().open()
+    account.server.online = false
+    await own.put(put('code'), 'one')
+    await own.put(put('code', ['!a:x']), 'two')
+    await settle()
+    account.server.online = true
+    await account.tell()
+    dispatchEvent(new Event('online'))
+    await settle()
+    expect([account.server.code.size, own.isUntold()]).toEqual([2, false])
+  })
+
   it('aren’t cleared away with the version before as long as this device couldn’t ask for them', async () => {
     const {pictures, phone, tablet} = await withPictures()
     tablet.stored.forEach((value, key) => tablet.stored.set(key, value.replace(/"pictures":\{.*?\]\}/, '"pictures":{}')))
@@ -2674,7 +2687,7 @@ describe('pictures of one’s own', () => {
     const {own} = await tablet.open()
     await own.put({...put('2', ['!a:x']), from: bob}, 'two')
     await settle()
-    expect([...account.server.pictures.values()]).toEqual([pictures, pictures])
+    expect([...account.server.pictures.values()].filter(those => those.length)).toEqual([pictures, pictures])
     await own.put({...put('2'), from: bob}, 'one')
     expect(await own.pictures(shownIn({own})), 'nor are they of an earlier version then').toEqual(pictures)
   })
