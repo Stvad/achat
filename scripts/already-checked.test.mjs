@@ -14,7 +14,7 @@ beforeEach(() => {
   github = {
     [`compare/${LIVE}...merged`]: {status: 'ahead', files: [{filename: 'src/features/emoji.css', status: 'modified'}, {filename: 'scripts/browser/emoji.scenario.mjs', status: 'added'}]},
     'actions/workflows/check.yml/runs?head_sha=merged&per_page=100': list(),
-    'git/commits/merged': {message: 'Bigger emoji (#7)\n\nAsked for in the group chat.', tree: {sha: 'tree'}, parents: [{sha: 'before'}]},
+    'git/commits/merged': {message: 'Merge Bigger emoji (#7)\n\nAsked for in the group chat.', tree: {sha: 'tree'}, parents: [{sha: 'before'}, {sha: 'head'}]},
     'pulls/7': {number: 7, merge_commit_sha: 'merged', head: {sha: 'head', ref: 'claude/emoji', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'}},
     'git/commits/head': {tree: {sha: 'tree'}},
     'compare/before...head': {status: 'ahead'},
@@ -41,8 +41,8 @@ describe('a deploy checks again', () => {
     expect(await why()).toBeNull()
   })
 
-  it('nor when it was merged from the Mac, with a commit that keeps its history', async () => {
-    github['git/commits/merged'].parents.push({sha: 'head'})
+  it('nor when it was merged as one commit', async () => {
+    github['git/commits/merged'].parents.pop()
     expect(await why()).toBeNull()
   })
 
@@ -72,7 +72,7 @@ describe('a deploy checks again', () => {
     ['it was only ever a draft', () => (github[RUNS] = list(run({conclusion: 'skipped'})))],
     ['something else was merged since the branch took main in', () => (github['compare/before...head'].status = 'diverged')],
     ['merging gave other code than the branch had', () => (github['git/commits/merged'].tree = {sha: 'other'})],
-    ['the commit doesn’t follow what was there before', () => (github['git/commits/merged'].parents = [{sha: 'older'}])],
+    ['the commit doesn’t follow what was there before', () => (github['git/commits/merged'].parents = [{sha: 'older'}, {sha: 'head'}])],
     ['the commit names no pull request', () => (github['git/commits/merged'].message = 'Bigger emoji')],
     ['the commit names one that it didn’t come from', () => (github['pulls/7'].merge_commit_sha = 'another')],
     ['the pull request went elsewhere', () => (github['pulls/7'].base = {ref: 'other'})],

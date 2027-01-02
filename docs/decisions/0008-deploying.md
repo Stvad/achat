@@ -16,7 +16,19 @@ GitHub lets only two in: the lead's key on the owner's Mac, and an app whose key
 
 The message in the chat and the page say what a change touches: the checks themselves, for one, because such a change can make them pass, or the tools that deploy (`AREAS` in `touched.ts`).
 
-What a change does is read from a merge into today's `main`, not from comparing branches: a branch can have a history that makes a comparison leave something out. Our app makes that merge on a branch of its own, `claude-preview/…`, and removes it at once. GitHub prepares one too, but goes on showing an old one after `main` has moved. And it's merged as one commit, so that no session's own history becomes part of `main`.
+What a change does is read from a merge into today's `main`, not from comparing branches: a branch can have a history that makes a comparison leave something out. Our app makes that merge on a branch of its own, `claude-preview/…`, and removes it at once. GitHub prepares one too, but goes on showing an old one after `main` has moved.
+
+**A merge keeps the commits of the branch** (the owner chose that on 2027-01-01), as `pnpm merge` always did. Before, our app made one commit of each pull request, and whatever was built on the same commits no longer fitted. One commit had two uses, and now something else sees to them:
+
+- **No session's history in `main`.** With it, a comparison of branches can more easily hide what a merge undoes, or show it among lines that `main` never had. So nobody can approve what GitHub's page doesn't show just as the merge above does it, with the three lines around (`isOnPage`, tried with real Git in `worker/claude/history.test.ts`). Then the branch has to take in the newest `main` first.
+- **No words that GitHub obeys.** With `[skip ci]` in any commit of a push, [no workflow starts](https://github.blog/changelog/2021-02-08-github-actions-skip-pull-request-and-push-workflows-with-skip-ci/), so nothing goes live. A branch with such a commit, or with more than GitHub lists (250), still goes in as one.
+
+The price:
+
+- What a session committed and took out again stays in the history of `main`, and the page for merging doesn't show it.
+- “Fixes #12” in any commit closes that issue.
+- Another open pull request counts as merged if the branch has its commits, at GitHub and in the chat, even if the branch left out what they changed.
+- After a revert, merging the branch again brings nothing back. Revert the revert.
 
 **The owner can approve while the checks still run** (they chose that on 2026-12-26). It's kept, and the change merges once they've passed. No check is left out.
 
@@ -43,7 +55,7 @@ What a change does is read from a merge into today's `main`, not from comparing 
 - **The key** belongs to an environment that GitHub opens only for `main`. A pull request, a stranger's included, runs without any key, and so does a workflow on another branch.
 - **Never backwards.** A session may start workflows, and repeating an old run would bring an old version back. So a repeated run does nothing, and a run uploads only if its commit is the newest or contains the one that's live. Being the newest isn't asked of all: while merges come one after another, no run would be it by the time it's done.
 - **One at a time.** A run that checks isn't cancelled for a newer one, which waits. Of several that wait, GitHub keeps the newest.
-- **To stop a bad merge, cancel its deploy, then merge the revert.** Be quick: without a second check it's live in about a minute and a half. The revert alone waits until the bad one has been checked, and that one goes live in between.
+- **To stop a bad merge, cancel its deploy, then merge the revert** (`git revert -m 1 <merge>`). Be quick: without a second check it's live in about a minute and a half. The revert alone waits until the bad one has been checked, and that one goes live in between.
 - **The files of earlier versions aren't kept** (decided 2026-12-26). An achat that stays open can then miss a part that it hasn't loaded yet. The service worker notices that whoever asks for the part, unless the page was loaded without it, and achat offers to reload. Of the parts loaded late, only the list of emoji changed its name in the last 30 versions, and that one is loaded early. Keeping files would add 1.1 MB per version: five versions cover some hours of a busy day. Two weeks at 18 deploys a day would be about 270 MB, which every deploy would have to fetch first.
 - **A new engine comes one start later** (decided 2026-12-26), because people would wait for it, 40 seconds at 1.6 Mbit/s. The version before runs on meanwhile, for ten days at most, or not at all if it's urgent ([engine/README.md](../../engine/README.md#how-a-new-engine-reaches-a-device)). An older version already had to work beside a newer server, because an open achat can be weeks old.
 - **From the Mac, `pnpm merge <number>` does all of it** (`scripts/merge.mjs`): waits for the pull request's check, merges, and watches until it's live. If `main` has moved since that check, GitHub checks both together first, on a branch that's removed again. It runs none of the change on the Mac and touches no checkout, whatever is open there. `--dry-run` only says what it would do.
