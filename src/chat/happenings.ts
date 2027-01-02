@@ -3,7 +3,7 @@ import type {Happening, HappeningPerson} from './api'
 import {tellApart} from './lookalike'
 import {nameOf} from './names'
 import {possibleTime} from './time'
-import {plainLine} from './words'
+import {cutShort, plainLine} from './words'
 
 const MEMBERSHIPS: Partial<Record<MembershipChangeView, Happening['kind']>> = {
   joined: 'joined', invitation_accepted: 'joined', left: 'left', kicked: 'removed', banned: 'banned', kicked_and_banned: 'banned',
@@ -43,9 +43,7 @@ const DOUBLED = /['’‘‛＇`´ʼʻʹˈˊˋ′‵׳](?:\p{Default_Ignorable_C
  *  their own, nor end the quotes that they're shown in. Null if there's nothing to see. */
 const shortened = (name: string | null, longest: number): string | null => {
   const line = plainLine(name ?? '')?.replace(OPENING, '‘').replace(CLOSING, '’').replace(DOUBLED, '’')
-  if (!line) return null
-  const chars = [...line]
-  return chars.length > longest ? `${chars.slice(0, longest).join('').trimEnd()}…` : line
+  return line ? cutShort(line, longest) : null
 }
 
 /** Everybody in these, by what they're called now. */

@@ -100,7 +100,7 @@ it('says nothing about an edit of a message that told everyone already', async (
 it('lets @room stand out only from someone who may tell everyone, also when it’s loud for another reason', async () => {
   const [{Component}] = runtime.read(messageRenderersFacet)
   const standsOut = async (senderId: string, highlighted = true) => {
-    const message = {id: '1', roomId: '!r', senderId, kind: 'm.text', body: '', highlighted, content: {html: 'Me, <span data-mx-room-mention="true">@room</span>'}} as unknown as Message
+    const message = {id: '1', roomId: '!r', senderId, kind: 'm.text', body: '', highlighted, linkPreviews: [], content: {html: 'Me, <span data-mx-room-mention="true">@room</span>'}} as unknown as Message
     const chat = chatWith({may: ['@ann:x']})
     await act(async () => root.render(<AppProvider key={senderId + highlighted} chat={chat} runtime={runtime}><Component message={message} /></AppProvider>))
     expect(page.textContent).toContain('@room')
