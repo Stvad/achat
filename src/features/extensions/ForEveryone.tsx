@@ -2,12 +2,13 @@ import {useState} from 'react'
 import {useAsk, type Question} from '@/app/ask'
 import {useStill, useWholeChat} from '@/app/context'
 import {useAttempt} from '../useAttempt'
+import * as texts from './texts'
 import {useForEveryone} from './useCodes'
 
 const whetherToOpen = (name: string): Question => ({
-  title: `Let everyone in “${name}” share and change extensions?`,
-  about: ['That includes people who join later. They can also replace extensions here, or remove them for everyone.', 'Each person still decides what runs for them.'],
-  yes: 'Allow',
+  title: texts.askEveryoneMay(name),
+  about: [texts.askEveryoneMayMeans, texts.eachStillDecides],
+  yes: texts.allow,
 })
 
 /** Only for those who may decide it. */
@@ -30,8 +31,8 @@ export const ForEveryone = ({roomId}: {roomId: string}) => {
   return (
     <div className="for-everyone">
       <label className="switch"><input type="checkbox" checked={isOn} disabled={busy} onChange={({target: {checked}}) => void decide(checked)} />
-        Everyone here can share and change extensions</label>
-      <p className="quiet">{isOn ? 'That includes replacing and removing the ones here. Each person still decides what runs for them.' : 'Right now only people whose role allows it can, such as admins.'}</p>
+        {texts.everyoneMay}</label>
+      <p className="quiet">{isOn ? texts.everyoneMayMeans : texts.onlySomeMay}</p>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )

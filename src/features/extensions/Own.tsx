@@ -15,13 +15,14 @@ import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
 import {Answering} from './Answering'
 import {ChangeForWhom, Where} from './ForWhom'
-import {aboutTheirs, Code, CodeField, Danger, Heading, isInUse, LOOK, lookHref, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
+import {aboutTheirs, Code, CodeField, Danger, Heading, isInUse, LOOK, lookHref, Named, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose} from './Shown'
 import {Offer} from './Offer'
 import {Send} from './Send'
 import {Back} from './Back'
 import {ASKED, mineOf, Review, type Proposal} from './Review'
 import {EndsThen} from './Update'
 import {inTime, SOON_MS} from './inTime'
+import * as texts from './texts'
 import {useHavingOther, useKnownRooms} from './useCodes'
 import {Pictures} from './Pictures'
 import {AllThatCame, AsksNow} from './Taking'
@@ -52,13 +53,13 @@ const UNTOLD_MS = 3000
 export const Untold = () => {
   const {readable, isUntold, asking} = useOwn()
   const isLate = useStill(useLasting(isUntold, UNTOLD_MS))
-  return isUntold && isLate && <p className="quiet untold">{asking ? 'This device doesn’t use your extensions yet. What you change here stays on this device.' : readable ? 'Your other devices don’t have your latest changes yet. achat sends them as soon as it can.'
-    : 'For now, what you change here stays on this device. Your other devices get it once achat is online and you’ve entered your recovery key here, in Settings under “Recovery”.'}</p>
+  return isUntold && isLate && <p className="quiet untold">{asking ? texts.notFollowing : readable ? texts.notToldYet
+    : texts.notToldWithoutKey}</p>
 }
 
 const OfRoom = ({roomId}: {roomId: string}) => {
   const {nameOf} = useRoomNames()
-  return <p className="quiet">Only in <Theirs text={nameOf(roomId)} />, where each person decides whether to turn it on</p>
+  return <p className="quiet"><Theirs text={texts.onlyInShared(nameOf(roomId))} /></p>
 }
 
 /** One of their own, in one of the places where they have it. */
@@ -86,8 +87,8 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, nth, onReplac
   useEffect(() => { if (isNew) void show() }, [isNew, hash])
   return (
     <section>
-      <h4>{rooms ? <Theirs text={rooms.map(nameOf).join(', ')} /> : 'Everywhere in achat'}{nth}</h4>
-      <p role="status">{WORDS[state.kind]}</p>
+      <h4>{rooms ? <Theirs text={rooms.map(nameOf).join(', ')} /> : texts.everywhereInAchat}{nth}</h4>
+      <p role="status">{texts.states[state.kind]}</p>
       <Notes state={state} />
       {hasRun && <StillRuns isNewer={isOn} />}
       <Whose from={from} isAdded />
@@ -97,14 +98,14 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, nth, onReplac
       {code !== null && <Code source={code} isFolded={isNew} mayFold />}
       {code !== null && <CodeId source={code} />}
       <Progress transfer={transfer} />
-      {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} {large !== null && <button className="chip" disabled={busy} onClick={() => void show(large)}>Download</button>}</p>}
+      {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} {large !== null && <button className="chip" disabled={busy} onClick={() => void show(large)}>{texts.download}</button>}</p>}
       <div className="choices">
-        {(isOn || !isAsking) && <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>}
-        {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all my devices</button>}
-        {code === null && <button className="chip" disabled={busy} onClick={() => void show()}>Show code</button>}
-        <button className="chip" disabled={busy} onClick={() => void edit()}>Edit the code</button>
+        {(isOn || !isAsking) && <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? texts.turnOff : texts.turnOn}</button>}
+        {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>{texts.turnOffOnAll}</button>}
+        {code === null && <button className="chip" disabled={busy} onClick={() => void show()}>{texts.showCode}</button>}
+        <button className="chip" disabled={busy} onClick={() => void edit()}>{texts.editCode}</button>
         <Back id={id} />
-        <button className="chip" disabled={busy} onClick={() => setSending(true)}>Send a copy</button>
+        <button className="chip" disabled={busy} onClick={() => setSending(true)}>{texts.sendACopy}</button>
       </div>
       {own.previous(id) && <EndsThen id={id} isBack />}
       {sending && <Send name={name} pictures={pictures} load={() => own.code(hash)} onClose={() => setSending(false)} />}
@@ -139,27 +140,27 @@ const Asked = ({list}: {list: OwnExtensionList}) => {
   useEffect(() => void look(), [])
   return (
     <div className="asked" id={ASKED}>
-      <h3>Use your extensions on this device too?</h3>
-      <p><b>{own.hasFollowed() ? 'Your list of extensions was reset, so this device asks again.' : 'Each device asks this once.'}</b> If you say yes, this device gets all of these, and from then on everything you change on any of your devices. {own.hasFollowed() ? 'Until you decide, what’s on here stays on.' : 'Until then it runs only what you’ve turned on here.'}</p>
-      <p>achat can’t check whether the server shows your latest list. If one is missing, or is on that shouldn’t be, look at your other device first.</p>
+      <h3>{texts.askUseHere}</h3>
+      <p><b>{own.hasFollowed() ? texts.asksAgain : texts.asksOnce}</b> {texts.yesMeansAll} {own.hasFollowed() ? texts.staysOnUntilDecided : texts.onlyWhatIsOnHere}</p>
+      <p>{texts.maybeNotLatest}</p>
       {list.items.map(extension => ({...extension, isOn: own.isOn(extension), whose: own.takesFrom(extension)})).map(({id, carried, name, from, rooms, isOn, whose}) => (
         <section key={id}>
-          {carried && !codes?.has(id) ? <h3>An extension</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
+          {carried && !codes?.has(id) ? <h3>{texts.anExtension}</h3> : <Named name={carried ? readClaims(codes!.get(id)!).name ?? '' : name} />}
           {carried ? <OfRoom roomId={carried.roomId} /> : <Where rooms={rooms} mayBeNoticed />}
           <Whose from={from} isAdded />
-          {!isOn && <p>{WORDS.off}</p>}
-          {isOn && whose && <p><b>New versions by <Theirs text={whose.join(', ')} /> run without asking you, before you’ve seen them.</b></p>}
-          {codes?.has(id) ? <Code source={codes.get(id)!} isFolded /> : <p className="quiet">{busy ? <>Loading its code…{getting === id && <Progress transfer={transfer} />}</> : <>{failures.get(id)?.message} It stays off here until you’ve seen its code. <button className="chip" onClick={() => {
+          {!isOn && <p>{texts.states.off}</p>}
+          {isOn && whose && <p><b><Theirs text={texts.runsNewVersionsBy(whose.join(', '))} /></b></p>}
+          {codes?.has(id) ? <Code source={codes.get(id)!} isFolded /> : <p className="quiet">{busy ? <>{texts.loadingCode}{getting === id && <Progress transfer={transfer} />}</> : <>{failures.get(id)?.message} {texts.staysOffUntilSeen} <button className="chip" onClick={() => {
             const why = failures.get(id)
             void (why instanceof Larger ? look(id, why.size) : look())
-          }}>{failures.get(id) instanceof Larger ? 'Download' : 'Try again'}</button></>}</p>}
+          }}>{failures.get(id) instanceof Larger ? texts.download : texts.tryAgain}</button></>}</p>}
         </section>
       ))}
       <Danger />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        {own.isPutOff() ? <span /> : <button className="secondary" disabled={busy} onClick={() => void attempt(async () => own.putOff(list))}>Not on this device</button>}
-        <button className="primary" disabled={busy || !codes} onClick={() => void attempt(() => own.accept(list, new Set(codes!.keys())))}>Use them here too</button>
+        {own.isPutOff() ? <span /> : <button className="secondary" disabled={busy} onClick={() => void attempt(async () => own.putOff(list))}>{texts.notHere}</button>}
+        <button className="primary" disabled={busy || !codes} onClick={() => void attempt(() => own.accept(list, new Set(codes!.keys())))}>{texts.useHereToo}</button>
       </div>
     </div>
   )
@@ -173,22 +174,22 @@ const isNowhereElse = ({from, ...unsent}: Partial<Unsent>) => isWritten(unsent) 
 /** What is lost with code that somebody wrote and hasn't added. */
 const whatWaits = ({source, from}: Pick<Unsent, 'source' | 'from'>) => {
   const name = nameIn(source)
-  if (from && from.original === source) return `${name ? `“${name}”` : 'An extension'} isn’t added yet, and the chat it’s from has lost its code. It’s gone then.`
-  const which = name ? `“${name}”` : from ? 'an extension' : 'code for an extension'
-  return `You’ve ${from ? 'changed' : 'written'} ${which} and haven’t added it yet. ${from ? 'Your changes are' : 'What you wrote is'} lost then.`
+  if (from && from.original === source) return texts.lostWithItsChat(name ? `“${name}”` : texts.anExtension)
+  const which = name ? `“${name}”` : from ? texts.extensionWithoutName : texts.codeForAnExtension
+  return from ? texts.changesAreLost(which) : texts.writtenIsLost(which)
 }
 /** In place of code that waits, which is on the same page. `unread` is what can't be read from the device. */
 const mayTakeItsPlace = async (waiting: Unsent | 'unread', next: string): Promise<Answer> => {
   const other = nameIn(next)
   if (waiting === 'unread') return choose({
-    title: other ? `Open “${other}” instead of the code that you haven’t added yet?` : 'Open this code instead of the one that you haven’t added yet?',
-    about: ['achat can’t read that right now, so it can’t show you what it is. It’s lost then.'], yes: other ? `Open ${other}` : 'Open this one', isForGood: true,
+    title: other ? texts.askOpenInsteadOfUnread(other) : texts.askOpenNamelessInsteadOfUnread,
+    about: [texts.unreadIsLost], yes: other ? texts.openOne(other) : texts.openThisOne, isForGood: true,
   })
   const mine = nameIn(waiting.source)
   const areNamed = !!other && !!mine && other !== mine
   return choose({
-    title: areNamed ? `Open “${other}” instead of “${mine}”?` : other ? `Open this “${other}” instead of yours?` : 'Open this code instead of yours?', about: [whatWaits(waiting)],
-    yes: areNamed ? `Open ${other}` : 'Open this one', no: areNamed ? `Go on with ${mine}` : 'Go on with yours', isForGood: true,
+    title: areNamed ? texts.askOpenInstead(other, mine) : other ? texts.askOpenSameInstead(other) : texts.askOpenNamelessInstead, about: [whatWaits(waiting)],
+    yes: areNamed ? texts.openOne(other) : texts.openThisOne, no: areNamed ? texts.goOnWith(mine) : texts.goOnWithYours, isForGood: true,
   })
 }
 
@@ -236,7 +237,7 @@ const Add = ({unsent, onChange, onKept, onDone}: {unsent: Unsent; onChange: (uns
     setLooking(true)
   }
   const look = () => attempt(async () => {
-    if (!name) throw new Error(NO_NAME)
+    if (!name) throw new Error(texts.codeNeedsName)
     checkSize(source)
     setLooking(true)
   })
@@ -251,12 +252,12 @@ const Add = ({unsent, onChange, onKept, onDone}: {unsent: Unsent; onChange: (uns
   if (looking) return <Review name={name!} proposal={unsent} isSent={isSent} onEdit={change} back={isSent ? null : () => setLooking(false)} onLeave={cancel} onChange={onChange} onKept={onKept} onDone={onDone} onShared={() => onDone(null)} />
   return (
     <section key="write">
-      <Heading isNext>{replacing || unsent.from ? 'Edit the code' : 'Add an extension'}</Heading>
+      <Heading isNext>{replacing || unsent.from ? texts.editCode : texts.addAnExtension}</Heading>
       <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, isUntouched: undefined, ...(changed.trim() ? {from: unsent.from && {...unsent.from, isEdited: true}} : {from: undefined})})} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        <button className="secondary" onClick={unchanged ? keepAsItWas : cancel}>{!unchanged ? 'Cancel' : source === unchanged.source ? 'Back' : 'Undo my changes'}</button>
-        <button className="primary" disabled={!source.trim()} onClick={() => void look()}>Next</button>
+        <button className="secondary" onClick={unchanged ? keepAsItWas : cancel}>{!unchanged ? texts.cancel : source === unchanged.source ? texts.back : texts.undoChanges}</button>
+        <button className="primary" disabled={!source.trim()} onClick={() => void look()}>{texts.next}</button>
       </div>
     </section>
   )
@@ -277,13 +278,13 @@ const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
   return (
     <section>
       <h4><Theirs text={nameOf(roomId)} /></h4>
-      <p role="status">{state.kind === 'starting' ? WORDS.on : statusOf(state)}</p>
+      <p role="status">{state.kind === 'starting' ? texts.states.on : statusOf(state)}</p>
       <Notes state={theirs} />
-      <p className="quiet">In <Theirs text={nameOf(roomId)} />, shared with everyone there.{['on', 'own', 'starting'].includes(theirs.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ' Replies by itself there.'}{own.ofRooms.taking.people(roomId, carried) && ' Updates without asking.'}</p>
+      <p className="quiet"><Theirs text={texts.sharedWithEveryone(nameOf(roomId))} />{['on', 'own', 'starting'].includes(theirs.kind) && own.answers.rooms(own.ofRooms.worksAs(roomId, extension)).includes(roomId) && ` ${texts.repliesThere}`}{own.ofRooms.taking.people(roomId, carried) && ` ${texts.updatesWithoutAsking}`}</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="choices">
-        <button className="chip" aria-label={`${label}${label === 'Turn off' ? '' : label === 'No, thanks' ? ': leave off' : ':'} the extension from ${nameOf(roomId)}`} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>{label}</button>
-        <a className="chip" href={panelHref(roomId, PANEL)}>Open in <Theirs text={nameOf(roomId)} /></a>
+        <button className="chip" aria-label={texts.offIn(label, nameOf(roomId))} onClick={() => void attempt(async () => own.ofRooms.turnOff(roomId, extension))}>{label}</button>
+        <a className="chip" href={panelHref(roomId, PANEL)}><Theirs text={texts.openIn(nameOf(roomId))} /></a>
       </div>
     </section>
   )
@@ -320,20 +321,19 @@ const troubleOf = <Of extends Pick<OnePlace, 'kind'>>(places: readonly Of[]) => 
 /** Why it doesn't work where it's on, if that's so. */
 export const troubleIn = (places: readonly Pick<OnePlace, 'kind'>[]): string => {
   const trouble = troubleOf(places)
-  return trouble ? WORDS[trouble.kind] : ''
+  return trouble ? texts.states[trouble.kind] : ''
 }
 /** Where it works, and why it doesn't elsewhere. */
 export const saysWhere = (places: readonly OnePlace[], nameOf: (roomId: string) => string): string => {
   const on = places.filter(({kind}) => WORKING.includes(kind))
   const namesOf = (isShared: boolean) => listed([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
-  const [mine, shared] = [on.some(each => !each.rooms) ? 'everywhere' : namesOf(false) && `in ${namesOf(false)}`, namesOf(true)]
+  const [mine, shared] = [on.some(each => !each.rooms) ? texts.everywhere : namesOf(false) && texts.inChats(namesOf(false)), namesOf(true)]
   const trouble = troubleOf(places)
-  return [on.length > 0 && `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.`,
-    trouble ? `${on.length ? `${trouble.rooms ? `In ${listed(trouble.rooms.map(nameOf))}` : 'Everywhere'}: ` : ''}${WORDS[trouble.kind]}` : !on.length && WORDS[places[0].kind]].filter(Boolean).join(' ')
+  const wrong = trouble && texts.states[trouble.kind]
+  return [on.length > 0 && (mine && shared ? texts.onAndShared(mine, shared) : texts.onWhere(mine || texts.inChats(shared))),
+    !wrong ? !on.length && texts.states[places[0].kind] : !on.length ? wrong : trouble.rooms ? texts.troubleInChats(listed(trouble.rooms.map(nameOf)), wrong) : texts.troubleEverywhere(wrong)].filter(Boolean).join(' ')
 }
 
-/** From two on. */
-const NUMBERS = ['two', 'three', 'four']
 /** Tells two of their own apart that are for the same places. */
 const nthOf = (list: readonly OwnExtension[], {id, rooms}: OwnExtension) => {
   const alike = list.filter(each => JSON.stringify(each.rooms) === JSON.stringify(rooms))
@@ -348,8 +348,8 @@ export const WhichVersion = ({name, list, onChosen}: {name: string; list: readon
   if (versions.length < 2) return null
   const hasOneOwn = versions.filter(({carried}) => !carried).length === 1
   return (
-    <div className="asked" role="group" aria-label="Which version?">
-      <p><b>You have {NUMBERS[versions.length - 2] ?? versions.length} versions of this. Which one do you want?</b> Until you choose, each goes on where it is.</p>
+    <div className="asked" role="group" aria-label={texts.whichVersion}>
+      <p><b>{texts.askWhichVersion(versions.length)}</b> {texts.eachGoesOn}</p>
       <div className="choices">{versions.map(({id, hash, carried, rooms, from}, i) => (
         <button key={id} className="chip" disabled={busy} onClick={event => {
           dropSecondTap(event)
@@ -357,7 +357,7 @@ export const WhichVersion = ({name, list, onChosen}: {name: string; list: readon
             await own.agree(id, hash)
             onChosen?.(own.versionsOf(name).find(each => own.isSameVersion(each.hash, hash)) ?? versions[i]) // the one they pressed can be gone, if another has its places
           })
-        }}>{carried ? <><Theirs text={nameOf(carried.roomId)} />’s</> : hasOneOwn ? 'Yours' : rooms ? <>Yours in <Theirs text={rooms.map(nameOf).join(', ')} /></> : 'Yours, everywhere'}{!carried && nthOf(list, versions[i])}{dayOfMessage(from) !== null && `, from ${dayOfMessage(from)}`}</button>
+        }}>{carried ? <Theirs text={texts.theVersionIn(nameOf(carried.roomId))} /> : hasOneOwn ? texts.yourVersion : rooms ? <Theirs text={texts.yourVersionIn(rooms.map(nameOf).join(', '))} /> : texts.yourVersionEverywhere}{!carried && nthOf(list, versions[i])}{dayOfMessage(from) !== null && texts.fromDay(dayOfMessage(from)!)}</button>
       ))}</div>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
@@ -385,22 +385,22 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   })
   const havingOther = useHavingOther(instead.map(({carried, theirs: {hash}}) => ({carried, hash})))
   const remove = async () => {
-    const about = rooms.length ? 'It also stops for you in the chats where you have it. The others there keep it.' : 'It stops working for you. To have it again, you’d have to add it anew.'
-    if (await ask({title: `Remove “${plainly(name)}” from all your devices?`, about: [about], yes: 'Remove', isForGood: true})) await attempt(async () => own.removeAll(name))
+    const about = rooms.length ? texts.removeMeansInChats : texts.removeMeans
+    if (await ask({title: texts.askRemove(plainly(name)), about: [about], yes: texts.remove, isForGood: true})) await attempt(async () => own.removeAll(name))
   }
   return (
     <section>
       <Heading isNext={isNext}><button className="extension-line" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
-        <span>{name ? <>“<Theirs text={name} />”</> : 'An extension'}</span><small><Theirs text={saysWhere(places, nameOf)} /></small>
+        <span>{name ? <>“<Theirs text={name} />”</> : texts.anExtension}</span><small><Theirs text={saysWhere(places, nameOf)} /></small>
       </button></Heading>
       {isOpen && <div className="extension-places" {...settled}>
         {name && <WhichVersion name={name} list={list} />}
         {rooms.map(({id, carried}) => <AsksNow key={id} roomId={carried.roomId} id={carried.id} name={name} />)}
         {list.map(extension => <One key={extension.id} extension={extension} nth={nthOf(list, extension)} onReplace={source => onReplace(extension, source)} />)}
         {rooms.map(({id, carried}) => <InRoom key={id} carried={carried} />)}
-        {instead.filter(({carried}) => havingOther.includes(carried.roomId)).map(({carried, carried: {roomId, id}, theirs}) => <p key={`${roomId} ${id}`} className="quiet">“<Theirs text={nameOf(roomId)} />” has another version. {WORKING.includes(own.state(theirs.id).kind) ? 'Yours goes on there.' : aboutTheirs(own.state(theirs.id))} <a className="chip" href={lookHref(roomId, own.ofRooms.now(carried).eventId)}>See what changed</a></p>)}
+        {instead.filter(({carried}) => havingOther.includes(carried.roomId)).map(({carried, carried: {roomId, id}, theirs}) => <p key={`${roomId} ${id}`} className="quiet"><Theirs text={texts.hasAnother(nameOf(roomId))} /> {WORKING.includes(own.state(theirs.id).kind) ? texts.yoursGoesOnThere : aboutTheirs(own.state(theirs.id))} <a className="chip" href={lookHref(roomId, own.ofRooms.now(carried).eventId)}>{texts.seeWhatChanged}</a></p>)}
         {error && <p className="error" role="alert">{error}</p>}
-        {list.length > 0 && <div className="choices"><button className="chip" disabled={busy} onClick={() => void remove()}>Remove</button></div>}
+        {list.length > 0 && <div className="choices"><button className="chip" disabled={busy} onClick={() => void remove()}>{texts.remove}</button></div>}
       </div>}
     </section>
   )
@@ -425,7 +425,7 @@ export const OwnExtensions = ({argument}: {argument: string | null}) => {
   const [inUse, setInUse] = useState<Unsent | null>(null)
   const begin = async (started: Unsent) => {
     if (unsent === undefined) return
-    if (unsent && unsent !== inUse && isNowhereElse(unsent) && !(await ask({title: 'Start over with other code?', about: [whatWaits(unsent)], yes: 'Start over', isForGood: true}))) return
+    if (unsent && unsent !== inUse && isNowhereElse(unsent) && !(await ask({title: texts.askOtherCode, about: [whatWaits(unsent)], yes: texts.startOver, isForGood: true}))) return
     setNext(null)
     setNth(nth + 1)
     setUnsent(started)
@@ -446,14 +446,14 @@ export const OwnExtensions = ({argument}: {argument: string | null}) => {
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
       {unsent && !isKept && <NotKept />}
       {unsent === undefined && <StillWaiting {...waiting} />}
-      {add || <p>An extension is a small program that changes how achat looks and works. {asking ? 'What you turn on stays on this device until you’ve decided below.' : 'What you turn on here is on for you on all your devices.'}{!list.length && !inRooms.length && !asking && readable && ' You don’t have any yet.'}</p>}
+      {add || <p>{texts.whatItIs} {asking ? texts.staysHereUntilDecided : texts.onForAllDevices}{!list.length && !inRooms.length && !asking && readable && ` ${texts.youHaveNone}`}</p>}
       <AllThatCame />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
-      {unsent === null && <button className="secondary" autoFocus={next?.added === null} onClick={() => void begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
+      {unsent === null && <button className="secondary" autoFocus={next?.added === null} onClick={() => void begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>{texts.addAnExtension}</button>}
       {groups.map(group => <Line key={group.key} group={group} isNext={group.own.some(({id}) => id === (next ? next.added : argument))} onReplace={({id, rooms}, source) => void begin({source, replacing: id, rooms, isUntouched: true})} />)}
       <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>
-        {safe && list.some(own.isOn) && <p className="quiet">Your extensions may still change how notifications look.</p>}
+        {safe && list.some(own.isOn) && <p className="quiet">{texts.stillChangeNotifications}</p>}
         <Untold />
       </div>
     </div>
@@ -467,9 +467,9 @@ export const OwnSetting = () => {
   const on = inGroups(list, inRooms, own).filter(({own: ones, rooms}) => ones.some(({id}) => own.state(id).kind === 'on')
     || (!safe && rooms.some(({carried}) => isInUse(own.ofRooms.state(carried.roomId, own.ofRooms.now(carried)))))).length
   return (
-    <SettingsSection title="Extensions">
-      <p>Small programs that change how achat looks and works.{on > 0 && ` ${on} ${on === 1 ? 'is' : 'are'} on.`}</p>
-      <a className="chip" href={screenHref(SCREEN)}>{list.length + inRooms.length ? 'Open' : 'Add one'}</a>
+    <SettingsSection title={texts.extensions}>
+      <p>{texts.inSettings}{on > 0 && ` ${texts.howManyOn(on)}`}</p>
+      <a className="chip" href={screenHref(SCREEN)}>{list.length + inRooms.length ? texts.open : texts.addOne}</a>
     </SettingsSection>
   )
 }
@@ -482,8 +482,8 @@ export const OnlyHere = () => {
     <div aria-live="polite">
       {asking && !isPutOff && <Settled>
         <div className="asked">
-          <p><b>This is on only on this device for now,</b> because it doesn’t use your extensions yet.</p>
-          <a className="chip" href={screenHref(SCREEN)}>Review them</a>
+          <p><b>{texts.onlyHereForNow}</b> {texts.onlyHereBecause}</p>
+          <a className="chip" href={screenHref(SCREEN)}>{texts.reviewAll}</a>
         </div>
       </Settled>}
     </div>
@@ -492,5 +492,5 @@ export const OnlyHere = () => {
 
 export const OwnNotice = () => {
   const {own, asking, isPutOff} = useOwn()
-  return asking && !isPutOff && <a className="undecided-extension" href={screenHref(SCREEN)}>{own.hasFollowed() ? <>Your list of extensions was reset<b>Review it</b></> : <>Your extensions aren’t on this device yet<b>Review them</b></>}</a>
+  return asking && !isPutOff && <a className="undecided-extension" href={screenHref(SCREEN)}>{own.hasFollowed() ? <>{texts.listWasReset}<b>{texts.review}</b></> : <>{texts.notOnThisDevice}<b>{texts.reviewAll}</b></>}</a>
 }

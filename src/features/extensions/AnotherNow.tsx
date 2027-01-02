@@ -4,6 +4,7 @@ import {panelHref} from '@/app/route'
 import {useLasting} from '@/app/useLasting'
 import type {Message, RoomExtension} from '@/chat/api'
 import {isInUse, PANEL} from './Shown'
+import * as texts from './texts'
 
 /** A new version is sent first, and only then the chat is told that it has it. So what has just been sent isn't called another one right away. */
 const [JUST_SENT_MS, UNTIL_TOLD_MS] = [60_000, 5000]
@@ -42,5 +43,5 @@ export const AnotherNow = ({message, now}: {message: Message; now: RoomExtension
     }
   }
   const shown = useStill(now && isAnother ? stateOf(now) : null)
-  return shown && <p className="extension-version"><span>This chat uses another version.{shown.hasIt && ' You have that one.'}</span><a className="chip" href={panelHref(roomId, PANEL)}>{shown.isOpen ? 'Take a look' : 'Open'}</a></p>
+  return shown && <p className="extension-version"><span>{texts.chatUsesAnother}{shown.hasIt && ` ${texts.youHaveThatOne}`}</span><a className="chip" href={panelHref(roomId, PANEL)}>{shown.isOpen ? texts.takeALook : texts.open}</a></p>
 }

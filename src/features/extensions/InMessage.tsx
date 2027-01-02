@@ -10,6 +10,7 @@ import {cardOf, hasNameless, placesIn, type Card} from './card'
 import {inTime} from './inTime'
 import {Pictures, useInMessagePictures} from './Pictures'
 import {lookHref, PANEL, SCREEN, stateOfTheirs, Theirs} from './Shown'
+import * as texts from './texts'
 import {useCodes, useKnownRooms, useOpenedWith} from './useCodes'
 
 /** What a message brings. */
@@ -38,7 +39,6 @@ const useCard = ({name, isSame, inChat}: Brought, message: Message): Card | unde
   })
 }
 
-const IS = {on: '.', off: '. It’s off.', waiting: '. It’s waiting for you to look at it.', 'not working': ', but it isn’t working.'}
 /** The same for everybody, whoever sent it. `look` is where somebody reads it. */
 const Shown = ({brought, message, message: {roomId, eventId}, pictures, look}: {brought: Brought; message: Message; pictures: ReactNode; look: string | null}) => {
   const {own} = useExtensions()
@@ -52,13 +52,13 @@ const Shown = ({brought, message, message: {roomId, eventId}, pictures, look}: {
       case 'same': {
         const {carried, id} = card.place
         // What else going back ends, only their page says.
-        return <>{says(`You have this version${IS[card.is]}`, card.is === 'not working' ? 'Take a look' : 'Open', carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN))}{!carried && !own.answers.rooms(id).length && <Back id={id} />}</>
+        return <>{says(texts.youHaveIt[card.is], card.is === 'not working' ? texts.takeALook : texts.open, carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN))}{!carried && !own.answers.rooms(id).length && <Back id={id} />}</>
       }
-      case 'changed': return says('You have this version, with your own changes.', 'Compare', update)
-      case 'another': return says('You have another version.', card.isOlder ? 'Compare' : 'See what changed', update)
-      case 'there': return says(<>It’s in <Theirs text={nameOf(card.roomId)} />, but not on for you.</>, 'Take a look')
-      case 'none': return says('You don’t have it.', 'Take a look')
-      default: return says('achat can’t tell yet whether you have this.', 'Take a look')
+      case 'changed': return says(texts.youHaveItChanged, texts.compare, update)
+      case 'another': return says(texts.youHaveAnother, card.isOlder ? texts.compare : texts.seeWhatChanged, update)
+      case 'there': return says(<Theirs text={texts.isInAChat(nameOf(card.roomId))} />, texts.takeALook)
+      case 'none': return says(texts.youDoNotHaveIt, texts.takeALook)
+      default: return says(texts.cannotTellYet, texts.takeALook)
     }
   }
   return (
