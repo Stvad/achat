@@ -10,7 +10,7 @@ import {inWords} from './words'
 // they could look it up. So this builds a description of which we know what that page shows.
 
 const pull = (body: string, branch = 'b'): Pull => ({number: 1, title: 'Dates', body, branch, sha: 's', isOurs: true, draft: false, state: 'open', mergeCommit: '', conflicts: false, createdAt: ''})
-const shown = (body: string, branch?: string) => describe(pull(body, branch), null, {main: '', count: 1, fingerprint: 'f', files: [], complete: true, isOnPage: true}, 'passed', ['every change does'])
+const shown = (body: string, branch?: string) => describe(pull(body, branch), null, {main: '', count: 1, fingerprint: 'f', files: [], complete: true, isOnPage: true, asOne: false}, 'passed', ['every change does'])
 
 /** Without formatting, and with it. The addresses are in both. */
 const versions = (message: string) => [message, String(inWords(message).formatted_body).replace(/<[^>]*>/g, ' ')]

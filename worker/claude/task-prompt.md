@@ -95,6 +95,8 @@ If they want something undone, such as with “undo that”, the result is a pul
    - Never go back to an older engine (`engine/`): it may not read what the newer one stored, keys included. Say so.
 7. **Test what's beside it, too,** and look once that the change is really gone.
 
+If they want it back later, revert the revert. Merging the old branch again brings nothing, because `main` has its commits.
+
 The title begins with “Take back”. “What changed” says what people will see again and what will be gone. Under “Details” is the number of the pull request that you take back, what went with it, and what you kept and why.
 
 ## The review
