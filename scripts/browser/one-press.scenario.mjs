@@ -7,7 +7,8 @@ export const everyFewHours = 'each chat can still be updated on its own page, an
 const cake = words => `/** @name Birthday cake */
 const words = '${words}'
 export default ({messageExtrasFacet, React: {createElement: h}}) => messageExtrasFacet.of({id: 'birthday-cake/cake', place: 'below', Component: () => h('small', null, words)})
-// End`
+// End
+`
 const [BEFORE, NOW] = [cake('a slice'), cake('a cupcake')]
 
 export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, shot}) => {
@@ -36,7 +37,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   }
   await page.goto(`${app}/#/`)
   await openRoom(page, /Secret plans/)
-  await bob.sendTextMessage(roomId, `With more cake:\n\n\`\`\`js\n${NOW}\n\`\`\``)
+  await bob.sendTextMessage(roomId, `With more cake:\n\n\`\`\`js\n${NOW}\`\`\``)
   const card = page.locator('.extension-card')
   await card.getByText('You have another version.').waitFor()
   await shot('card')
