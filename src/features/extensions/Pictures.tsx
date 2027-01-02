@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useState, type CSSProperties} from 'react'
 import {useSheets, useStill, useWholeChat} from '@/app/context'
 import {Sheet, useOpened} from '@/app/Sheet'
 import type {ExtensionPicture, Following, Message} from '@/chat/api'
@@ -20,7 +20,7 @@ const One = ({picture, picture: {w, h, caption}, label, isSmall}: {picture: Exte
   return (
     <li ref={ref}>
       {isLost ? <p className="quiet">This picture couldn’t be loaded.</p>
-        : <button aria-label={label} disabled={!url} style={{aspectRatio: `${w} / ${h}`}} onClick={() => large.open(true)}>{url && <img src={url} alt={label} draggable={false} onError={() => setBroken(url)} />}</button>}
+        : <button aria-label={label} disabled={!url} style={{aspectRatio: `${w} / ${h}`, '--ratio': w / h} as CSSProperties} onClick={() => large.open(true)}>{url && <img src={url} alt={label} draggable={false} onError={() => setBroken(url)} />}</button>}
       {caption && !isSmall && <small><Theirs text={caption} /></small>}
       {large.what && url && <Sheet key={large.nth} label={label} wide onClose={large.close}>{close => <>
         <img className="extension-picture-large" src={url} alt={label} draggable={false} />

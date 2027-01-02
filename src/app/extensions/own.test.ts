@@ -2871,12 +2871,11 @@ describe('pictures of one’s own', () => {
     const {own, extensions} = await tablet.open()
     const now = {id: 'x', eventId: '$1', addedBy: '@eve:x'}
     const shownNow = () => own.pictures(shownIn({own}))
-    for (const from of [{...bob, id: '@eve:x'}, {...bob, isSure: false}]) {
-      await own.put({...put('3'), from}, 'one')
-      expect(await shownNow()).toEqual([])
-      await own.goBack('one')
-    }
-    for (const [name, from, expected] of [['4', {...bob, id: '@me:x'}, before], ['5', null, before]] as const) {
+    await own.put({...put('3'), from: {...bob, id: '@eve:x'}}, 'one')
+    expect(await shownNow()).toEqual([])
+    await own.goBack('one')
+    // Whoever isn't verified is the same person all the same. The page says how sure achat is of that.
+    for (const [name, from, expected] of [['4', {...bob, id: '@me:x'}, before], ['5', null, before], ['6', {...bob, isSure: false}, before]] as const) {
       await own.put({...put(name), from}, 'one')
       expect(await shownNow()).toEqual(expected)
       await own.goBack('one')
