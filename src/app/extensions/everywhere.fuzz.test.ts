@@ -16,7 +16,7 @@ interface Said {
   knew: ReadonlySet<Said>
 }
 const step = fc.record({
-  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'remove all', 'rooms', 'back', 'choose', 'yes', 'yes', 'yes', 'no', 'no', 'keep', 'allow', 'allow', 'share', 'update', 'update', 'update', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
+  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'remove all', 'rooms', 'back', 'choose', 'add in', 'add in', 'leave', 'yes', 'yes', 'yes', 'no', 'no', 'keep', 'allow', 'allow', 'share', 'update', 'update', 'update', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
   device: fc.nat(1), room: fc.nat(1), source: fc.nat(3), isEverywhere: fc.boolean(),
 })
 /** Each of the two says something without having heard of the other one, and then they have. */
@@ -112,6 +112,15 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         const all = own.versionsOf('poll')
         const one = all[n % (all.length || 1)]
         if (one) await say(() => own.agree(one.id, one.hash), [])
+      } else if (act === 'add in') {
+        const all = own.versionsOf('poll')
+        const one = all[n % (all.length || 1)]
+        const shown = one && await own.code(one.hash)
+        if (shown) await say(() => own.addIn(roomId, one, shown), [roomId])
+      } else if (act === 'leave') {
+        own.leave(roomId, 'poll')
+        const isEverywhere = own.list().some(each => own.isOn(each) && !each.rooms)
+        if (!isEverywhere) expect(own.list().filter(each => own.isOn(each) && each.rooms?.includes(roomId)), 'none of theirs there').toEqual([])
       } else if (act === 'yes') {
         if (!there) continue
         const shown = server.inRoom.get(there.eventId)!
@@ -148,8 +157,8 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
       else if (act === 'remove all') own.removeAll('poll')
       else if (act === 'new version') post(room, source)
       else inRoom[room] = null
-      if (!server.online && ['off', 'remove', 'remove all', 'no', 'keep', 'allow'].includes(act)) isApart = true
-      if (['off', 'remove', 'remove all', 'no'].includes(act)) wasOnIn.filter(each => !isOnIn(each)).forEach(each => heard[inUse].add({is: 'no', roomId: each, knew: new Set(heard[inUse])}))
+      if (!server.online && ['off', 'remove', 'remove all', 'leave', 'no', 'keep', 'allow'].includes(act)) isApart = true
+      if (['off', 'remove', 'remove all', 'leave', 'no'].includes(act)) wasOnIn.filter(each => !isOnIn(each)).forEach(each => heard[inUse].add({is: 'no', roomId: each, knew: new Set(heard[inUse])}))
       await settle()
       hear()
       if (isYes) {

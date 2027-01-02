@@ -6,7 +6,7 @@ import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
 import {beginningOf, isSameName, readClaims, asBeforeSending, asEarlier} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
-import {freeInsteadId, inAllPlaces, withOffsOfChats, type Posted, type There, type Yes} from './agree'
+import {freeInsteadId, inAllPlaces, isOnlyIn, justInId, withOffsOfChats, type Posted, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
 import {BY_HAND, hasAgreedCode, hasNews, hasPlace, idOf, isKnown, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, MOST_UNTOLD, NOWHERE, plain, previousFor, read, shownAsEarlier, stillAnswering, toStore, UNKNOWN, untold, waitsHere, type Copy, type Kept, type Known, type PicturesAt, type Previous, type Shown} from './kept'
 import {createLooks} from './looks'
@@ -928,6 +928,25 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const now = copy.extensions.find(each => each.id === id)
       return now && mayRunHere(now) ? decideForAll(id, change) : decide(id, change)
     },
+    /** Only for themselves in one more chat, with the version that this one has (`hash`, as it was on the screen), whose code they've looked at now or before. Each chat
+     *  gets one of its own: nothing else may start, one chat can be left without the others, and two devices can add different ones while they're apart. */
+    addIn: async (roomId: string, {id, hash}: Pick<OwnExtension, 'id' | 'hash'>, source: string): Promise<void> => {
+      const one = copy.extensions.find(each => each.id === id)
+      if (one?.hash !== hash) throw new Error(CHANGED)
+      const name = nameOf(one)
+      const mine = named(name).filter(isOwn)
+      const isHere = mine.find(each => mayRunHere(each) && isSameVersion(each.hash, hash) && (each.rooms?.includes(roomId) ?? true))
+      if (isHere) return decideForAll(isHere.id, () => ({}))
+      /** One that's on here and elsewhere, in another version after two devices decided differently, stays where it is. */
+      const wasHere = mine.find(each => isOn(each) && (each.rooms?.includes(roomId) ?? true)) ?? mine.find(each => isOnlyIn(each, roomId))
+      await put({name, source, rooms: wasHere && isOn(wasHere) ? wasHere.rooms : [roomId], from: one.from, pictures: copy.pictures[hash] ?? (hasPlace(one) ? {at: one.at, hash} : undefined)}, wasHere?.id ?? justInId(copy.extensions, roomId, name), wasHere)
+    },
+    /** Takes what they have with this name, only for themselves, out of one chat. One that's on everywhere stays. */
+    leave: (roomId: string, name: string) => decideAll(() => copy.extensions.map(each => {
+      const {rooms, changes} = each
+      if (!isOwn(each) || !rooms?.includes(roomId) || !isSameName(each.name, name)) return each
+      return rooms.length > 1 ? {...each, rooms: rooms.filter(other => other !== roomId), changes: changes + 1} : {...each, ...off(each)}
+    }), null, {}, {}),
     remove: (id: string) => decide(id, gone),
     /** Their own ones with this name, and it stops for them in the chats that have it. */
     removeAll: (name: string) => {

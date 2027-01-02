@@ -16,6 +16,9 @@ const isPoint = (value: unknown): value is Point => typeof value === 'object' &&
 export const POINTS: Readonly<Record<string, Point>> = Object.fromEntries(Object.entries(extensionPoints as Record<string, unknown>).filter((entry): entry is [string, Point] => isPoint(entry[1])))
 
 const notFor = (what: string, openTo: OpenTo) => (openTo === 'person' ? `Only your own extensions can use ${what}, not those of a chat.` : `No extension can use ${what}.`)
+/** Whether code uses a point that only one's own extensions can use, going by the names in it. */
+export const usesOwnOnly = (source: string): boolean => Object.entries(POINTS).some(([name, {openTo, byAbout = {}}]) => source.includes(name)
+  && (openTo === 'person' || Object.entries(byAbout).some(([about, each]) => each.openTo === 'person' && new RegExp(`\\babout:\\s*['"\`]${about}\\b`).test(source))))
 
 type Points = typeof extensionPoints
 type OfferedPoints = {[Name in keyof Points as Points[Name] extends {openTo: OpenTo} ? Name : never]: Points[Name]}

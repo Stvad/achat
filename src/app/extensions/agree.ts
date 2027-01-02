@@ -1,5 +1,5 @@
 import type {OwnExtension, RoomExtension} from '@/chat/api'
-import {isSameName} from '../../../shared/extension'
+import {isSameName, keyOfName} from '../../../shared/extension'
 import {BY_HAND, hasAgreedCode, hasNews, idOf, isOwn, isThere, previousFor, UNKNOWN, type Kept} from './kept'
 import {askedAgain, isOn, switchedOff, switchedOn} from './merge'
 
@@ -59,6 +59,15 @@ export const withOffsOfChats = (all: readonly Kept[], nameOf: Yes['nameOf'], isN
   })
   return offs.length ? {...each, offs: {...each.offs, ...Object.fromEntries(offs)}} : each
 })
+
+export const isOnlyIn = ({rooms}: Pick<Kept, 'rooms'>, roomId: string) => rooms?.length === 1 && rooms[0] === roomId
+/** The id of their own one that they've added to just one chat. The same on all devices, or two that add it while they're apart would make two, and an off would end
+ *  one of them. Not that of one that has another name by now, or that they've put
+ *  elsewhere since. */
+export const justInId = (all: readonly Kept[], roomId: string, name: string, nth = 1): string => {
+  const id = `just${nth > 1 ? ` (${nth})` : ''} in ${roomId} ${keyOfName(name)}`
+  return all.some(each => each.id === id && isThere(each) && !(isSameName(each.name, name) && isOnlyIn(each, roomId))) ? justInId(all, roomId, name, nth + 1) : id
+}
 
 /** One that only an older list brought waits until they've decided about it. */
 const isOnThere = (extension: Kept) => isOn(extension) && hasAgreedCode(extension) && !extension.unseen

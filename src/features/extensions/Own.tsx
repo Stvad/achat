@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState, type MouseEvent} from 'react'
 import {choose, useAsk, type Answer} from '@/app/ask'
-import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
+import {useChatData, useExtensions, useStill, useWholeChat, type StateOfOne} from '@/app/context'
 import {leaveScreen, leaveTo} from '@/app/leave'
 import {hrefBefore, panelHref, routeBefore, screenHref} from '@/app/route'
 import {SettingsSection} from '@/app/SettingsSection'
@@ -296,7 +296,7 @@ interface Group {
   own: readonly OwnExtension[]
   rooms: readonly {id: string; carried: NonNullable<OwnExtension['carried']>}[]
 }
-const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<OwnExtension['carried']>[], {nameOf, whole, ofRooms: {idOf}}: ReturnType<typeof useExtensions>['own']): readonly Group[] => {
+export const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<OwnExtension['carried']>[], {nameOf, whole, ofRooms: {idOf}}: ReturnType<typeof useExtensions>['own']): readonly Group[] => {
   const rooms = inRooms.map(carried => {
     const id = idOf(carried.roomId, carried)
     const decision = whole().find(each => each.id === id)
@@ -309,7 +309,29 @@ const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<O
   })
 }
 
+/** One place where they have it, and how it is there. */
+interface OnePlace {
+  kind: StateOfOne['kind']
+  rooms: readonly string[] | null
+  isShared: boolean
+}
 const WORKING = ['on', 'own', 'starting']
+const troubleOf = <Of extends Pick<OnePlace, 'kind'>>(places: readonly Of[]) => places.find(({kind}) => !OFF.includes(kind) && !WORKING.includes(kind))
+/** Why it doesn't work where it's on, if that's so. */
+export const troubleIn = (places: readonly Pick<OnePlace, 'kind'>[]): string => {
+  const trouble = troubleOf(places)
+  return trouble ? WORDS[trouble.kind] : ''
+}
+/** Where it works, and why it doesn't elsewhere. */
+export const saysWhere = (places: readonly OnePlace[], nameOf: (roomId: string) => string): string => {
+  const on = places.filter(({kind}) => WORKING.includes(kind))
+  const namesOf = (isShared: boolean) => listed([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
+  const [mine, shared] = [on.some(each => !each.rooms) ? 'everywhere' : namesOf(false) && `in ${namesOf(false)}`, namesOf(true)]
+  const trouble = troubleOf(places)
+  return [on.length > 0 && `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.`,
+    trouble ? `${on.length ? `${trouble.rooms ? `In ${listed(trouble.rooms.map(nameOf))}` : 'Everywhere'}: ` : ''}${WORDS[trouble.kind]}` : !on.length && WORDS[places[0].kind]].filter(Boolean).join(' ')
+}
+
 /** From two on. */
 const NUMBERS = ['two', 'three', 'four']
 /** Tells two of their own apart that are for the same places. */
@@ -318,7 +340,7 @@ const nthOf = (list: readonly OwnExtension[], {id, rooms}: OwnExtension) => {
   return alike.length > 1 ? ` (${alike.findIndex(each => each.id === id) + 1})` : ''
 }
 /** From before a yes counted for all places, or after two devices decided differently. */
-const WhichVersion = ({name, list}: {name: string; list: readonly OwnExtension[]}) => {
+export const WhichVersion = ({name, list, onChosen}: {name: string; list: readonly OwnExtension[]; onChosen?: (one: OwnExtension) => void}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const {busy, error, attempt} = useAttempt()
@@ -331,7 +353,10 @@ const WhichVersion = ({name, list}: {name: string; list: readonly OwnExtension[]
       <div className="choices">{versions.map(({id, hash, carried, rooms, from}, i) => (
         <button key={id} className="chip" disabled={busy} onClick={event => {
           dropSecondTap(event)
-          void attempt(() => own.agree(id, hash))
+          void attempt(async () => {
+            await own.agree(id, hash)
+            onChosen?.(own.versionsOf(name).find(each => own.isSameVersion(each.hash, hash)) ?? versions[i]) // the one they pressed can be gone, if another has its places
+          })
         }}>{carried ? <><Theirs text={nameOf(carried.roomId)} />’s</> : hasOneOwn ? 'Yours' : rooms ? <>Yours in <Theirs text={rooms.map(nameOf).join(', ')} /></> : 'Yours, everywhere'}{!carried && nthOf(list, versions[i])}{dayOfMessage(from) !== null && `, from ${dayOfMessage(from)}`}</button>
       ))}</div>
       {error && <p className="error" role="alert">{error}</p>}
@@ -353,12 +378,6 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   const [isAsking] = useState(() => places.some(({kind}) => ['new', 'waiting', 'stuck'].includes(kind)))
   const [pressed, setOpen] = useState<boolean | null>(null)
   const isOpen = pressed ?? (isNext || isAsking)
-  const on = places.filter(({kind}) => WORKING.includes(kind))
-  const namesOf = (isShared: boolean) => listed([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
-  const [mine, shared] = [on.some(each => !each.rooms) ? 'everywhere' : namesOf(false) && `in ${namesOf(false)}`, namesOf(true)]
-  const trouble = places.find(({kind}) => !OFF.includes(kind) && !WORKING.includes(kind))
-  const says = [on.length > 0 && `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.`,
-    trouble ? `${on.length ? `${trouble.rooms ? `In ${listed(trouble.rooms.map(nameOf))}` : 'Everywhere'}: ` : ''}${WORDS[trouble.kind]}` : !on.length && WORDS[places[0].kind]].filter(Boolean).join(' ')
   /** Chats where theirs is on in place of the chat's. */
   const instead = own.placesOf(name).flatMap(({carried, isOn}) => {
     const theirs = carried && !isOn && list.find(each => own.isOn(each) && (each.rooms?.includes(carried.roomId) ?? true))
@@ -372,7 +391,7 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   return (
     <section>
       <Heading isNext={isNext}><button className="extension-line" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
-        <span>{name ? <>“<Theirs text={name} />”</> : 'An extension'}</span><small><Theirs text={says} /></small>
+        <span>{name ? <>“<Theirs text={name} />”</> : 'An extension'}</span><small><Theirs text={saysWhere(places, nameOf)} /></small>
       </button></Heading>
       {isOpen && <div className="extension-places" {...settled}>
         {name && <WhichVersion name={name} list={list} />}
@@ -387,7 +406,8 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   )
 }
 
-export const OwnExtensions = () => {
+/** `argument` is the id of one of theirs whose line is open from the start. */
+export const OwnExtensions = ({argument}: {argument: string | null}) => {
   const {safe} = useExtensions()
   const {drafts} = useWholeChat()
   const {own, readable, asking, list, inRooms} = useOwn()
@@ -430,7 +450,7 @@ export const OwnExtensions = () => {
       <AllThatCame />
       {asking && <Asked key={JSON.stringify(asking)} list={asking} />}
       {unsent === null && <button className="secondary" autoFocus={next?.added === null} onClick={() => void begin({source: '', replacing: null, rooms: null, here: routeBefore().roomId})}>Add an extension</button>}
-      {groups.map(group => <Line key={group.key} group={group} isNext={group.own.some(({id}) => id === next?.added)} onReplace={({id, rooms}, source) => void begin({source, replacing: id, rooms, isUntouched: true})} />)}
+      {groups.map(group => <Line key={group.key} group={group} isNext={group.own.some(({id}) => id === (next ? next.added : argument))} onReplace={({id, rooms}, source) => void begin({source, replacing: id, rooms, isUntouched: true})} />)}
       <div className="after">{/* In here, what comes and goes by itself keeps nothing above from being tapped. */}
         <p className="quiet"><SafeStart safe={safe} /></p>
         {safe && list.some(own.isOn) && <p className="quiet">Your extensions may still change how notifications look.</p>}

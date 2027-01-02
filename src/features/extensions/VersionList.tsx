@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useId, useRef, useState} from 'react'
 import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import type {ExtensionAbout, RoomExtension} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
@@ -147,10 +147,12 @@ const Opened = ({roomId, extension, version, before: listed, read}: InList) => {
 }
 const One = ({isNow, yours, ...inList}: InList & {isNow: boolean; yours: string}) => {
   const [isOpen, setOpen] = useState(false)
+  const id = useId()
   const {sentAt, writtenBy, writer, addedBy, codeId, trustIssue} = inList.version
+  const moment = momentOf(sentAt) ?? 'On an unknown day'
   return (
     <li>
-      <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{momentOf(sentAt) ?? 'On an unknown day'}</button></div>
+      <div className="choices"><b id={id}>{moment}</b><button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide this version' : 'Show this version'}</button></div>
       <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{codeId !== null && <small className="quiet"> Code ID <code>{shortOf(codeId)}</code></small>}</p>
       {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>

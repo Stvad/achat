@@ -1,6 +1,6 @@
 # 33. One extension is one thing, wherever it's on
 
-> **Status:** accepted by the owner, 2027-01-01. Being built, in the order below. The words are in [extension-words.md](../extension-words.md).
+> **Status:** accepted by the owner, 2027-01-01. Built, in the order below.
 
 Asked for by the owner, 2027-01-01: "a more coherent ux around installing extensions/sharing them". Of its identity: "It relies on the name, and we're not entirely sure. Like we don't seem to be committed to that identity." Of one that was first only theirs: "updating it for myself didn't update it for the room". And later: "including those pictures into the extension description would be nice".
 

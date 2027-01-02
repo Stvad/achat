@@ -485,7 +485,9 @@ describe('from a page about one chat, it’s where the other chats get it, too:'
     await until(() => expect(field()).toBeTruthy())
     expect(location.hash, 'it isn’t theirs there').toBe(panelHref(GARDEN, 'extensions'))
     await extensions.own.ofRooms.turnOn(GARDEN, mine, OLD, {from: FROM, version: `v${mine.eventId}`})
-    await (await edit())()
+    const drawPage = await edit()
+    await until(() => expect(location.hash, 'what’s to be edited is there by then').not.toBe(panelHref(GARDEN, 'extensions')))
+    await drawPage()
     await until(() => expect(field()).toBeTruthy())
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), NEW)
