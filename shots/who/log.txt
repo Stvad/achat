@@ -1,0 +1,32 @@
+(node:2949) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+[chromium] extension-who-shots: it says: On for at least 3 of 6 people here.
+
+Who has it
+[chromium] extension-who-shots: before turning on
+[chromium] extension-who-shots: it says: On for at least 4 of 6 people here.
+
+Who has it
+[chromium] extension-who-shots: after turning on
+[chromium] extension-who-shots: it says: This chat’s version
+You
+Ann
+Mira
+Version from Jan 2, 8:55 AM
+Tom
+Not on
+June
+Not known
+Ravi
+Their achat hasn’t said. They may not have turned one on here, or use another app.
+[chromium] extension-who-shots: who has it
+[chromium] extension-who-shots: 1 event(s), encrypted, with the third version
+[chromium] extension-who-shots: what the others get
+[chromium] extension-who-shots: the versions
+[chromium] extension-who-shots: the chat
+[chromium] extension-who-shots: turned off: locator.evaluate: Timeout 40000ms exceeded.
+Call log:
+  - waiting for getByRole('button', { name: /^Turn off/ }).or(getByRole('link', { name: /^Turn off/ })).last()
+
+browser-test: chromium extension-who-shots passed (97.6s)
+browser-test: PASS
