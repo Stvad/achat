@@ -1,4 +1,4 @@
-(node:2949) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(node:2968) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
 [chromium] extension-who-shots: it says: On for at least 3 of 6 people here.
 
@@ -12,7 +12,7 @@ Who has it
 You
 Ann
 Mira
-Version from Jan 2, 8:55 AM
+Version from Jan 2, 9:16 AM
 Tom
 Not on
 June
@@ -26,7 +26,7 @@ Their achat hasn’t said. They may not have turned one on here, or use another 
 [chromium] extension-who-shots: the chat
 [chromium] extension-who-shots: turned off: locator.evaluate: Timeout 40000ms exceeded.
 Call log:
-  - waiting for getByRole('button', { name: /^Turn off/ }).or(getByRole('link', { name: /^Turn off/ })).last()
+  - waiting for getByRole('button', { name: /Turn off/ }).or(getByRole('link', { name: /Turn off/ })).last()
 
-browser-test: chromium extension-who-shots passed (97.6s)
+browser-test: chromium extension-who-shots passed (97.3s)
 browser-test: PASS
