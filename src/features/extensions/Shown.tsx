@@ -2,6 +2,7 @@ import {Fragment, memo, useEffect, useMemo, useRef, useState, type ClipboardEven
 import {useAsk, type Question} from '@/app/ask'
 import type {ExtensionState, StateOfOne} from '@/app/context'
 import type {CodePart} from '@/app/extensionPoints'
+import {screenHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import type {OwnExtension} from '@/chat/api'
 import {everyCharacterOf} from '@/chat/hash'
@@ -111,6 +112,8 @@ export const PANEL = 'extensions'
 export const SCREEN = 'extensions'
 /** The page for what a message brings. */
 export const LOOK = 'extension'
+/** Its address names the message, so it's there again after going back or reloading. No id has a space in it. */
+export const lookHref = (roomId: string, eventId: string) => screenHref(LOOK, `${roomId} ${eventId}`)
 /** Where the version that's asked about isn't on. They can still have another one on (`isInUse`). */
 export const OFF = ['new', 'changed', 'kept', 'off', 'stuck']
 /** Of the version that they decided about last, whichever one the chat has. */
@@ -130,6 +133,11 @@ export const statusOf = (state: ExtensionState, {isShown = false, isNext = false
   const says = isNew ? 'New version.' : kind === 'changed' && isShown ? 'This is another version.' : 'The chat has another version.'
   return `${says} ${aboutTheirs(theirs, isNew ? 'the one before' : undefined)}`
 }
+
+/** How often a chat has one. */
+export const timesInWords = (n: number) => (n === 2 ? 'twice' : `${n} times`)
+/** Where a yes is about more than what's on the page. */
+export const UPDATES_YOURS = 'This updates yours, wherever you have it.'
 
 /** `than` is whose the version is that they have. Anybody can give theirs the same name. */
 export const FromAnother = ({than}: {than: OwnExtension['from']}) => <p className="error"><b>This version is from someone else.</b> {than ? <>Yours is from <Theirs text={than.name} /> <small><Theirs text={than.id} /></small></> : 'Yours didn’t come from them, as far as achat knows.'}</p>

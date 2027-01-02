@@ -8,21 +8,21 @@ import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList} from '@/chat/api'
 import {checkSize, LARGE, Larger} from '../../../shared/codeFile'
-import {isSameName, readClaims} from '../../../shared/extension'
+import {isSameName, keyOfName, readClaims} from '../../../shared/extension'
 import {listed} from '../listed'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
 import {Answering} from './Answering'
 import {ChangeForWhom, Where} from './ForWhom'
-import {Code, CodeField, Danger, Heading, isInUse, LOOK, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
+import {aboutTheirs, Code, CodeField, Danger, Heading, isInUse, LOOK, lookHref, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
 import {Offer} from './Offer'
 import {Send} from './Send'
 import {Back} from './Back'
 import {ASKED, mineOf, Review, type Proposal} from './Review'
 import {EndsThen} from './Update'
 import {inTime, SOON_MS} from './inTime'
-import {useKnownRooms} from './useCodes'
+import {useHavingOther, useKnownRooms} from './useCodes'
 import {Pictures} from './Pictures'
 import {AllThatCame, AsksNow} from './Taking'
 import {Progress, useTransfer} from './transfer'
@@ -30,7 +30,7 @@ import {unsentCode, useUnsentCode} from './unsent'
 import {useOrder} from './useOrder'
 import {useOwnPictures} from './usePictures'
 import {dayOfMessage} from './versions'
-import {CodeId} from './VersionList'
+import {CodeId} from './ShowCodeId'
 
 export {SCREEN}
 /** Where code waits that isn't added yet. */
@@ -62,7 +62,7 @@ const OfRoom = ({roomId}: {roomId: string}) => {
 }
 
 /** One of their own, in one of the places where they have it. */
-const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: (source: string) => void}) => {
+const One = ({extension, extension: {id, name, from, rooms, hash}, nth, onReplace}: {extension: OwnExtension; /** Which of several in the same place it is. */ nth: string; onReplace: (source: string) => void}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const [offering, setOffering] = useState(false)
@@ -71,7 +71,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
   const large = failure?.thrown instanceof Larger ? failure.thrown.size : null
   const [seen, setShown] = useState<{hash: string; source: string} | null>(null)
   const shown = useStill(seen) // what's new is shown by itself
-  const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRunOther(id)})
+  const {state, hasRun, isAsking} = useStill({state: own.state(id), hasRun: own.hasRunOther(id), isAsking: own.versionsOf(name).length > 1}) // either would choose a version for all places
   const isNew = state.kind === 'new'
   const pictures = useOwnPictures(extension)
   const isOn = !OFF.includes(state.kind)
@@ -86,20 +86,20 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
   useEffect(() => { if (isNew) void show() }, [isNew, hash])
   return (
     <section>
-      <h4>{rooms ? <Theirs text={rooms.map(nameOf).join(', ')} /> : 'Everywhere in achat'}</h4>
+      <h4>{rooms ? <Theirs text={rooms.map(nameOf).join(', ')} /> : 'Everywhere in achat'}{nth}</h4>
       <p role="status">{WORDS[state.kind]}</p>
       <Notes state={state} />
       {hasRun && <StillRuns isNewer={isOn} />}
       <Whose from={from} isAdded />
       <Pictures pictures={pictures} />
-      <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
+      {isAsking ? <Where rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} /> : <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />}
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} isFolded={isNew} mayFold />}
       {code !== null && <CodeId source={code} />}
       <Progress transfer={transfer} />
       {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} {large !== null && <button className="chip" disabled={busy} onClick={() => void show(large)}>Download</button>}</p>}
       <div className="choices">
-        <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
+        {(isOn || !isAsking) && <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>}
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all my devices</button>}
         {code === null && <button className="chip" disabled={busy} onClick={() => void show()}>Show code</button>}
         <button className="chip" disabled={busy} onClick={() => void edit()}>Edit the code</button>
@@ -262,19 +262,6 @@ const Add = ({unsent, onChange, onKept, onDone}: {unsent: Unsent; onChange: (uns
   )
 }
 
-/** What the code that they have of a conversation's extension is called, by the id of their decision. Empty as long as it isn't here. */
-export const useNameOfTheirs = (id: string): string => {
-  const {own} = useExtensions()
-  const [name, setName] = useState('')
-  const hash = own.whole().find(each => each.id === id)?.hash
-  useEffect(() => {
-    let left = false
-    if (hash) void own.code(hash).then(source => left || setName(readClaims(source ?? '').name ?? ''))
-    return () => { left = true }
-  }, [own, hash])
-  return name
-}
-
 /** One of a conversation that's on. The conversation may not have it any more, or the person may have left, so it can be turned off
  *  here too. */
 const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
@@ -318,13 +305,20 @@ const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<O
   const all = [...list, ...rooms]
   return all.filter((each, i) => all.findIndex(({name}) => isSameName(name, each.name)) === i || !each.name).map(({id, name}) => {
     const isIt = (each: {id: string; name: string}) => each.id === id || isSameName(each.name, name)
-    return {key: name ? name.normalize('NFC').toLocaleLowerCase('en') : id, name, own: list.filter(isIt), rooms: rooms.filter(isIt)}
+    return {key: name ? keyOfName(name) : id, name, own: list.filter(isIt), rooms: rooms.filter(isIt)}
   })
 }
 
-const MOST_NUMBERS = ['no', 'one', 'two', 'three', 'four']
+const WORKING = ['on', 'own', 'starting']
+/** From two on. */
+const NUMBERS = ['two', 'three', 'four']
+/** Tells two of their own apart that are for the same places. */
+const nthOf = (list: readonly OwnExtension[], {id, rooms}: OwnExtension) => {
+  const alike = list.filter(each => JSON.stringify(each.rooms) === JSON.stringify(rooms))
+  return alike.length > 1 ? ` (${alike.findIndex(each => each.id === id) + 1})` : ''
+}
 /** From before a yes counted for all places, or after two devices decided differently. */
-const WhichVersion = ({name}: {name: string}) => {
+const WhichVersion = ({name, list}: {name: string; list: readonly OwnExtension[]}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const {busy, error, attempt} = useAttempt()
@@ -333,12 +327,12 @@ const WhichVersion = ({name}: {name: string}) => {
   const hasOneOwn = versions.filter(({carried}) => !carried).length === 1
   return (
     <div className="asked" role="group" aria-label="Which version?">
-      <p><b>You have {MOST_NUMBERS[versions.length] ?? versions.length} versions of this. Which one do you want?</b> Until you choose, each goes on where it is.</p>
-      <div className="choices">{versions.map(({id, hash, carried, rooms, from}) => (
+      <p><b>You have {NUMBERS[versions.length - 2] ?? versions.length} versions of this. Which one do you want?</b> Until you choose, each goes on where it is.</p>
+      <div className="choices">{versions.map(({id, hash, carried, rooms, from}, i) => (
         <button key={id} className="chip" disabled={busy} onClick={event => {
           dropSecondTap(event)
           void attempt(() => own.agree(id, hash))
-        }}>{carried ? <><Theirs text={nameOf(carried.roomId)} />’s</> : hasOneOwn ? 'Yours' : rooms ? <>Yours in <Theirs text={rooms.map(nameOf).join(', ')} /></> : 'Yours, everywhere'}{dayOfMessage(from) !== null && `, from ${dayOfMessage(from)}`}</button>
+        }}>{carried ? <><Theirs text={nameOf(carried.roomId)} />’s</> : hasOneOwn ? 'Yours' : rooms ? <>Yours in <Theirs text={rooms.map(nameOf).join(', ')} /></> : 'Yours, everywhere'}{!carried && nthOf(list, versions[i])}{dayOfMessage(from) !== null && `, from ${dayOfMessage(from)}`}</button>
       ))}</div>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
@@ -351,6 +345,7 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   const {nameOf} = useRoomNames()
   const ask = useAsk()
   const {busy, error, attempt} = useAttempt()
+  const settled = useSettled<HTMLDivElement>() // what goes brings the next place under the finger
   const places = useStill([
     ...list.map(each => ({kind: own.state(each.id).kind, rooms: each.rooms, isShared: false})),
     ...rooms.map(({carried}) => ({kind: stateOfTheirs(own.ofRooms.state(carried.roomId, own.ofRooms.now(carried))).kind, rooms: [carried.roomId], isShared: true})),
@@ -358,13 +353,18 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   const [isAsking] = useState(() => places.some(({kind}) => kind === 'new' || kind === 'stuck'))
   const [pressed, setOpen] = useState<boolean | null>(null)
   const isOpen = pressed ?? (isNext || isAsking)
-  const on = places.filter(({kind}) => !OFF.includes(kind))
+  const on = places.filter(({kind}) => WORKING.includes(kind))
   const namesOf = (isShared: boolean) => listed([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
   const [mine, shared] = [on.some(each => !each.rooms) ? 'everywhere' : namesOf(false) && `in ${namesOf(false)}`, namesOf(true)]
-  const trouble = on.find(({kind}) => !['on', 'own', 'starting'].includes(kind))
-  const says = !on.length ? WORDS[places[0].kind] : `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.${trouble ? ` ${WORDS[trouble.kind]}` : ''}`
-  /** Chats that have another one, where theirs works. */
-  const elsewhere = own.placesOf(name).filter(({carried, isOn, hash}) => carried && !isOn && list.some(each => own.isOn(each) && each.hash !== hash && (each.rooms?.includes(carried.roomId) ?? true)))
+  const trouble = places.find(({kind}) => !OFF.includes(kind) && !WORKING.includes(kind))
+  const says = [on.length > 0 && `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.`,
+    trouble ? `${on.length ? `${trouble.rooms ? `In ${listed(trouble.rooms.map(nameOf))}` : 'Everywhere'}: ` : ''}${WORDS[trouble.kind]}` : !on.length && WORDS[places[0].kind]].filter(Boolean).join(' ')
+  /** Chats where theirs is on in place of the chat's. */
+  const instead = own.placesOf(name).flatMap(({carried, isOn}) => {
+    const theirs = carried && !isOn && list.find(each => own.isOn(each) && (each.rooms?.includes(carried.roomId) ?? true))
+    return theirs ? [{carried, theirs}] : []
+  })
+  const havingOther = useHavingOther(instead.map(({carried, theirs: {hash}}) => ({carried, hash})))
   const remove = async () => {
     const about = rooms.length ? 'It also stops for you in the chats where you have it. The others there keep it.' : 'It stops working for you. To have it again, you’d have to add it anew.'
     if (await ask({title: `Remove “${plainly(name)}” from all your devices?`, about: [about], yes: 'Remove', isForGood: true})) await attempt(async () => own.removeAll(name))
@@ -374,12 +374,12 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
       <Heading isNext={isNext}><button className="extension-line" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
         <span>{name ? <>“<Theirs text={name} />”</> : 'An extension'}</span><small><Theirs text={says} /></small>
       </button></Heading>
-      {isOpen && <div className="extension-places">
-        {name && <WhichVersion name={name} />}
+      {isOpen && <div className="extension-places" {...settled}>
+        {name && <WhichVersion name={name} list={list} />}
         {rooms.map(({id, carried}) => <AsksNow key={id} roomId={carried.roomId} id={carried.id} name={name} />)}
-        {list.map(extension => <One key={extension.id} extension={extension} onReplace={source => onReplace(extension, source)} />)}
+        {list.map(extension => <One key={extension.id} extension={extension} nth={nthOf(list, extension)} onReplace={source => onReplace(extension, source)} />)}
         {rooms.map(({id, carried}) => <InRoom key={id} carried={carried} />)}
-        {elsewhere.map(({id, carried}) => <p key={id} className="quiet">“<Theirs text={nameOf(carried!.roomId)} />” has another version. Yours goes on there. <a className="chip" href={panelHref(carried!.roomId, PANEL)}>See what changed</a></p>)}
+        {instead.filter(({carried}) => havingOther.includes(carried.roomId)).map(({carried, carried: {roomId, id}, theirs}) => <p key={`${roomId} ${id}`} className="quiet">“<Theirs text={nameOf(roomId)} />” has another version. {WORKING.includes(own.state(theirs.id).kind) ? 'Yours goes on there.' : aboutTheirs(own.state(theirs.id))} <a className="chip" href={lookHref(roomId, own.ofRooms.now(carried).eventId)}>See what changed</a></p>)}
         {error && <p className="error" role="alert">{error}</p>}
         {list.length > 0 && <div className="choices"><button className="chip" disabled={busy} onClick={() => void remove()}>Remove</button></div>}
       </div>}

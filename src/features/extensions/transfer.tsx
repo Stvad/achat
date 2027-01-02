@@ -31,7 +31,7 @@ export const useTransfer = () => {
   return {
     underWay, callOff,
     /** With `isBegun` it's the rest of something that others can see already, so leaving the page doesn't end it. */
-    follow: async <T,>(act: (following: Required<Following>) => Promise<T>, isBegun = false): Promise<T> => {
+    follow: async <T,>(act: (following: Following & Required<Omit<Following, 'onLeftOut'>>) => Promise<T>, isBegun = false): Promise<T> => {
       callOff()
       if (isGone.current && !isBegun) throw new CalledOff()
       goesOn.current = isBegun

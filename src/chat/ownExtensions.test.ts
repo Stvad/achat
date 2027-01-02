@@ -77,7 +77,7 @@ it('has the pictures beside the code, which stay when only the code is saved aga
     expect(await own.pictures(from(at, source))).toEqual(pictures)
     expect(await own.load(from(at, source))).toBe(source)
   }
-  expect(await own.pictures(from('p1', 'other'))).toEqual([])
+  expect(await own.pictures(from('p1', 'other')), 'nobody can say').toBeNull()
   await own.save('p1', 'code', {}, [])
   expect(await own.pictures(from('p1', 'code'))).toEqual([])
   await own.save('p3', TIGHT, {}, pictures)

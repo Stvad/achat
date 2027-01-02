@@ -3,7 +3,6 @@ import {act, useState} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {answer} from '@/app/ask.testing'
-import type {Following} from '@/chat/api'
 import {createDevice} from '@/chat/drafts.testing'
 import {MOST_IN_FILE} from '../../../shared/codeFile'
 import {Changes, ChangesOrAll} from './Changes'
@@ -269,7 +268,7 @@ describe('getting and sending', () => {
   }
   const begin = async () => {
     const {promise, resolve} = Promise.withResolvers<string>()
-    let following!: Required<Following>
+    let following!: Parameters<Parameters<typeof transfer.follow>[0]>[0]
     let ended!: Promise<string>
     await act(async () => {
       ended = transfer.follow(given => {

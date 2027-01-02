@@ -4,6 +4,7 @@ import {standIn} from '@/chat/chat.testing'
 import {Gone} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
+import {readClaims} from '../../../shared/extension'
 import {textLinksFacet} from '../extensionPoints'
 import {createExtensions} from './running'
 
@@ -53,7 +54,7 @@ export const createAccount = () => {
     need()
     const source = inRoom.get(eventId)
     if (source === undefined) throw new Error('not there')
-    return {source, name: source, hash: await hashOf(source), version: `version ${eventId}`, size: 1, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
+    return {source, name: readClaims(source).name ?? source, hash: await hashOf(source), version: `version ${eventId}`, size: 1, isAsWritten: true, after: null, afterId: null, writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, ...server.about.get(eventId)}
   }
   const chat = standIn({
     subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
@@ -86,9 +87,9 @@ export const createAccount = () => {
         need()
         return !server.lost.has(at) && code.has(at) && await hashOf(code.get(at)!) === hash
       },
-      pictures: async ({at}) => {
+      pictures: async ({at, hash}) => {
         need()
-        return pictures.get(at) ?? []
+        return code.has(at) && await hashOf(code.get(at)!) === hash ? pictures.get(at) ?? [] : null
       },
       save: async (at, source, _, shown) => {
         if (source.startsWith('long')) await server.uploading
@@ -97,7 +98,7 @@ export const createAccount = () => {
         code.set(at, source)
         if (shown) pictures.set(at, shown)
       },
-      forget: async at => void code.delete(at), dropUnreadable: async () => {},
+      forget: async at => void (code.delete(at), pictures.delete(at)), dropUnreadable: async () => {},
     },
     roomExtensions: {
       list: roomId => server.carried.get(roomId) ?? opened().get(roomId) ?? [],

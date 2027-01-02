@@ -11,10 +11,10 @@ import {ChangesOrAll} from './Changes'
 import {ChatsToo, useChatsToo} from './ChatsToo'
 import {Meanwhile, sendTo, type ChatToo, type Posted} from './chatsToo'
 import {isMuchLeft} from './code'
-import {Pictures} from './Pictures'
+import {Pictures, useLeftOut} from './Pictures'
 import {Claim, Code, Danger, DangerAsBefore, FromAnother, Heading, LOOK, Named, OFF, PANEL, Theirs, ToDecide, Whose} from './Shown'
 import {CalledOff, Progress, useTransfer} from './transfer'
-import {useCodes} from './useCodes'
+import {useCodes, useElsewhere} from './useCodes'
 
 /** What another version ends, wherever somebody decides about one. */
 export const EndsThen = ({id, isBack = false}: {id: string; /** About going back, and not about the version on the page. */ isBack?: boolean}) => {
@@ -69,8 +69,9 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
   const {description} = readClaims(source)
   const {busy, error, attempt} = useAttempt()
   const transfer = useTransfer()
+  const leftOut = useLeftOut()
   /** What the page was about when they pressed. Theirs is this version right afterwards, and nothing on the page may change by that. */
-  const [pressed, setPressed] = useState<{had: OwnExtension; have: string | null; isOff: boolean} | null>(null)
+  const [pressed, setPressed] = useState<{had: OwnExtension; have: string | null; isOff: boolean; isThere: boolean} | null>(null)
   const before = pressed?.had ?? had
   const theirs = pressed ? pressed.have : have
   const chats = useChatsToo(name, source, {hash: before.hash, source: theirs})
@@ -93,7 +94,9 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
   const isOnElsewhere = own.placesOf(name).some(({id, isOn}) => id !== before.id && isOn)
   const isOff = pressed?.isOff ?? (!before.carried && OFF.includes(own.state(before.id).kind))
   const turnsOn = isOff && !isOnElsewhere
-  const isThere = theirs !== null && isSameCode(theirs, source) // by now, such as from another device
+  /** By now, such as from another device, which can have it without its code being here. Not one that still waits for their yes on this device. */
+  const isInAll = useElsewhere(name, source) === 'stays' && own.state(had.id).kind !== 'new'
+  const isThere = pressed?.isThere ?? (have === null ? isInAll : isSameCode(have, source))
   const isRenamed = !isSameName(own.nameOf(before), name)
   const isOlder = whose?.sentAt !== undefined && before.from?.sentAt !== undefined && whose.sentAt < before.from.sentAt
 
@@ -113,7 +116,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
     for (const each of left) {
       try {
         if (calledOff) throw calledOff
-        const posted = await transfer.follow(following => sendTo(chat, each, {name, source, pictures: sendsPictures ? pictures : []}, following), got.size > 0)
+        const posted = await leftOut(onLeftOut => transfer.follow(following => sendTo(chat, each, {name, source, pictures, sendsPictures}, {...following, onLeftOut}), got.size > 0))
         if (posted) unsaid.current = [...unsaid.current, posted]
         sent.current = got.set(each.roomId, posted)
       } catch (why) {
@@ -132,7 +135,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
     dropSecondTap(event)
     const here = hrefNow()
     hold(true)
-    setPressed({had: before, have: theirs, isOff})
+    setPressed({had: before, have: theirs, isOff, isThere})
     const isDone = await attempt(async () => {
       const failed = await share(chats.chosen)
       if (!failed.size) return onDone(before.id, hrefNow() === here ? event : null)

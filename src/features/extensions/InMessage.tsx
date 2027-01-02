@@ -1,17 +1,16 @@
 import {useEffect, useMemo, useState, type ReactNode} from 'react'
-import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
+import {useExtensions, useStill, useWholeChat} from '@/app/context'
 import {panelHref, screenHref} from '@/app/route'
 import type {ExtensionAbout, Message, RoomExtension} from '@/chat/api'
 import {extensionsIn, isSameCode, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {Back} from './Back'
+import {AnotherNow, useIdPut, useSettledList} from './AnotherNow'
 import {cardOf, hasNameless, placesIn, type Card} from './card'
 import {inTime} from './inTime'
-import {lookHref} from './Look'
 import {Pictures, useInMessagePictures} from './Pictures'
-import {PANEL, SCREEN, stateOfTheirs, Theirs} from './Shown'
+import {lookHref, PANEL, SCREEN, stateOfTheirs, Theirs} from './Shown'
 import {useCodes, useKnownRooms, useOpenedWith} from './useCodes'
-import {AnotherNow} from './VersionList'
 
 /** What a message brings. */
 interface Brought {
@@ -109,31 +108,24 @@ const InText = ({message, message: {body}}: {message: Message}) => {
   return brought && <InMessageCard brought={brought} message={message} />
 }
 
-/** In the line that achat writes into a chat for an extension, as long as the chat has just this version. It's looked at on the chat's page. */
-const InChat = ({message, message: {roomId, eventId}, id}: {message: Message; id: string}) => {
+/** In the line that achat writes into a chat for an extension, as long as the chat has just this version (`now`). */
+const InChat = ({message, message: {roomId}, now}: {message: Message; now: RoomExtension}) => {
   const {roomExtensions} = useWholeChat()
-  const now = useChatData(chat => chat.roomExtensions.list(roomId).find(each => each.id === id && each.eventId === eventId), [roomId, id, eventId])
-  const [about, setAbout] = useState<{of: RoomExtension; found: ExtensionAbout} | null>(null)
+  const [found, setFound] = useState<ExtensionAbout | null>(null)
   useEffect(() => {
-    if (!now) return
     let left = false
-    roomExtensions.look(roomId, now).then(found => left || setAbout({of: now, found}), (error: unknown) => console.warn('What a chat’s extension is couldn’t be read', error))
+    roomExtensions.look(roomId, {id: now.id, eventId: now.eventId, addedBy: now.addedBy}).then(about => left || setFound(about), (error: unknown) => console.warn('What a chat’s extension is couldn’t be read', error))
     return () => { left = true }
-  }, [roomExtensions, roomId, now])
-  if (!now || about?.of !== now || about.found.name === null) return null
-  const {name, hash, pictures = []} = about.found
+  }, [roomExtensions, roomId, now.id, now.eventId, now.addedBy])
+  if (!found || found.name === null) return null
+  const {name, hash, pictures = []} = found
   return <Shown brought={{name, isSame: its => its === hash, inChat: roomId}} message={message} pictures={<Pictures pictures={pictures} isSmall />} look={panelHref(roomId, PANEL)} />
 }
 const InNotice = ({message}: {message: Message}) => {
-  const {roomExtensions} = useWholeChat()
-  const {kind, roomId, eventId, body} = message
-  const [id, setId] = useState<string | null>(null)
-  useEffect(() => {
-    let left = false
-    roomExtensions.putBy({kind, roomId, eventId, body}).then(found => left || setId(found), (error: unknown) => console.warn('Which extension a message is about isn’t known', error))
-    return () => { left = true }
-  }, [roomExtensions, kind, roomId, eventId, body])
-  return id !== null && <><InChat message={message} id={id} /><AnotherNow message={message} id={id} /></>
+  const list = useSettledList(message.roomId)
+  const id = useIdPut(message, list)
+  const now = list?.find(each => each.id === id)
+  return <>{now?.eventId === message.eventId && <InChat key={id} message={message} now={now!} />}<AnotherNow message={message} now={now} /></>
 }
 
 /** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */

@@ -8,7 +8,7 @@ import {readers} from '../WhoReads'
 import {lookInChat, lookInChats, type ChatToo, type Mine} from './chatsToo'
 import {SendPictures} from './Pictures'
 import {Send} from './Send'
-import {PANEL, Theirs} from './Shown'
+import {PANEL, Theirs, UPDATES_YOURS} from './Shown'
 
 const ORDER: readonly ChatToo['is'][] = ['mine', 'other', 'twice', 'unknown', 'closed', 'same']
 /** Undefined until it's known which chats have one with this name, and what. Nothing as long as `mine` is null. */
@@ -70,7 +70,7 @@ export const ChatsToo = ({chats: {all, chosen, tick, again}, has, isThere, name,
   const {nameOf} = useRoomNames()
   const [sendingTo, setSendingTo] = useState<string | null>(null)
   const [asking, setAsking] = useState<string | null>(null)
-  const yours = isThere ? '' : 'This updates yours, wherever you have it. '
+  const yours = isThere ? '' : `${UPDATES_YOURS} `
   if (!all) return <p>{yours}<span className="quiet" role="status">Checking which chats have it…</span></p>
   const open = all.flatMap(each => ((each.is === 'mine' || each.is === 'other') && !has.has(each.roomId) ? [each] : []))
   /** Where theirs works and they haven't decided about the chat's one, that's on for them once they've sent it. */

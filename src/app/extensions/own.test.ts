@@ -2605,14 +2605,121 @@ describe('pictures of one’s own', () => {
     expect(await say(3)).toEqual([{...pictures[0], ...earlier}])
   })
 
-  it('don’t keep a new version waiting while the account doesn’t answer', async () => {
-    const {tablet} = await sharing()
+  const bob = {id: '@bob:x', name: 'Bob', isChanged: false, isSure: true}
+  /** One with pictures, which another device of the person has, too, but not what its pictures are. */
+  const withPictures = async () => {
+    const [pictures, {phone, tablet}] = [[await seeds()], await sharing()]
+    const first = await phone.open()
+    await first.own.put({...put('2'), from: bob, pictures}, 'one')
+    await settle()
+    await tablet.open()
+    return {pictures, before: pictures.map(picture => ({...picture, ...earlier})), phone, tablet}
+  }
+
+  it('come back with the version before on a device that had only heard of it, also once the account has let go of that', async () => {
+    const {pictures, before, phone, tablet} = await withPictures()
+    await (await phone.open()).own.put({...put('3'), from: bob}, 'one')
+    await settle()
+    await tablet.open()
+    await phone.open() // which ends the place of the one before
+    expect(account.server.pictures.size).toBe(1)
     const {own} = await tablet.open()
-    vi.useFakeTimers()
-    vi.spyOn(account.chat.ownExtensions, 'pictures').mockReturnValue(new Promise(() => {}))
-    const putting = own.put(put('2'), 'one')
+    expect(await own.pictures(shownIn({own}))).toEqual(before)
+    await own.goBack('one')
+    await settle()
+    expect(account.server.pictures.get(shownIn({own}).at)).toEqual(pictures)
+  })
+
+  it.each([['the account can’t be asked', true], ['it doesn’t answer', false]])('aren’t taken for none while %s', async (_, isRefused) => {
+    const {before, pictures, tablet} = await withPictures()
+    tablet.stored.forEach((value, key) => tablet.stored.set(key, value.replace(/"pictures":\{.*?\]\}/, '"pictures":{}'))) // as if it never asked
+    expect([...tablet.stored.values()].join()).not.toContain('Seeds')
+    const asked = vi.spyOn(account.chat.ownExtensions, 'pictures').mockImplementation(() => (isRefused ? Promise.reject(new Error('You’re offline.')) : new Promise(() => {})))
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+    const opening = tablet.open()
     await vi.advanceTimersByTimeAsync(3000)
-    await putting
-    expect(shownIn({own}).name).toBe('2')
+    const first = await opening
+    await first.own.put({...put('3'), from: bob}, 'one')
+    const settling = settle()
+    await vi.advanceTimersByTimeAsync(3000)
+    await settling
+    expect(account.server.lists.at(-1)!.items[0].name, 'the others wait').toBe('2')
+    asked.mockRestore()
+    const {own} = await tablet.open()
+    expect(account.server.lists.at(-1)!.items[0].name).toBe('3')
+    expect(account.server.pictures.get(shownIn({own}).at)).toEqual(before)
+    await own.goBack('one')
+    expect(await own.pictures(shownIn({own}))).toEqual(pictures)
+  })
+
+  it('hold up nothing where there are none: two with the same new code get to the account together', async () => {
+    const {own} = await account.createDevice().open()
+    account.server.online = false
+    await own.put(put('code'), 'one')
+    await own.put(put('code', ['!a:x']), 'two')
+    await settle()
+    account.server.online = true
+    await account.tell()
+    dispatchEvent(new Event('online'))
+    await settle()
+    expect([account.server.code.size, own.isUntold()]).toEqual([2, false])
+  })
+
+  it('aren’t cleared away with the version before as long as this device couldn’t ask for them', async () => {
+    const {pictures, phone, tablet} = await withPictures()
+    tablet.stored.forEach((value, key) => tablet.stored.set(key, value.replace(/"pictures":\{.*?\]\}/, '"pictures":{}')))
+    const asked = vi.spyOn(account.chat.ownExtensions, 'pictures').mockRejectedValue(new Error('You’re offline.'))
+    const first = await tablet.open()
+    await first.own.put(put('another'), 'two') // what was in the list then goes at a later start
+    await settle()
+    await (await phone.open()).own.put({...put('3'), from: bob}, 'one')
+    await settle()
+    await tablet.open()
+    await tablet.open()
+    asked.mockRestore()
+    const {own} = await tablet.open()
+    await own.goBack('one')
+    expect(await own.pictures(shownIn({own}))).toEqual(pictures)
+  })
+
+  it('stay with the same code when it’s added once more, without anybody naming them', async () => {
+    const {pictures, tablet} = await withPictures()
+    const {own} = await tablet.open()
+    await own.put({...put('2', ['!a:x']), from: bob}, 'two')
+    await settle()
+    expect([...account.server.pictures.values()].filter(those => those.length)).toEqual([pictures, pictures])
+    await own.put({...put('2'), from: bob}, 'one')
+    expect(await own.pictures(shownIn({own})), 'nor are they of an earlier version then').toEqual(pictures)
+  })
+
+  it('never stand with somebody else’s version, in one’s own or by a yes in a chat, but do with what the person wrote', async () => {
+    const {before, tablet} = await withPictures()
+    const {own, extensions} = await tablet.open()
+    const now = {id: 'x', eventId: '$1', addedBy: '@eve:x'}
+    const shownNow = () => own.pictures(shownIn({own}))
+    for (const from of [{...bob, id: '@eve:x'}, {...bob, isSure: false}]) {
+      await own.put({...put('3'), from}, 'one')
+      expect(await shownNow()).toEqual([])
+      await own.goBack('one')
+    }
+    for (const [name, from, expected] of [['4', {...bob, id: '@me:x'}, before], ['5', null, before]] as const) {
+      await own.put({...put(name), from}, 'one')
+      expect(await shownNow()).toEqual(expected)
+      await own.goBack('one')
+    }
+    const code = '/** @name 2 */'
+    extensions.follow('!a:x', [now])
+    await extensions.turnOn('!a:x', now, code, {version: '1', from: {...bob, id: '@eve:x'}})
+    expect([await own.code(shownIn({own}).hash), await shownNow()]).toEqual([code, []])
+  })
+
+  it('come along from the one before by a yes in a chat, on a device that had only heard of it', async () => {
+    const {before, tablet} = await withPictures()
+    const {own, extensions} = await tablet.open()
+    const now = {id: 'x', eventId: '$1', addedBy: '@bob:x'}
+    extensions.follow('!a:x', [now])
+    await extensions.turnOn('!a:x', now, '/** @name 2 */', {version: '1', from: bob})
+    await settle()
+    expect(account.server.pictures.get(shownIn({own}).at)).toEqual(before)
   })
 })

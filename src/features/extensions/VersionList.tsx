@@ -1,64 +1,17 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
-import {formatDate, formatTime} from '@/app/dates'
-import {panelHref} from '@/app/route'
-import {useLasting} from '@/app/useLasting'
-import type {ExtensionAbout, Message, RoomExtension} from '@/chat/api'
+import type {ExtensionAbout, RoomExtension} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
-import {isSameCode, readClaims} from '../../../shared/extension'
-import {useRoomNames} from '../roomNames'
+import {isSameCode, isSameName, readClaims, versionBefore} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {Changes} from './Changes'
-import {allOf, codeIdOf, shortOf} from './codeId'
+import {CodeId} from './ShowCodeId'
+import {codeIdOf, shortOf} from './codeId'
 import {inTime, SOON_MS} from './inTime'
-import {Claim, Code, isInUse, OFF, PANEL, Theirs} from './Shown'
+import {Claim, Code, OFF, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
-import {useCodeIds, useKnownRooms} from './useCodes'
-import {isPlausible} from './versions'
-
-/** Undefined until it's known. */
-const useCodeIdOf = (source: string): string | undefined => {
-  const [found, setFound] = useState<{source: string; id: string} | null>(null)
-  useEffect(() => {
-    let left = false
-    void codeIdOf(source).then(id => left || setFound({source, id}))
-    return () => { left = true }
-  }, [source])
-  return found?.source === source ? found.id : undefined
-}
-/** Which of the chats where the person has one on have this code, and whether what they have on for `extension` is other code. */
-const useSameCode = (id: string | undefined, here: {roomId: string; extension: RoomExtension} | undefined) => {
-  const {own} = useExtensions()
-  const {rooms} = useRoomNames()
-  const on = own.ofRooms.on()
-  const all = own.whole().filter(({carried}) => carried && on.includes(carried) && rooms.some(room => room.id === carried.roomId))
-  const ids = useCodeIds(all.map(({hash}) => hash))
-  const idOf = ({hash}: {hash: string}) => ids?.get(hash) ?? null
-  const same = all.filter(each => id !== undefined && idOf(each) === id && each.carried!.roomId !== here?.roomId).map(({carried}) => carried!)
-  useKnownRooms(same)
-  const yours = here && all.find(each => each.id === own.ofRooms.idOf(here.roomId, here.extension))
-  const itsId = yours ? idOf(yours) : null
-  return {
-    rooms: [...new Set(same.filter(carried => own.ofRooms.now(carried).eventId === carried.eventId).map(({roomId}) => roomId))],
-    isOther: id !== undefined && itsId !== null && itsId !== id,
-  }
-}
-/** For comparing with somebody else, beside the code. achat itself compares all of it. `here` is where that code is from. Without that it's the person's own, and the page says
- *  already in which chats they have it. */
-export const CodeId = ({source, here}: {source: string; here?: {roomId: string; extension: RoomExtension}}) => {
-  const id = useCodeIdOf(source)
-  const {nameOf} = useRoomNames()
-  const [isAll, setAll] = useState(false)
-  const {rooms, isOther} = useStill(useSameCode(id, here))
-  return ( // it takes its room before it's known, or the buttons below would move
-    <div className="code-id quiet">
-      <p>Code ID <code>{id === undefined ? '…' : isAll ? allOf(id) : shortOf(id)}</code> <button className="chip" disabled={id === undefined} aria-expanded={isAll} onClick={() => setAll(!isAll)}>{isAll ? 'Show less' : 'Show all'}</button></p>
-      <p>If somebody else’s is different, their code is different.</p>
-      {here && rooms.length > 0 && <p>The same code as in <Theirs text={rooms.map(nameOf).join(', ')} />.</p>}
-      {isOther && <p>Different code from yours.</p>}
-    </div>
-  )
-}
+import {useCodeIds} from './useCodes'
+import {momentOf} from './versions'
 
 interface Version extends ExtensionAbout {
   eventId: string
@@ -74,13 +27,9 @@ const useRead = (roomId: string, extension: RoomExtension) => {
   const {own} = useExtensions()
   /** What's in the message itself costs nothing more. A file is fetched only once somebody wants to see it. */
   return (eventId: string): Promise<Version> => {
-    const message = {...extension, eventId}
     const read = async () => {
-      const {about, source} = await roomExtensions.load(roomId, message, {most: 0}).then(({source, ...about}) => ({about, source}), async (why: unknown) => {
-        if (!(why instanceof Larger)) throw why
-        const about = await roomExtensions.look(roomId, message)
-        return {about, source: await own.code(about.hash)}
-      })
+      const about = await roomExtensions.look(roomId, {...extension, eventId})
+      const source = about.source ?? await own.code(about.hash)
       return {...about, eventId, codeId: source === null ? null : await codeIdOf(source)}
     }
     return inTime(read(), SOON_MS)
@@ -88,7 +37,6 @@ const useRead = (roomId: string, extension: RoomExtension) => {
 }
 /** Back from the version that `extension` names, as far as each one proves which was before it. */
 const useVersions = (roomId: string, extension: RoomExtension) => {
-  const {own} = useExtensions()
   const read = useRead(roomId, extension)
   const [found, setFound] = useState<readonly Version[]>([])
   const [end, setEnd] = useState<End | null>(null)
@@ -100,7 +48,7 @@ const useVersions = (roomId: string, extension: RoomExtension) => {
       const last = all.at(-1)
       if (last?.after === null) return last.isFirst ? 'first' : 'lost'
       if (n === MOST_AT_ONCE) break
-      const next = last ? await own.ofRooms.versionBefore(read, last) : await read(extension.eventId)
+      const next = last ? await versionBefore(read, last) : await read(extension.eventId)
       if (!next) return 'lost'
       all.push(next)
       setFound([...all])
@@ -123,36 +71,51 @@ const useVersions = (roomId: string, extension: RoomExtension) => {
   }, [])
   return {...useStill({found, end, isReading}), more, read}
 }
-/** Whether the person has the code of a version, or had it before as far as this device knows. Their own count, too. */
-const useYours = (roomId: string, extension: RoomExtension) => {
+/** Whether the person has the code of a version, or had it before as far as this device knows. Their own count, too. And whether they have or had one in this chat that
+ *  isn't among `found`, also from before it was removed and added again. Undefined until that's known. */
+const useYours = (roomId: string, extension: RoomExtension, found: readonly Version[]) => {
   const {own} = useExtensions()
   const here = own.ofRooms.idOf(roomId, extension)
   const theirs = own.whole().filter(({id, carried}) => id === here || !carried)
-  const ids = useCodeIds(theirs.map(({hash}) => hash))
+  const inChat = own.whole().filter(each => each.hash && (each.id === here || (each.carried?.roomId === roomId && isSameName(own.nameOf(each), found[0]?.name ?? null))))
+  const ids = useCodeIds([...theirs, ...inChat].map(({hash}) => hash))
   const isOn = ({id, carried}: typeof theirs[number]) => !OFF.includes((carried ? own.ofRooms.state(roomId, {...carried, addedBy: ''}) : own.state(id)).kind)
-  return ({hash, version, codeId}: Version): string => {
-    const same = theirs.filter(each => each.hash === hash || (codeId !== null && ids?.get(each.hash) === codeId))
+  const isIt = (its: string, {hash, codeId}: Version) => its === hash || (codeId !== null && ids?.get(its) === codeId)
+  const isFound = (its: string) => found.some(version => isIt(its, version))
+  const isOneMissing = inChat.some(({id, hash, came}) => !isFound(hash) || !isFound(own.previous(id)?.hash ?? hash) || came?.some(each => !found.some(({version}) => version === each.version)))
+  const yoursOf = (one: Version): string => {
+    const {hash, version} = one
+    const same = theirs.filter(each => isIt(each.hash, one))
     if (same.length) return ` You have this one.${same.some(isOn) ? '' : ' It’s off.'}`
     return theirs.some(({id, came}) => own.previous(id)?.hash === hash || came?.some(each => each.version === version)) ? ' You had this one before.' : ''
   }
+  return {yoursOf, isOneMissing: isOneMissing && !ids ? undefined : isOneMissing}
 }
 
+/** What one of them is shown with. `before` is the one below it, if the list goes on that far. */
+interface InList {
+  roomId: string
+  extension: RoomExtension
+  version: Version
+  before: Version | undefined
+  read: (eventId: string) => Promise<Version>
+}
 /** Only for looking. */
-const Opened = ({roomId, extension, version, read}: {roomId: string; extension: RoomExtension; version: Version; read: (eventId: string) => Promise<Version>}) => {
+const Opened = ({roomId, extension, version, before: listed, read}: InList) => {
   const {roomExtensions} = useWholeChat()
   const {own} = useExtensions()
   const {busy, error, failure, attempt} = useAttempt()
   const transfer = useTransfer()
   const [found, setFound] = useState<{source: string; before: string | Error | null} | null>(null)
-  const codeOf = async ({eventId, hash, version}: Version, most: number) => {
-    const code = await own.code(hash)
+  const codeOf = async ({eventId, hash, version, source}: Version, most: number) => {
+    const code = source ?? await own.code(hash)
     if (code !== null) return code
     const loaded = await transfer.follow(following => roomExtensions.load(roomId, {...extension, eventId}, {...following, most}))
     if (loaded.version !== version) throw new Error('The server now gives other code for this.')
     return loaded.source
   }
   const readBefore = async (most: number) => {
-    const before = await own.ofRooms.versionBefore(read, version)
+    const before = listed ?? await versionBefore(read, version)
     if (!before) throw new Error('It can’t be found.')
     return codeOf(before, most)
   }
@@ -182,26 +145,28 @@ const Opened = ({roomId, extension, version, read}: {roomId: string; extension: 
     </>
   )
 }
-const One = ({roomId, extension, version, isNow, yours, read}: {roomId: string; extension: RoomExtension; version: Version; isNow: boolean; yours: string; read: (eventId: string) => Promise<Version>}) => {
+const One = ({isNow, yours, ...inList}: InList & {isNow: boolean; yours: string}) => {
   const [isOpen, setOpen] = useState(false)
-  const {sentAt, writtenBy, writer, addedBy, codeId} = version
+  const {sentAt, writtenBy, writer, addedBy, codeId, trustIssue} = inList.version
   return (
     <li>
-      <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isPlausible(sentAt) ? `${formatDate(sentAt, Date.now())}, ${formatTime(sentAt)}` : 'On an unknown day'}</button></div>
-      <p>Sent by <Theirs text={writtenBy} /> <small className="quiet"><Theirs text={writer.id} /></small>.{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{codeId !== null && <> Code ID <code>{shortOf(codeId)}</code></>}</p>
-      {isOpen && <div className="version"><Opened roomId={roomId} extension={extension} version={version} read={read} /></div>}
+      <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{momentOf(sentAt) ?? 'On an unknown day'}</button></div>
+      <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{codeId !== null && <> Code ID <code>{shortOf(codeId)}</code></>}</p>
+      {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>
   )
 }
 const List = ({roomId, extension}: {roomId: string; extension: RoomExtension}) => {
   const {found, end, isReading, more, read} = useVersions(roomId, extension)
-  const yoursOf = useYours(roomId, extension)
+  const {yoursOf, isOneMissing} = useYours(roomId, extension, found)
+  const encrypted = useStill(useChatData(chat => chat.room(roomId)?.encrypted, [roomId]))
   const again = <button className="chip" onClick={() => void more()}>Try again</button>
   return (
     <>
-      <ol className="versions" aria-label="Versions">{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} isNow={nth === 0} yours={yoursOf(version)} read={read} />)}</ol>
-      {isReading ? <p className="quiet" role="status">Loading…</p>
-        : end === 'first' ? <p className="quiet">That’s the first one.</p>
+      {encrypted === false && <p className="quiet">This chat isn’t encrypted, so its server could have changed who these are from, and the code.</p>}
+      <ol className="versions" aria-label="Versions">{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} before={found[nth + 1]} isNow={nth === 0} yours={yoursOf(version)} read={read} />)}</ol>
+      {isReading || (end === 'first' && isOneMissing === undefined) ? <p className="quiet" role="status">Loading…</p>
+        : end === 'first' ? <p className="quiet">{isOneMissing ? 'You have or had a version here that isn’t in this list.' : 'Its message says that it’s the first one.'}</p>
           : end === null ? <div className="choices"><button className="chip" onClick={() => void more()}>Show more</button></div>
             : <p className="quiet">achat can’t {found.length ? 'find the ones before' : 'read the version that this chat has'}. {end === 'failed' && again}</p>}
     </>
@@ -216,18 +181,4 @@ export const Versions = ({roomId, extension}: {roomId: string; extension: RoomEx
       {from && <List roomId={roomId} extension={from} />}
     </>
   )
-}
-
-/** A new version is sent first, and only then the chat is told that it has it. So what has just been sent isn't called another one right away. */
-const [JUST_SENT_MS, UNTIL_TOLD_MS] = [60_000, 5000]
-/** Under the message of a version of `id` that isn't the chat's any more. Never that the other one is newer: nobody has looked at how they follow each other. */
-export const AnotherNow = ({message, id}: {message: Message; id: string}) => {
-  const {own} = useExtensions()
-  const {roomId, eventId, sentAt} = message
-  const now = useChatData(chat => chat.roomExtensions.list(roomId).find(each => each.id === id), [roomId, id])
-  const isAnother = useLasting(now !== undefined && now.eventId !== eventId, Date.now() - sentAt < JUST_SENT_MS ? UNTIL_TOLD_MS : 0)
-  if (!now || !isAnother) return null
-  const state = own.ofRooms.state(roomId, now)
-  const hasIt = isInUse(state) && own.whole().find(each => each.id === own.ofRooms.idOf(roomId, now))?.carried?.eventId === now.eventId
-  return <p className="extension-version"><span>This chat has another version now.{hasIt && ' You have that one.'}</span><a className="chip" href={panelHref(roomId, PANEL)}>{['new', 'changed'].includes(state.kind) ? 'Take a look' : 'Open'}</a></p>
 }

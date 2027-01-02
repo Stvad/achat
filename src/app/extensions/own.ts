@@ -4,17 +4,17 @@ import {Another, Gone, Refused} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
 import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
-import {beginningOf, isSameName, readClaims, asBeforeSending} from '../../../shared/extension'
+import {beginningOf, isFromSame, isSameName, readClaims, asBeforeSending, asEarlier} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
-import {inAllPlaces, insteadIdOf, type Posted, type There, type Yes} from './agree'
+import {freeInsteadId, inAllPlaces, withOffsOfChats, type Posted, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
-import {hasAgreedCode, hasNews, hasPlace, idOf, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, toStore, UNKNOWN, untold, type Copy, type Kept, type Known, type Previous} from './kept'
+import {hasAgreedCode, hasNews, hasPlace, idOf, isKnown, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, shownAsEarlier, stillAnswering, toStore, UNKNOWN, untold, type Copy, type Kept, type Known, type PicturesAt, type Previous, type Shown} from './kept'
 import {createLooks} from './looks'
 import {askedAgain, asTold, isOn, isSame, isTaking, merge, switchedOff, switchedOn, timesOf, wasSwitchedOffSince} from './merge'
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
 import type {Runner, Wanted} from './runner'
 import type {ExtensionState, StateOfOne} from './running'
-import {readTaken, versionBefore, type Asked} from './taking'
+import {readTaken, type Asked} from './taking'
 
 /** One of the person's extensions in one place. `carried` is null for their own, and `rooms` where that's for, null for everywhere. */
 export type Place = Pick<OwnExtension, 'id' | 'carried' | 'rooms' | 'hash'> & {isOn: boolean}
@@ -36,7 +36,6 @@ const isCostly = () => {
 }
 /** What's shown from before isn't worth more of anybody's time. */
 const PICTURES_MS = 3000
-const asEarlier = (pictures: readonly ExtensionPicture[]): readonly ExtensionPicture[] => pictures.map(picture => ({...picture, isEarlier: true}))
 const LOST = 'The server lost this code. Someone who has it on and may change extensions here can share it again from this page.'
 const CHANGED = 'This changed while you were looking. Take another look.'
 type Carried = NonNullable<OwnExtension['carried']>
@@ -67,8 +66,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const bare = asBeforeSending(source)
     known.set(hash, {name: readClaims(source).name ?? '', bare: bare === source ? hash : await hashOf(bare)} satisfies Known)
   }
+  /** What messages call code that isn't on this device, by its hash. */
+  const calledThere = new Map<string, string>()
   /** What the code that they have of it calls itself. Empty as long as nobody knows. */
-  const nameOf = (extension: OwnExtension) => (isOwn(extension) ? extension.name : known.get(extension.hash)?.name ?? extension.name)
+  const nameOf = (extension: OwnExtension) => (isOwn(extension) ? extension.name : known.get(extension.hash)?.name ?? (extension.name || (calledThere.get(extension.hash) ?? '')))
   const isSameVersion = (one: string, other: string) => one === other || (known.has(one) && known.get(one)?.bare === known.get(other)?.bare)
 
   const keyOf = (id: string) => `own ${id}`
@@ -118,7 +119,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     return mine ? runsFor(mine) : decidedIn(roomId).find(each => mayRunHere(each) && isSameVersion(each.hash, decision.hash)) ?? decision
   }
   const run = () => {
-    runner.run('own', wanted(copy.extensions.filter(each => isOwn(each) && runsFor(each) === each), 'person'))
+    const mine = copy.extensions.filter(each => isOwn(each) && mayRunHere(each) && runsFor(each) === each)
+    // Two can have some chats in common, and then the first one runs there.
+    const isFirst = (own: Kept, roomId: string) => mine.find(each => isSameVersion(each.hash, own.hash) && (each.rooms?.includes(roomId) ?? true)) === own
+    runner.run('own', wanted(mine.map(each => ({...each, rooms: each.rooms && each.rooms.filter(roomId => isFirst(each, roomId))})), 'person'))
     for (const roomId of carriedBy.keys()) runner.run(roomId, wanted(decidedIn(roomId).filter(decision => runsIn(roomId, decision) === decision), 'room'))
     lookForTaken()
   }
@@ -131,7 +135,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const used = new Set(next.extensions.flatMap(each => [...(keepsCopy(each) ? [each.hash] : []), ...(each.previous ? [each.previous.hash] : [])]))
     const code = Object.fromEntries(Object.entries(next.code).filter(([hash]) => used.has(hash)))
     const named = new Set([...used, ...next.extensions.map(({hash}) => hash)])
-    const pictures = Object.fromEntries(Object.entries(next.pictures).filter(([hash]) => used.has(hash)))
+    // Of each version of their own it's known at least where they are. Once there's another version, nothing else would say so.
+    const places = Object.fromEntries([...next.extensions, ...copy.extensions].filter(each => isOwn(each) && hasPlace(each)).map(({at, hash}) => [hash, {at, hash}]))
+    const pictures = Object.fromEntries(Object.entries({...places, ...next.pictures}).filter(([hash]) => used.has(hash)))
     const after: Copy = {...next, code, pictures, known: Object.fromEntries([...known].filter(([hash]) => named.has(hash))), longCode: Object.fromEntries(Object.entries(code).filter(([hash]) => long.has(hash)))}
     let failed: {why: unknown} | null = null
     try {
@@ -188,7 +194,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     // One in an older list that this device doesn't know is from another device that hadn't heard of the newer one, unless
     // the server made that list up from old ones. So it's kept, but the person decides.
     const more = list.items.filter(({id}) => !copy.extensions.some(mine => mine.id === id)).map((theirs): Kept => ({...theirs, stuck: false, stuckIn: null, unseen: isUnseen(theirs) || (isOld && isThere(theirs)), answers: null, previous: null, waits: null}))
-    const next = {follows: isOld || (seen === null && !isFollowed) ? follows : {id: list.id, revision: list.revision}, extensions: [...known, ...more]}
+    const next = {follows: isOld || (seen === null && !isFollowed) ? follows : {id: list.id, revision: list.revision}, extensions: withOffsOfChats([...known, ...more], true)}
     if (JSON.stringify(next) !== JSON.stringify({follows, extensions: copy.extensions})) set(next)
   }
 
@@ -200,13 +206,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     set({code: {...copy.code, [hash]: address}})
     localStorage.removeItem(noteOf(hash))
   }
-  /** Keeps a copy of the code only if `take` takes it over. */
-  const withCopy = async (source: string, take: (hash: string, address: string) => void | Promise<void>) => {
+  /** Keeps a copy of the code only if `take` takes it over, which gets `check` as it was given. */
+  const withCopy = async (source: string, take: (hash: string, address: string, check: () => void) => void | Promise<void>, check = () => {}) => {
     const {hash, address} = await keepCode(source)
     if (isLong(source)) long.add(hash)
     try {
       await learn(hash, source)
-      await take(hash, address)
+      await take(hash, address, check)
     } finally {
       if (copy.code[hash] !== address) dropCode(address)
     }
@@ -241,7 +247,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     if (!isNewHere(list, extension) && !waitsFor.length) return plain(extension)
     const before = inList(list, extension)
     const isReplaced = waitsFor.some(({rooms}) => rooms?.includes(carried!.roomId) ?? true)
-    return before ? isOn(extension) || isReplaced ? before : {...before, offs: extension.offs} : null
+    if (!before) return null
+    // What's said of the version that the others have can't wait: a new one could come there unseen.
+    const isSameThere = carried !== null && before.hash === extension.hash && before.carried?.eventId === carried.eventId
+    return {...(isSameThere ? plain(extension) : {...before, ...(extension.asks && {asks: extension.asks})}), offs: isOn(extension) || isReplaced ? before.offs : extension.offs}
   }
 
   /** What can take minutes, one after the other. Whatever is decided meanwhile doesn't wait for it. */
@@ -277,11 +286,35 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const [tried, refused] = [new Set<string>(), new Set<string>()]
   /** Otherwise it's for the next start, or the next news. */
   const mayGoByItself = (source: string) => !isCostly() || sizeOf(source) <= LARGE
+  /** Asks the account for them, and keeps what it says. Null if it has none of that code there. */
+  const askForPictures = async (own: ChatApi['ownExtensions'], of: string, where: PicturesAt): Promise<readonly ExtensionPicture[] | null> => {
+    const found = await own.pictures(where)
+    const shown = found && where.isEarlier ? asEarlier(found) : found
+    if (isOver() || copy.pictures[of] !== where) return shown
+    const others = Object.fromEntries(Object.entries(copy.pictures).filter(([hash]) => hash !== of))
+    const isOnItsWay = copy.extensions.some(({at}) => at === where.at)
+    try {
+      if (found && shown) set({pictures: {...others, [where.hash]: found, [of]: shown}})
+      else if (!isOnItsWay) set({pictures: others})
+    } catch (error) {
+      console.warn('Which pictures an extension has couldn’t be kept', error)
+    }
+    return shown
+  }
+  /** Before anything is saved or forgotten there: what this device hasn't asked for by then is lost. */
+  const learnPictures = async (own: ChatApi['ownExtensions']) => {
+    const unknown = Object.entries(copy.pictures).flatMap(([hash, shown]) => (isKnown(shown) ? [] : [askForPictures(own, hash, shown)]))
+    if (unknown.length) await within(PICTURES_MS, Promise.all(unknown), 'That took too long.').catch(error => console.warn('Which pictures an extension has isn’t known yet', error))
+  }
   /** Only what the account confirms counts as there. Without a copy here, nothing can be done. */
   const secure = async (own: ChatApi['ownExtensions'], {at, hash}: Kept, isKept: boolean, mayGo: (source: string) => boolean, signal?: AbortSignal) => {
     if (isKept) return void saved.add(at)
     const source = await codeOf(hash)
-    if (source !== null && mayGo(source)) await saveAt(own, at, source, signal, copy.pictures[hash])
+    if (source === null || !mayGo(source)) return
+    const pictures = copy.pictures[hash]
+    const isThere = pictures && isKnown(pictures)
+    if (pictures && !isThere && pictures.at !== at) throw new Error('Which pictures it has isn’t known yet.') // the others would take it for none
+    await saveAt(own, at, source, signal, isThere ? pictures : undefined)
   }
   /** Where the code of a conversation's ones is by now, until the list says so. It counts as a change, as every achat has it, and would weigh as much as what
    *  another device decides meanwhile. So it's put in only with the newest list at hand. */
@@ -305,7 +338,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       if (!copy.longCode[hash]) await work().catch(error => console.warn('The code of an extension couldn’t be saved', error))
       else goOnLater(at, async signal => {
         await work(signal)
-        if (!isOver()) void sync()
+        if (!isOver() && saved.has(at)) void sync() // or it would go round and round with what the server won't take
       })
     }
   }
@@ -362,8 +395,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   const clearUp = async (own: ChatApi['ownExtensions'], list: OwnExtensionList | null) => {
     if (!copy.leftOver.length) return
     const used = new Set([...copy.extensions, ...list?.items ?? []].filter(isThere).map(({at}) => at))
-    for (const at of copy.leftOver) if (!used.has(at)) await own.forget(at)
-    set({leftOver: []})
+    const toAsk = new Set(Object.values(copy.pictures).flatMap(shown => (isKnown(shown) ? [] : [shown.at])))
+    const leftOver = copy.leftOver.filter(at => !used.has(at))
+    for (const at of leftOver) if (!toAsk.has(at)) await own.forget(at)
+    set({leftOver: leftOver.filter(at => toAsk.has(at))})
   }
 
   /** From the account if that has it, or from the room, if it's still what the person agreed to. */
@@ -430,6 +465,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     if (list) takeIn(list)
     hasHeard = true
     lookForTaken()
+    await learnPictures(own)
     if (!looked) {
       looked = true
       await dropLost()
@@ -466,7 +502,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     waits = 0
     try {
       const all = make()
-      const extensions = yes ? inAllPlaces(all, yes, id) : all
+      const extensions = withOffsOfChats(yes ? inAllPlaces(all, yes, id) : all, false)
       if (keepFirst) checkLength(extensions.map(plain))
       set({code: {...copy.code, ...code}, pictures: {...copy.pictures, ...pictures}, extensions}, keepFirst)
     } finally {
@@ -631,6 +667,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   /** All that they have with this name, without what a chat surely has no more. */
   const named = (name: string) => copy.extensions.filter(each => hasAgreedCode(each) && isSameName(nameOf(each), name) && !(each.carried && isGone(each.carried)))
+  /** One that's on in a chat, and neither the list nor any code here says what it's called. */
+  const isNameless = (each: Kept) => !!each.carried && isOn(each) && hasAgreedCode(each) && nameOf(each) === ''
   /** For a yes that has to wait for the chats: afterwards, this throws if they said no to it meanwhile, here or on another device. */
   const sinceNow = (id: string, before: OwnExtension = copy.extensions.find(each => each.id === id) ?? {id, ...UNKNOWN}) => () => {
     const now = copy.extensions.find(each => each.id === id)
@@ -638,18 +676,21 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   }
   /** A yes to this code for all places, with what the chats of the others have by now. `id` is where they said it, and `except` one that isn't touched. */
   const forAll = async ({name, hash, from, at, posted}: Pick<Yes, 'name' | 'hash' | 'from' | 'at' | 'posted'>, id: string | null, except?: string): Promise<Yes> => {
-    await learning
     const [asking, same] = [chat, new Map<string, {eventId: string; version: string}>()]
-    const others = named(name).flatMap(each => (each.carried && each.id !== id && each.id !== except && isOn(each) && !isSameVersion(each.hash, hash) ? [each.carried] : []))
-    if (asking && others.length) {
-      const look = async (carried: Carried) => {
-        if (!inOpened(carried)) await lookIn(carried.roomId)
-        const now = inOpened(carried) ?? inHeard(carried)
-        const about = now && await asking.roomExtensions.look(carried.roomId, now)
-        if (about?.hash === hash) same.set(idOf(carried.roomId, carried), {eventId: now!.eventId, version: about.version})
-      }
-      await within(LOOKED_WITHIN_MS, Promise.allSettled(others.map(look)), 'The server doesn’t answer.').catch(() => {}) // then theirs takes the place of what's there
+    const look = async ({roomExtensions}: Asked, each: Kept) => {
+      const {carried, hash: its} = each as Kept & {carried: Carried}
+      if (isNameless(each)) await roomExtensions.look(carried.roomId, {...carried, addedBy: ''}).then(about => { if (about.hash === its) calledThere.set(its, about.name ?? '') })
+      if (!isSameName(nameOf(each), name)) return
+      if (!inOpened(carried)) await lookIn(carried.roomId)
+      const now = inOpened(carried) ?? inHeard(carried)
+      const about = now && await roomExtensions.look(carried.roomId, now)
+      if (about?.hash === hash) same.set(idOf(carried.roomId, carried), {eventId: now!.eventId, version: about.version})
     }
+    const lookAtAll = async () => {
+      await learning
+      if (asking) await Promise.allSettled(copy.extensions.filter(each => each.carried && each.id !== id && each.id !== except && isOn(each) && hasAgreedCode(each) && !isSameVersion(each.hash, hash)).map(each => look(asking, each)))
+    }
+    await within(LOOKED_WITHIN_MS, lookAtAll(), 'The server doesn’t answer.').catch(() => {}) // then theirs takes the place of what's there
     const there = (carried: Carried): There => {
       const [now, found] = [inOpened(carried) ?? inHeard(carried), same.get(idOf(carried.roomId, carried))]
       if (now) return found?.eventId === now.eventId ? {is: 'same', extension: now, version: found.version} : {is: 'other'}
@@ -658,23 +699,48 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       return {is: isGone(carried) ? 'gone' : posted ? 'other' : 'unknown'}
     }
     posted?.forEach(({roomId, extension}) => toCopy.add(idOf(roomId, extension)))
-    return {name, hash, from, at, there, posted, device: copy.device, isSame: other => isSameVersion(other, hash), isNamed: each => each.id !== except && isSameName(nameOf(each), name)}
+    return {name, hash, from, at, there, posted, device: copy.device, isSame: other => isSameVersion(other, hash), isNamed: each => each.id !== except && isSameName(nameOf(each), name), nameOf}
   }
   /** Something that they say of one that they have, about the version that it has. If they have another one elsewhere, that's a yes to this one there, too. At once
    *  if not. */
   const decideForAll = (id: string, change: (now: Kept) => Partial<Kept>): void | Promise<void> => {
     const one = copy.extensions.find(each => each.id === id)
-    if (!one || !named(nameOf(one)).some(each => !isSameVersion(each.hash, one.hash))) return decide(id, change)
+    const isOther = (each: Kept) => hasAgreedCode(each) && !isSameVersion(each.hash, one!.hash) && (isSameName(nameOf(each), nameOf(one!)) || isNameless(each))
+    if (!one || !copy.extensions.some(isOther)) return decide(id, change)
     change(one) // if it can't be, that's said at once
     const about = {name: nameOf(one), hash: one.hash, from: one.from, at: isOwn(one) ? one.at : crypto.randomUUID()}
-    return forAll(about, id).then(yes => decide(id, now => {
+    const checkPress = sinceNow(id)
+    return Promise.all([forAll(about, id), picturesThere(one)]).then(([yes, pictures]) => decide(id, now => {
+      checkPress()
       if (now.hash !== one.hash) throw new Error(CHANGED)
       return change(now)
-    }, {}, {keepFirst: true, yes}))
+    }, {}, {keepFirst: true, yes, pictures: shownFor(about, id, pictures)}))
   }
 
   /** From the account where this device doesn't know. That says so if it can't be asked. */
-  const picturesOf = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[]> => copy.pictures[hash] ?? (at && chat ? chat.ownExtensions.pictures({at, hash}) : [])
+  const picturesOf = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[]> => {
+    const shown = copy.pictures[hash] ?? {at, hash}
+    return isKnown(shown) ? shown : shown.at && chat ? await askForPictures(chat.ownExtensions, hash, shown) ?? [] : []
+  }
+  /** Whether those of the version before may stay with one that comes without any: they'd pass for what the author of this one shows. */
+  const keepsPictures = (before: OwnExtension['from'], now: OwnExtension['from']) => !now || now.id === userId || isFromSame(before, now)
+  /** For a version without any: those of the one before it. */
+  const earlierOf = (before: Kept | undefined, from: OwnExtension['from']): Shown | undefined => {
+    const shown = before && keepsPictures(before.from, from) ? copy.pictures[before.hash] ?? (hasPlace(before) ? {at: before.at, hash: before.hash} : undefined) : undefined
+    return shown && shownAsEarlier(shown)
+  }
+  /** What a yes to this code brings to each of their own that gets it. Without any, those of the ones before stay, first of the one where they said it (`id`). */
+  const shownFor = ({name, hash, from}: Pick<Yes, 'name' | 'hash' | 'from'>, id: string | null, pictures?: Shown): Copy['pictures'] => {
+    const before = [...copy.extensions.filter(each => each.id === id), ...named(name)].filter(isOwn)
+    const shown = pictures ?? copy.pictures[hash] ?? before.map(each => earlierOf(each, from)).find(those => those && (!isKnown(those) || those.length > 0))
+    return shown ? {[hash]: shown} : {}
+  }
+  /** What the message of a chat's one shows. Their own doesn't need to ask. */
+  const picturesThere = async ({carried, hash}: Kept): Promise<readonly ExtensionPicture[] | undefined> => {
+    if (!carried || !chat) return undefined
+    const about = await within(LOOKED_WITHIN_MS, chat.roomExtensions.look(carried.roomId, {...carried, addedBy: ''}), 'The server doesn’t answer.').catch(() => null)
+    return about?.hash === hash ? about.pictures : undefined
+  }
 
   /** Throws what would keep this code from being added, before it's sent to anybody. `chats` are those that will have it, by the ids there. */
   const mayAdd = async ({name, source, from}: {name: string; source: string; from: OwnExtension['from']}, chats: readonly {roomId: string; id: string}[]) => {
@@ -689,19 +755,20 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one,
    *  as it was on the screen (`onto`): another device can have removed it or changed where it counts. With `isOff`, it's there but
    *  doesn't run. It's a yes for all places where they have one with this name.
-   *  Without `pictures`, those of the one before stay, as what they are. `posted` are chats that they've sent this version to. */
-  const put = async ({name, source, rooms, from = null, isOff = false, pictures, posted}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']; isOff?: boolean; pictures?: readonly ExtensionPicture[]; posted?: readonly Posted[]}, id: string = crypto.randomUUID(), onto?: Pick<OwnExtension, 'changes'>, except?: string) => {
+   *  Without `pictures`, those of the one before stay, as what they are, if they may (`keepsPictures`). `posted` are chats that they've sent this version to. */
+  const put = async ({name, source, rooms, from = null, isOff = false, pictures, posted}: {name: string; source: string; rooms: readonly string[] | null; from?: OwnExtension['from']; isOff?: boolean; pictures?: Shown; posted?: readonly Posted[]}, id: string = crypto.randomUUID(), onto?: OwnExtension, except?: string) => {
+    const checks = [sinceNow(id, onto), ...(except === undefined ? [] : [sinceNow(except)])]
     if (!name || !source.trim()) throw new Error('There’s no code here, or it has no name.')
     checkLength(source)
     checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
     const at = crypto.randomUUID()
-    const had = copy.extensions.find(each => each.id === id)
-    const shown = pictures ?? (had ? await within(PICTURES_MS, picturesOf(had), 'That took too long.').catch(() => []) : [])
     await withCopy(source, async (hash, address) => {
       const yes = await forAll({name, hash, from, at, posted}, id, except)
       if (onto && copy.extensions.find(each => each.id === id)?.changes !== onto.changes) throw new Error(CHANGED)
+      checks.forEach(check => check())
+      const shown = {[hash]: [], ...shownFor({name, hash, from}, id, pictures)} // or there are none, and that's known: `set` notes where those of all others are
       decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, stuckIn: now.stuckIn === hash && !isOff ? null : now.stuckIn, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
-        {keepFirst: true, yes, pictures: {[hash]: pictures || had?.hash === hash ? shown : asEarlier(shown)}})
+        {keepFirst: true, yes, pictures: shown})
     })
   }
   /** Of the version that they decided about, whatever the room names now. */
@@ -792,6 +859,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     hasRunOther: (id: string) => runner.hasRunOther(keyOf(id)),
     code: codeOf,
     pictures: picturesOf,
+    keepsPictures,
     hasCode: (hash: string) => hash in copy.code,
     /** The hash of the last code that they know, if it's here, for comparing. */
     agreedHash: (id: string): string | null => {
@@ -839,8 +907,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       checks.forEach(check => check())
       const hasIt = (each: Kept) => isSameVersion(each.hash, hash) && (isOwn(each) ? isThere(each) : isOn(each))
       if (!inAllPlaces(copy.extensions, yes, null).some(hasIt)) throw new Error('That updated nothing, because you don’t have this any more, or haven’t decided about yours yet. Look at it in “Your extensions”.')
-      const shown = pictures ?? copy.pictures[hash]
-      decideAll(() => copy.extensions, null, {[hash]: address}, {keepFirst: true, yes, pictures: shown && {[hash]: shown}})
+      decideAll(() => copy.extensions, null, {[hash]: address}, {keepFirst: true, yes, pictures: shownFor({name, hash, from}, null, pictures)})
     }),
     /** What `goBack` brings back, if its code is here. */
     previous: (id: string): Pick<Previous, 'hash' | 'from' | 'wasOff'> | null => previousOf(id),
@@ -868,18 +935,20 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const isMeant = (each: Kept) => isSameName(nameOf(each), name) && (isOwn(each) ? isThere(each) : isOn(each))
       waits = 0
       try {
-        set({extensions: copy.extensions.map(each => (!isMeant(each) ? each : isOwn(each) ? {...each, ...gone(each)} : {...each, stuck: false, ...off(each)}))})
+        set({extensions: withOffsOfChats(copy.extensions.map(each => (!isMeant(each) ? each : isOwn(each) ? {...each, ...gone(each)} : {...each, stuck: false, ...off(each)})), false)})
       } finally {
         void sync()
       }
     },
     nameOf,
+    isSameVersion,
     /** Everywhere that they have one with this name: their own, and those of chats, as far as those aren't surely gone. What's off is there, too. */
     placesOf: (name: string | null): readonly Place[] => (name === null ? [] : named(name).map(each => ({id: each.id, carried: each.carried, rooms: each.rooms, hash: each.hash, isOn: isOn(each)}))),
     /** One for each version that they have with this name, if they've looked at it. Mostly that's one. With more, `agree` says which. */
     versionsOf: (name: string): readonly OwnExtension[] => named(name).filter(each => (isOwn(each) || isOn(each)) && isLookedAt(each))
       .filter((each, i, all) => all.findIndex(({hash}) => isSameVersion(hash, each.hash)) === i),
-    /** The version that this one has is the one for all places. It's on and off where it was. `hash` is what was on the screen. */
+    /** The version that this one has is the one for all places. It's on and off where it was. `hash` is what was on the screen. Of their own, those go that have only
+     *  places that another one has by then. */
     agree: async (id: string, hash: string) => {
       const now = () => {
         const one = copy.extensions.find(each => each.id === id)
@@ -888,13 +957,19 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       }
       if (!isOwn(now()) && !copy.code[hash]) throw new Error('This device doesn’t have its code yet.')
       await decideForAll(id, () => (now(), {}))
+      const isNeedless = (each: Kept) => copy.extensions.some(other => other !== each && isOwn(other) && isThere(other) && isSameVersion(other.hash, each.hash) && isSameName(other.name, each.name)
+        && (mayRunHere(other) || (!isOn(other) && !isOn(each))) && (other.rooms === null || !!each.rooms?.every(roomId => other.rooms!.includes(roomId))))
+      // The one that they chose goes last, and each one after the other, or two that are alike would both go.
+      const {name} = now()
+      const mine = copy.extensions.filter(each => isOwn(each) && isThere(each) && isSameName(each.name, name) && !answersIn(each.id).length)
+      for (const {id: its} of [...mine.filter(each => each.id !== id), ...mine.filter(each => each.id === id)]) if (isNeedless(copy.extensions.find(each => each.id === its)!)) decide(its, gone)
     },
     /** By the id of the person's own, or `ofRooms.idOf`. */
     answers: {
       /** The name of one that may answer by itself in that room, by its key in the runner. */
       as: (key: string, roomId: string): string | null => {
         const running = copy.extensions.find(({id}) => keyOf(id) === key)
-        const allowed = copy.extensions.find(each => (each === running || (isOwn(each) && runsFor(each) === running)) && answersIn(each.id).includes(roomId))
+        const allowed = copy.extensions.find(each => (each === running || (!!running && isOwn(each) && isOwn(running) && isSameVersion(each.hash, running.hash))) && answersIn(each.id).includes(roomId))
         return allowed?.answers?.name ?? null
       },
       /** Whether it runs and hears of messages, so that it could answer. */
@@ -920,7 +995,6 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Those that a room carries, by what the person decided about them. */
     ofRooms: {
       idOf,
-      versionBefore,
       /** Those that are on, in which room, without what a room surely doesn't have any more. */
       on: (): readonly Carried[] => onInRooms().filter(carried => !isGone(carried)),
       /** What the room has in its place by now, if that's known: it can be a newer version. */
@@ -929,6 +1003,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         // Where new versions needn't ask, one that wasn't opened yet says nothing: it may come by itself.
         return inOpened(carried) ?? (decision && isTaking(decision) ? undefined : inHeard(carried)) ?? {...carried, addedBy: ''}
       },
+      /** The same, but undefined as long as nobody knows. */
+      knownNow: (carried: Carried): RoomExtension | undefined => inOpened(carried) ?? inHeard(carried),
       /** Asks what the rooms still have where something is on, and nothing starts for that. With `rooms` only these, and only if nobody knows yet: that's for
        *  what's drawn again and again. */
       look: async (rooms?: readonly string[]): Promise<void> => {
@@ -982,13 +1058,11 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       /** `source` is what the person was shown, and `from` whose message they took it from. It's a yes for all places where they have one with its name.
        *  `version` is which one it is (`ExtensionCode`), and `isNext` if that surely comes after the one they have. Without either the next
        *  one asks again, and so it does once it was off. */
-      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {from = null, version, isNext = false, pictures}: {from?: OwnExtension['from']; version?: string; isNext?: boolean; pictures?: readonly ExtensionPicture[]} = {}): Promise<void> => withCopy(source, async (hash, address) => {
+      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {from = null, version, isNext = false, pictures}: {from?: OwnExtension['from']; version?: string; isNext?: boolean; pictures?: readonly ExtensionPicture[]} = {}): Promise<void> => withCopy(source, async (hash, address, checkPress) => {
         const about = {id: idOf(roomId, {id}), carried: {roomId, id, eventId}, hash, rooms: [roomId]}
         const name = readClaims(source).name ?? ''
         const yes = await forAll({name, hash, from, at: crypto.randomUUID()}, about.id)
-        // For their own one, which gets this version, too. Without any, those of the one before stay there, as what they are.
-        const had = named(name).find(each => isOwn(each) && copy.pictures[each.hash])?.hash
-        const shown = pictures ?? copy.pictures[hash] ?? (had ? asEarlier(copy.pictures[had]) : undefined)
+        checkPress()
         toCopy.add(about.id)
         decide(about.id, now => {
           const isSame = now.hash === hash && now.carried?.eventId === eventId
@@ -996,8 +1070,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
           const isChanged = !isSame || next.version !== now.version || next.takes !== (now.takes ?? null) || now.kept !== undefined
           return {...about, kept: undefined, at: isSame ? now.at : '', stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...(isChanged && {...next, name, changes: now.changes + 1})}
-        }, {[hash]: address}, {keepFirst: true, yes, pictures: shown && {[hash]: shown}})
-      }),
+        }, {[hash]: address}, {keepFirst: true, yes, pictures: shownFor({name, hash, from}, about.id, pictures)})
+      }, sinceNow(idOf(roomId, {id}))),
       turnOff: turnOffIn,
       /** No to the version that the room has, which the person was shown, and only to that one. Theirs goes on, and new ones have to ask again: another
        *  could come by itself otherwise, made from this one. It also counts on a device that took this one by itself meanwhile. */
@@ -1055,7 +1129,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         goBack: async (roomId: string, extension: Pick<RoomExtension, 'id'>, shown: readonly CameVersion[]): Promise<void> => {
           const now = lastDecision(roomId, extension)
           const {source, hash, from, wasOff: isOff} = await sourceBefore(now?.id ?? '')
-          if (!ownThere(roomId, {hash})) await put({name: readClaims(source).name ?? '', source, rooms: [roomId], from, isOff}, insteadIdOf({roomId, id: extension.id}), undefined, now!.id)
+          const name = readClaims(source).name ?? ''
+          if (!ownThere(roomId, {hash})) await put({name, source, rooms: [roomId], from, isOff}, freeInsteadId(copy.extensions, {roomId, id: extension.id}, each => isSameName(each.name, name)), undefined, now!.id)
           turnOffIn(roomId, {id: extension.id, eventId: now!.carried!.eventId})
           decide(now!.id, each => toldOf(each, isAmong(shown)))
         },

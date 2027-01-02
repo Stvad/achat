@@ -1,7 +1,7 @@
 import {useEffect, useState, type MouseEvent} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import {leaveScreen} from '@/app/leave'
-import {goInstead, roomHref, routeBefore, screenHref} from '@/app/route'
+import {goInstead, roomHref, routeBefore} from '@/app/route'
 import {dropSecondTap, useSettled} from '@/app/settled'
 import type {ChatApi, ExtensionCode, ExtensionPicture, Fetching, Message, TrustIssue} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
@@ -10,11 +10,7 @@ import {useAttempt} from '../useAttempt'
 import {inTime, SOON_MS} from './inTime'
 import {fillIn} from './Own'
 import {Review, type Proposal} from './Review'
-import {LOOK} from './Shown'
 import {Progress, useTransfer} from './transfer'
-
-/** Its address names the message, so it's there again after going back or reloading. No id has a space in it. */
-export const lookHref = (roomId: string, eventId: string) => screenHref(LOOK, `${roomId} ${eventId}`)
 
 const HEAVIER: readonly (TrustIssue['level'] | undefined)[] = [undefined, 'sign', 'note', 'warning']
 /** The worse of what's known of the message on the screen and of the same as it was found with its file. */
@@ -24,7 +20,7 @@ type Found = Omit<Proposal, 'from'> & {from: NonNullable<Proposal['from']>}
 /** In the line that achat writes into a chat, the code isn't among the words. */
 const inNotice = async ({roomExtensions}: ChatApi, message: Message, following: Fetching): Promise<Pick<ExtensionCode, 'source' | 'trustIssue' | 'pictures'> | null> => {
   const {roomId, eventId, senderId: addedBy} = message
-  const id = await roomExtensions.putBy(message)
+  const id = roomExtensions.list(roomId).find(each => each.eventId === eventId)?.id ?? await roomExtensions.putBy(message)
   const code = id === null ? null : await roomExtensions.load(roomId, {id, eventId: eventId!, addedBy}, following)
   if (code && code.writer.id !== addedBy) throw new Error('achat can’t tell any more what’s in this message, so it won’t show it.')
   return code

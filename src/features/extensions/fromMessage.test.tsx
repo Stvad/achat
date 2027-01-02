@@ -15,7 +15,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
-import {lookHref} from './Look'
+import {lookHref} from './Shown'
 
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
 const InMessage = runtime.read(messageExtrasFacet).find(({id}) => id === 'extension-in-message')!.Component

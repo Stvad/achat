@@ -1,6 +1,8 @@
-import {dayOf, formatDate} from '@/app/dates'
+import {dayOf, formatDate, formatTime} from '@/app/dates'
 import type {ExtensionAbout, ExtensionCode, OwnExtension, TrustIssue} from '@/chat/api'
-import {beginningOf} from '../../../shared/extension'
+import {beginningOf, isFromSame} from '../../../shared/extension'
+
+export {isFromSame}
 
 type From = OwnExtension['from']
 const MOST_OF_NAME = 60
@@ -8,13 +10,12 @@ const MOST_OF_NAME = 60
 export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name: string; isChanged?: boolean; sentAt?: number}, {encrypted, trustIssue, isUnverified}: {encrypted: boolean; trustIssue: TrustIssue | null; isUnverified: boolean}): NonNullable<From> =>
   ({id, name: beginningOf(name, MOST_OF_NAME), isChanged, isSure: encrypted && !trustIssue && !isUnverified, ...(sentAt !== undefined && {sentAt})})
 
-/** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
-export const isFromSame = (before: From, now: From): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
-
 /** A server can give a message any time, also one that no calendar has. */
-export const isPlausible = (at: number | undefined): at is number => !!at && !Number.isNaN(Number(new Date(at)))
+const isPlausible = (at: number | undefined): at is number => !!at && !Number.isNaN(Number(new Date(at)))
 /** The day of its message, unless that says nothing. */
 export const dayOfMessage = (from: From, at = Date.now()): string | null => (isPlausible(from?.sentAt) ? formatDate(from!.sentAt!, at) : null)
+/** With the time, for telling two apart. */
+export const momentOf = (sentAt: number | undefined, at = Date.now()): string | null => (isPlausible(sentAt) ? `${formatDate(sentAt, at)}, ${formatTime(sentAt)}` : null)
 /** What to call the version before: by the day of its message, unless that says nothing. The person's own changes have no day, and the one they have can be from the
  *  same. */
 export const nameOfBefore = (before: From, now: From | undefined, at = Date.now()): string => {

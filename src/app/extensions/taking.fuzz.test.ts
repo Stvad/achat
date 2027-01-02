@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import {expect} from 'vitest'
 import type {ExtensionAbout} from '@/chat/api'
 import {fuzz} from '@/fuzz.testing'
-import {versionBefore} from './taking'
+import {versionBefore} from '../../../shared/extension'
 
 const eventId = fc.constantFrom('$1', '$2', '$3', '$4')
 /** As hashes do, each `version` stands for all that came before it, here by spelling it out. The server answers with any message for any id, also in a circle. */

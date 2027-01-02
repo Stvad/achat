@@ -43,7 +43,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | That’s the one you had before. | Reads like a remark, not like something that just happened | You’re back on the version from 29 December. |  |
 | (One in a chat that isn’t on for you) Look at this extension | Doesn’t say that a chat of yours has it | It’s in Garden club, but not on for you. [Take a look] | 4 |
 | (The message isn’t decrypted yet, or the file isn’t there yet) | No text today | achat can’t tell yet whether you have this. | 4 |
-| (Under an older version, in a chat that has another one now) | Says nothing of it | This chat has another version now. You have that one. [Open] / You don’t have that one yet. [Take a look] | 7 |
+| (Under a version that the chat doesn’t use, an older one or one that it never had) | Says nothing of it | This chat uses another version. You have that one. [Open] / You don’t have that one yet. [Take a look] | 7 |
 | 12 MB of 48 MB [Cancel] |  | 12 of 48 MB [Cancel] |  |
 | It has 0.1 MB and takes about 25,000 rows on a phone |  | The code is 0.1 MB, about 25,000 lines on a phone |  |
 
@@ -191,7 +191,8 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (One of them) |  | Where you have it: Every chat, just for you / Garden club, shared with everyone there | 3 |
 | (A chat has one you haven’t agreed to) |  | Balcony has another version, from Tom. Until you decide, yours goes on there. [See what changed] | 3 |
 | (The code ID) | No way to see whether two people have the same code | Code ID 3F9A C271 [Show all]. If somebody else’s is different, their code is different. / The same code as in Garden club. / Different code from yours. | 7 |
-| (Versions) |  | Versions: 1 January, from Claude. You have this one. / 29 December, from Claude. You had this one before. | 7 |
+| (Versions) |  | Versions: 1 January, from Claude. You have this one. / 29 December, from Claude. You had this one before. / This chat isn’t encrypted, so its server could have changed who these are from, and the code. | 7 |
+| (Below the last of them) |  | Its message says that it’s the first one. / You have or had a version here that isn’t in this list. / achat can’t find the ones before. | 7 |
 
 ## A chat’s extensions
 
@@ -219,6 +220,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | It runs only as you see it here. A new version asks again. |  | Only this exact code will run. A new version asks you first. |  |
 | You also have the version before as your own. That one stays on here, too, until you turn it off in “Your extensions”. |  | Gone: yours is one version | 3 |
 | [Leave off] [Turn on] | “Leave off” fits neither | [No, thanks] [Turn on] for one you don’t have. [Keep mine] [Update] for one you have | 2 |
+| (Another chat has it, too) | Updates only this chat and you, and doesn’t say so | This updates yours, wherever you have it. On the next page, you choose which other chats get it, too. [Keep mine] [Update…] | 4 |
 | Suggest a change | Doesn’t say to whom | Ask Claude to change it |  |
 | Make it yours | Makes a copy that gets no updates, and doesn’t say so | Use it everywhere. Then: “So far, achat gave “X” only this chat. Now it gets all your chats.” | 3 |
 | New version / Remove for everyone | The button opens an empty box. It should begin with the code that’s there | Edit the code / Remove for everyone here | 4 |
@@ -254,7 +256,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Read it first. Code can have private things in it, such as the name or the address of a conversation. |  | Check the code first. It can contain private things, such as the name or address of a chat. |  |
 | This is sent to “X”, and nothing else. Everyone there can read it. | Nothing else is sent, or to nobody else? | All of this code is sent to “X”, and nothing else. (Then the same three endings as today: Everyone there can read it. / It isn’t encrypted: everyone there and its server can read it. / achat doesn’t know yet whether it’s encrypted. If it isn’t, everyone there and its server can read it.) |  |
 | You may not change which extensions “X” has. An admin can allow it for everyone, on the conversation’s page “Extensions”. |  | You can’t change extensions in “X”. An admin can allow it for everyone there, on the chat’s page “Extensions”. |  |
-| What this conversation has changed meanwhile. Pick it again. |  | The extensions in this chat just changed. Choose the chat again. |  |
+| What this conversation has changed meanwhile. Pick it again. |  | The extensions in this chat just changed, so nothing was sent. Look at what happens now, and try again. |  |
 | Line in the chat: Added the extension “X” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves. |  | Shared the extension “X” with this chat. In achat, everyone can look at it and decide whether to turn it on. |  |
 | Line in the chat: Changed the extension “X” of this conversation. … | Same text as for a new one. And it’s sent before anybody has the new version, so “changed” isn’t true yet | Shared a new version of the extension “X” with this chat. In achat, everyone can look at it and decide whether to update. |  |
 | (Adding one of yours that’s on everywhere) | You can’t pick it there today | On for you already. Share it with everyone here? | 5 |
@@ -379,4 +381,6 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (From before) |  | From an earlier version | 6 |
 | (It can’t be loaded, or the server lost it) |  | This picture couldn’t be loaded. | 6 |
 | (While sharing) |  | [✓] Send the pictures along | 6 |
+| (Afterwards, if the message had no room for them) |  | Sent without its pictures: the message would have been too long. | 6 |
+| (Afterwards, if some couldn’t be had or sent) |  | Sent without one of its pictures: achat couldn’t get or upload it. / Sent without 2 of its pictures: achat couldn’t get or upload them. | 6 |
 | (For screen readers, without a caption) |  | Picture 2 of 3 from the author | 6 |

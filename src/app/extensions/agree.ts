@@ -1,6 +1,6 @@
 import type {OwnExtension, RoomExtension} from '@/chat/api'
-import {hasAgreedCode, hasNews, idOf, isThere, previousFor, UNKNOWN, type Kept} from './kept'
-import {isOn, switchedOff, switchedOn} from './merge'
+import {hasAgreedCode, hasNews, idOf, isOwn, isThere, previousFor, UNKNOWN, type Kept} from './kept'
+import {askedAgain, isOn, switchedOff, switchedOn} from './merge'
 
 // What a yes to one version does everywhere else that the person has one with its name. `own.ts` says it.
 
@@ -22,6 +22,7 @@ export interface Yes {
   /** Where the code of their own is in the account, or will be. */
   at: string
   isNamed: (extension: Kept) => boolean
+  nameOf: (extension: Kept) => string
   /** Whether that's the same code, apart from what sending adds. */
   isSame: (hash: string) => boolean
   there: (carried: Carried) => There
@@ -32,7 +33,28 @@ export interface Yes {
 }
 
 /** The id of their own one that takes the place of a chat's, only there. The same on all devices, or two that hear the same yes would make two. */
-export const insteadIdOf = (carried: Pick<Carried, 'roomId' | 'id'>) => `instead of ${idOf(carried.roomId, carried)}`
+export const insteadIdOf = (carried: Pick<Carried, 'roomId' | 'id'>, nth = 1): string => `instead${nth > 1 ? ` (${nth})` : ''} of ${idOf(carried.roomId, carried)}`
+/** The first that's free: whoever gave the one before another name has two that are different now. */
+export const freeInsteadId = (all: readonly Kept[], carried: Pick<Carried, 'roomId' | 'id'>, isNamed: Yes['isNamed']): string => {
+  const isTaken = (id: string) => all.some(each => each.id === id && isThere(each) && !isNamed(each))
+  let nth = 1
+  while (isTaken(insteadIdOf(carried, nth))) nth++
+  return insteadIdOf(carried, nth)
+}
+/**
+ * Each of those keeps which offs of the chat's one it knows, as if other devices had switched it off. An off that somebody said before they heard of the yes was about what
+ * works there, whichever one that is, so with `isNews` it counts for this one too, until someone who knows of it switches it on. Where the person saw both, it's known.
+ */
+export const withOffsOfChats = (all: readonly Kept[], isNews: boolean): readonly Kept[] => all.map(each => {
+  const itsId = isOwn(each) && /^instead(?: \(\d+\))? of ([^]*)$/.exec(each.id)?.[1]
+  const offs = Object.entries((itsId && all.find(({id}) => id === itsId)?.offs) || {}).flatMap(([device, [times, takenBack]]) => {
+    const [there, [known, before]] = [`${device} there`, each.offs[`${device} there`] ?? [0, 0]]
+    // One that's off or gone here was seen on by nobody, though another device may just be bringing it back.
+    const isKnown = isOn(each) && (!isNews || takenBack === times)
+    return times > known ? [[there, [times, isKnown ? times : before]] as const] : []
+  })
+  return offs.length ? {...each, offs: {...each.offs, ...Object.fromEntries(offs)}} : each
+})
 
 /** One that only an older list brought waits until they've decided about it. */
 const isOnThere = (extension: Kept) => isOn(extension) && hasAgreedCode(extension) && !extension.unseen
@@ -58,7 +80,7 @@ const withPosted = (all: readonly Kept[], {name, from, hash, isNamed, isSame, de
  * A chat's one can only be a version that the chat has. Where that's another one, theirs takes its place, as one of their own.
  */
 export const inAllPlaces = (all: readonly Kept[], yes: Yes, id: string | null): readonly Kept[] => {
-  const {name, from, hash, at, isNamed, isSame, there, device} = yes
+  const {name, from, hash, at, isNamed, nameOf, isSame, there, device} = yes
   const isMeant = (each: Kept) => each.id !== id && !isSame(each.hash) && isNamed(each)
   const moved = withPosted(all, yes).map((each): Kept => {
     if (!isMeant(each)) return each
@@ -75,16 +97,17 @@ export const inAllPlaces = (all: readonly Kept[], yes: Yes, id: string | null): 
     const {carried} = each
     if (!carried || !isMeant(each) || !isOnThere(each)) return each
     const {is} = there(carried)
-    if (is === 'gone' || (is === 'unknown' && !isCovered(carried))) return each
+    if ((is === 'gone' || is === 'unknown') && !isCovered(carried)) return each // one that's gone can come back
     if (!isCovered(carried)) instead.set(carried.roomId, each)
-    return {...each, offs: switchedOff(each, device), stuck: false, ...(each.kept && {kept: undefined, changes: each.changes + 1})}
+    // Said apart from the off, which the other devices may hear only later, and until then a new version would come there by itself.
+    return {...each, offs: switchedOff(each, device), ...(each.takes && {asks: askedAgain(each, device)}), stuck: false, ...(each.kept && {kept: undefined, changes: each.changes + 1})}
   })
   const ones = [...instead.values()].map((each): Kept => {
-    const itsId = insteadIdOf(each.carried!)
+    const itsId = freeInsteadId(after, each.carried!, isNamed)
     const before = after.find(one => one.id === itsId) ?? {id: itsId, ...UNKNOWN}
     return {
       ...before, name, from, hash, at, rooms: [each.carried!.roomId], removed: false, unseen: false, changes: before.changes + 1, offs: switchedOn(before),
-      stuck: each.stuckIn === hash, stuckIn: each.stuckIn, previous: previousFor(each, {hash, carried: null}),
+      stuck: each.stuckIn === hash, stuckIn: each.stuckIn, previous: previousFor({...each, name: nameOf(each)}, {hash, carried: null}),
     }
   })
   return [...after.map(each => ones.find(one => one.id === each.id) ?? each), ...ones.filter(one => !after.some(each => each.id === one.id))]

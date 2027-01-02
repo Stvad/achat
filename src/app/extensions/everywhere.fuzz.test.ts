@@ -4,17 +4,28 @@ import {fuzz} from '@/fuzz.testing'
 import {createAccount} from './own.testing'
 
 // One extension by its name, as the person's own and in two chats, on two devices that are used one after the other. Whatever they say where, and in which
-// order: a yes leaves one version in each chat, starts nothing where it wasn't on, and ends it nowhere.
+// order: a yes leaves one version in each chat, starts nothing where it wasn't on, and ends it nowhere. And a no holds until somebody who knew of it says yes there, or
+// did so without knowing of it.
 
 const ROOMS = ['!a:x', '!b:x'] as const
 /** Capitals make no difference. */
 const SOURCES = ['a', 'b', 'c', 'd'].map(letter => `/** @name ${letter < 'c' ? 'Poll' : 'POLL'} */ // ${letter}`)
+interface Said {
+  is: 'yes' | 'no'
+  roomId: string
+  knew: ReadonlySet<Said>
+}
 const step = fc.record({
-  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'rooms', 'back', 'choose', 'yes', 'yes', 'yes', 'no', 'keep', 'allow', 'allow', 'share', 'update', 'update', 'update', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
+  act: fc.constantFrom('put', 'put', 'on', 'off', 'remove', 'remove all', 'rooms', 'back', 'choose', 'yes', 'yes', 'yes', 'no', 'no', 'keep', 'allow', 'allow', 'share', 'update', 'update', 'update', 'new version', 'new version', 'new version', 'gone', 'told', 'go to', 'go to', 'connection'),
   device: fc.nat(1), room: fc.nat(1), source: fc.nat(3), isEverywhere: fc.boolean(),
 })
+/** Each of the two says something without having heard of the other one, and then they have. */
+const apart = fc.tuple(step, step, fc.nat(1)).map(([one, other, first]) => {
+  const go = (device: number) => ({...one, act: 'go to' as const, device})
+  return [go(first), {...one, act: 'offline' as const}, one, {...other, act: 'online' as const}, go(1 - first), other, go(first), go(1 - first)]
+})
 
-fuzz('a yes leaves one version of a name in each chat, and starts and ends nothing else', 150, fc.asyncProperty(fc.array(step, {maxLength: 30}), fc.boolean(), async (steps, isAlwaysOnline) => {
+fuzz('a yes leaves one version of a name in each chat, and starts and ends nothing else', 150, fc.asyncProperty(fc.array(fc.oneof({arbitrary: step.map(one => [one]), weight: 12}, {arbitrary: apart, weight: 1}), {maxLength: 30}).map(all => all.flat()), fc.boolean(), async (steps, isAlwaysOnline) => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   const {server, createDevice, settle, close} = createAccount()
   try {
@@ -24,6 +35,9 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
     /** What came without asking, and where. */
     const came = new Map<string, Set<string>>()
     let nth = 0
+    /** What each device has heard of, and the account (the last one): each yes for a chat, and each no after which nothing of it was on there. */
+    const heard = [0, 1, 2].map(() => new Set<Said>())
+    let inUse = 0
     const inRoom = ROOMS.map(() => null as {id: string; eventId: string; addedBy: string} | null)
     const post = (at: number, source: string) => {
       const [before, eventId] = [inRoom[at], `$${++nth}`]
@@ -34,6 +48,12 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
       return sent
     }
     let page = await devices[0].open()
+    /** The stand-in gives a device the account's list offline, too. */
+    const hear = () => {
+      heard[2].forEach(said => heard[inUse].add(said))
+      if (server.online && !page.own.isUntold()) heard[inUse].forEach(said => heard[2].add(said))
+    }
+    const isOnIn = (roomId: string) => page.own.whole().some(each => page.own.isOn(each) && !each.removed && each.hash !== '' && (each.carried ? each.carried.roomId === roomId : each.rooms?.includes(roomId) ?? true))
     const enter = async () => {
       ROOMS.forEach((roomId, i) => {
         const has = inRoom[i]
@@ -54,6 +74,7 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
       const [roomId, source, there] = [ROOMS[room], SOURCES[n], inRoom[room]]
       const mine = own.list().at(isEverywhere ? 0 : -1)
       const before = running()
+      const wasOnIn = ROOMS.filter(isOnIn)
       /** Also where its code isn't on this device yet. */
       const wasOn = ROOMS.map(each => own.placesOf('poll').some(({isOn, carried, rooms}) => isOn && (carried ? carried.roomId === each : rooms?.includes(each) ?? true)))
       /** Where it may begin. */
@@ -63,13 +84,17 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         if (!server.online) isApart = true
         try { await what() } catch { return }
         may = where ?? ROOMS
+        may.forEach(each => heard[inUse].add({is: 'yes', roomId: each, knew: new Set()}))
         isYes = true
       }
       if (act === 'go to') {
         page = await devices[device].open()
+        inUse = device
         const asked = page.own.asking()
         if (asked) await page.own.accept(asked, new Set(asked.items.map(({id}) => id))).catch(() => {})
+        for (const {carried} of asked?.items ?? []) if (carried) agreed.add(server.inRoom.get(carried.eventId)!) // they were shown it, also what had come by itself
       }
+      else if (act === 'offline' || act === 'online') server.online = act === 'online' || isAlwaysOnline
       else if (act === 'connection') { if (!isAlwaysOnline) server.online = !server.online }
       else if (act === 'put') {
         agreed.add(source)
@@ -102,20 +127,28 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         agreed.add(source)
         const about = {name: source.includes('POLL') ? 'POLL' : 'Poll', source, posted: sent}
         const isOff = !!mine && !own.isOn(mine)
-        await say(() => (mine ? own.put({...about, rooms: mine.rooms, isOff}, mine.id, mine) : own.putInAll({...about, from: null})), [])
+        /** Where theirs works and they hadn't decided about the chat's one, the page says that this one comes on there. So that's a yes there, as with “share”. */
+        const comesOn = sent.map(each => each.roomId).filter((each, i) => !own.whole().some(({id}) => id === ofRooms.idOf(each, sent[i].extension)) && own.list().some(one => own.isOn(one) && (one.rooms?.includes(each) ?? true)))
+        await say(() => (mine ? own.put({...about, rooms: mine.rooms, isOff}, mine.id, mine) : own.putInAll({...about, from: null})), comesOn)
       } else if (act === 'allow') {
         const shown = there && server.inRoom.get(there.eventId)
         if (shown) await ofRooms.taking.allow(roomId, there, {source: shown, version: `version ${there.eventId}`, people: ['@bob:x']}).catch(() => {})
       } else if (act === 'keep') {
         try { if (there) ofRooms.keep(roomId, there) } catch { continue }
       } else if (act === 'no') { if (there) ofRooms.turnOff(roomId, there) }
-      else if (act === 'told') ofRooms.taking.news().forEach(each => ofRooms.taking.told(each.roomId, each, each.came))
+      else if (act === 'told') ofRooms.taking.news().forEach(each => {
+        each.came.forEach(({eventId}) => agreed.add(server.inRoom.get(eventId)!)) // shown, too, and that's what counts for having it elsewhere
+        ofRooms.taking.told(each.roomId, each, each.came)
+      })
       else if (act === 'off') { if (mine) own.turnOff(mine.id) }
       else if (act === 'remove') { if (mine) own.remove(mine.id) }
+      else if (act === 'remove all') own.removeAll('poll')
       else if (act === 'new version') post(room, source)
       else inRoom[room] = null
-      if (!server.online && ['off', 'remove', 'no', 'keep', 'allow'].includes(act)) isApart = true
+      if (!server.online && ['off', 'remove', 'remove all', 'no', 'keep', 'allow'].includes(act)) isApart = true
+      if (['off', 'remove', 'remove all', 'no'].includes(act)) wasOnIn.filter(each => !isOnIn(each)).forEach(each => heard[inUse].add({is: 'no', roomId: each, knew: new Set(heard[inUse])}))
       await settle()
+      hear()
       if (isYes) {
         const after = running()
         expect(after.map(each => each.length > 1), 'one version after a yes').toEqual([false, false])
@@ -123,8 +156,12 @@ fuzz('a yes leaves one version of a name in each chat, and starts and ends nothi
         before.forEach((each, i) => { if (each.length) expect(after[i].length, `goes on in ${ROOMS[i]}`).toBe(1) })
       }
       await enter()
+      hear() // a version that came by itself also tells of what was said before
       const now = running()
       if (!isApart) expect(now.map(each => each.length > 1), 'one version, unless two devices decided apart').toEqual([false, false])
+      for (const {is, roomId: where, knew} of heard[inUse]) if (is === 'no' && page.runs(where).length) {
+        expect([...heard[inUse]].some(said => said.is === 'yes' && said.roomId === where && !knew.has(said)), `a no in ${where} holds`).toBe(true)
+      }
       now.forEach((each, i) => each.forEach(code => expect(agreed.has(code) || came.get(code)?.has(ROOMS[i]), 'runs without a yes').toBe(true)))
     }
   } finally {

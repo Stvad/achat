@@ -70,6 +70,7 @@ it('reads what a room carries once it’s open, and follows what others change',
   expect(eventsRaw, 'nobody opened this room').not.toHaveBeenCalled()
   expect(events()).toEqual([])
   extensions.open(ROOM)
+  expect(extensions.isSettled(ROOM), 'nobody has answered').toBe(false)
   await settle()
   const list = extensions.list(ROOM)
   expect(list).toEqual([code, {...code, id: 'b', eventId: '$2'}])
@@ -146,6 +147,46 @@ describe('once a conversation tells of a change', () => {
     await answer(0, ...state, pointer('b', '$2'))
     expect([events(), extensions.replaced(ROOM)]).toEqual([[...then, '$2'], []])
     expect(eventsRaw, 'the engine isn’t asked any more').toHaveBeenCalledOnce()
+  })
+
+  it.each(['a gap', 'a change'])('isn’t settled after %s until the server has answered a later question, and tells of that also if the list stays the same', async what => {
+    const {extensions, conversationTells, gap, changed, answer, offlineAndBack} = await opened()
+    expect([extensions.isSettled(ROOM), extensions.isSettled('!other:x')]).toEqual([true, false])
+    offlineAndBack()
+    const tell = () => (what === 'a gap' ? gap() : conversationTells('a', '$1'))
+    tell()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([extensions.isSettled(ROOM), extensions.list(ROOM).length]).toEqual([false, 2])
+    tell() // while that question is on its way
+    changed.mockClear()
+    await answer(0, pointer('a'), pointer('b', '$2'))
+    expect([extensions.isSettled(ROOM), changed.mock.calls.length]).toEqual([false, 0])
+    await vi.advanceTimersByTimeAsync(2000)
+    await answer(1, pointer('a'), pointer('b', '$2'))
+    expect([extensions.isSettled(ROOM), changed.mock.calls.length]).toEqual([true, 1])
+  })
+
+  it('isn’t settled either if there was a gap while another room was open', async () => {
+    const {extensions, gap, answer} = await opened()
+    extensions.open('!other:x')
+    gap('!other:x')
+    extensions.open(ROOM)
+    expect(extensions.isSettled(ROOM)).toBe(false)
+    await answer(0, pointer('a'), pointer('b', '$2'))
+    await answer(1, pointer('a'), pointer('b', '$2'))
+    expect(extensions.isSettled(ROOM)).toBe(true)
+  })
+
+  it('isn’t settled by an answer that one’s own change came after', async () => {
+    const {extensions, gap, answer, events} = await opened()
+    gap()
+    const removing = extensions.remove(ROOM, 'a')
+    await vi.advanceTimersByTimeAsync(0)
+    await answer(0, pointer('a', '$3'), pointer('b', '$2'))
+    expect([events(), extensions.isSettled(ROOM)]).toEqual([['$2'], false])
+    await answer(1, pointer('b', '$2'))
+    await removing
+    expect([events(), extensions.isSettled(ROOM)]).toEqual([['$2'], true])
   })
 
   it('says at once that one is gone after all which seemed to have another version, and has nothing of a room that this person left', async () => {
@@ -700,10 +741,11 @@ describe('pictures of an extension', () => {
     const pictures = await Promise.all(captions.map((caption, i) => pictureOf(new Uint8Array([i]), `mxc://one.example/${i}`, {caption})))
     const room = start()
     takesWhatIsSent(room)
-    const {id, version} = await room.extensions.put(ROOM, {name: 'Links', source, pictures})
+    const onLeftOut = vi.fn()
+    const {id, version} = await room.extensions.put(ROOM, {name: 'Links', source, pictures}, undefined, undefined, {onLeftOut})
     const [[{content}]] = room.sendRawEvent.mock.calls as unknown as [[{content: Record<string, Record<string, unknown>>}]]
     const read = await start({event: {content}, server: room.server}).extensions.load(ROOM, {...code, id})
-    return {pictures, field: content['dev.achat.extension'], id, version, read}
+    return {pictures, field: content['dev.achat.extension'], id, version, read, left: onLeftOut.mock.calls}
   }
 
   it('stand beside the code in its message, and change neither its version nor that it’s only what achat writes', async () => {
@@ -721,6 +763,7 @@ describe('pictures of an extension', () => {
     const codeOf = (length: number) => `${NAMED}//${'x'.repeat(length)}`
     const [tight, long] = [await sent(codeOf(44_000), captions), await sent(codeOf(50_000), captions)]
     expect(tight.field).toEqual({id: tight.id, source: codeOf(44_000)})
+    expect([tight.left, long.left]).toEqual([[['long']], []])
     expect(long.field).toMatchObject({name: 'Links', file: {size: 50_020}, pictures: long.pictures})
     expect(long.read).toMatchObject({source: codeOf(50_000), isAsWritten: true, pictures: long.pictures})
   })
@@ -761,6 +804,28 @@ it('knows which extension a message put there, without asking about any that say
   const about = {kind: 'm.notice', roomId: ROOM, eventId: '$1', body}
   await expect(extensions.putBy(about)).rejects.toThrow('offline')
   expect(await extensions.putBy(about), 'asked again').toBe('a')
+})
+
+it('looks up only a few messages at once', async () => {
+  const body = 'Shared a new version of the extension “Links” with this chat. In achat, everyone can look at it and decide whether to update.'
+  const {extensions, eventSource} = start()
+  let answer = () => {}
+  const answered = new Promise<void>(resolve => { answer = resolve })
+  eventSource.mockImplementation(async () => {
+    await answered
+    return {source: JSON.stringify({content: {[FIELD]: {id: 'a'}}})}
+  })
+  const all = Array.from({length: 30}, (_, i) => extensions.putBy({kind: 'm.notice', roomId: ROOM, eventId: `$${i}`, body}))
+  await settle()
+  expect(eventSource).toHaveBeenCalledTimes(3)
+  answer()
+  expect(new Set(await Promise.all(all))).toEqual(new Set(['a']))
+})
+
+it('gives the code with what the message says, unless that’s a file', async () => {
+  const look = (content: object) => start({event: {content}}).extensions.look(ROOM, code)
+  expect((await look({[FIELD]: {source: 'export default 1'}})).source).toBe('export default 1')
+  expect('source' in await look({[FIELD]: {name: 'Links', file: {hash: 'a'.repeat(64), size: 9, url: 'mxc://x/y'}}})).toBe(false)
 })
 
 it('goes by one’s own change also while it can’t be read back, and looks again', async () => {

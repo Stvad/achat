@@ -68,6 +68,8 @@ export interface Following {
   signal?: AbortSignal
   /** Called right before others get to see it. From then on `signal` ends nothing any more. */
   onOut?: () => void
+  /** Called for each picture that couldn't be had or uploaded in time (`lost`), and once if none fit into the message (`long`). The rest goes all the same. */
+  onLeftOut?: (why: 'lost' | 'long') => void
 }
 export const goOut = ({signal, onOut}: Following) => {
   signal?.throwIfAborted()

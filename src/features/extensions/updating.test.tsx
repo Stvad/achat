@@ -1,9 +1,9 @@
 // One press that updates an extension in all places: the person's own, and the chats that have it.
-import {act} from 'react'
+import {act, useEffect, type ReactNode} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
-import {afterEach, beforeEach, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
-import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {AppProvider, useSheets} from '@/app/context'
+import {messageExtrasFacet, panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
 import {panelHref, roomHref, screenHref, useRoute} from '@/app/route'
@@ -18,7 +18,8 @@ import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
-import {lookHref} from './Look'
+import {fillIn} from './Own'
+import {lookHref} from './Shown'
 
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
 const screens = runtime.read(screensFacet)
@@ -26,6 +27,13 @@ const Page = () => {
   const {screen, argument} = useRoute()
   const found = screens.find(({id}) => id === screen)
   return found ? <found.Component key={argument} argument={argument} /> : null
+}
+/** What's said beside everything else. */
+let said: string | undefined
+const Said = () => {
+  const sheets = useSheets()
+  useEffect(() => sheets.subscribe(() => { said = sheets.missed()?.words }), [sheets])
+  return null
 }
 const code = (words: string, name = 'Seeds') => `/** @name ${name} */\nexport default () => ['${words}']\n// End\n`
 const [OLD, NEW, TOMS] = [code('old'), code('new'), code('by Tom')]
@@ -48,6 +56,8 @@ let tell: () => Promise<void>
 /** What a chat waits for before it answers. */
 let answering: Promise<void>
 let message: Message
+/** Whether a message's words say that it puts an extension into the chat. */
+let isBodyKnown: boolean
 let seeds: Awaited<ReturnType<typeof pictureOf>>[]
 let nth: number
 const settle = () => act(() => new Promise(resolve => setTimeout(resolve)))
@@ -90,7 +100,7 @@ const current = async (roomId: string) => {
   need(roomId)
   return has.get(roomId) ?? []
 }
-const copy = vi.fn(async (pictures: readonly object[]) => pictures)
+const copy = vi.fn(async (pictures: readonly object[], _roomId: string, _following: Following) => pictures) // eslint-disable-line @typescript-eslint/no-unused-vars
 const makeChat = () => {
   const [listeners, version] = [new Set<() => void>(), {now: 0}]
   tell = () => act(async () => {
@@ -103,7 +113,7 @@ const makeChat = () => {
   oneMessage: async () => message, ownExtensions: {list: () => null}, drafts: createDevice().reopen(),
   identities: {of: () => ({trust: 'verified', unconfirmed: []}), look: async () => ({trust: 'verified', unconfirmed: []})},
   extensionPictures: {in: async () => seeds, copy},
-  roomExtensions: {put, current, ask: current, look: about, load: about, isLost: async () => false, list: (roomId: string) => has.get(roomId) ?? [], mayChange: async (roomId: string) => !closed.includes(roomId), putBy: async () => 'seeds'},
+  roomExtensions: {put, current, ask: current, look: about, load: about, isLost: async () => false, list: (roomId: string) => has.get(roomId) ?? [], mayChange: async (roomId: string) => !closed.includes(roomId), putBy: async () => (isBodyKnown ? 'seeds' : null), forEveryone: async () => ({isOn: false, mayDecide: false})},
   } as never)
 }
 const FROM = {id: '@claude:x', name: 'Claude', isChanged: false, isSure: true, sentAt: 1}
@@ -119,7 +129,7 @@ const open = async (source = NEW, over: Partial<Message> = {}) => {
   location.hash = lookHref(message.roomId, message.eventId!)
   await act(async () => root.render(null)) // or the page from before would still be there
   const chat = makeChat()
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Page /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Page /><Said /></AppProvider>))
   await until(() => expect(page.textContent).not.toMatch(/^$|Loading…|One moment…|Checking which/))
 }
 const ticked = () => [...page.querySelectorAll('.chats-too label')].map(label => [label.textContent, label.querySelector('input')!.checked])
@@ -139,6 +149,7 @@ beforeEach(() => {
   put.mockClear()
   copy.mockClear()
   answering = Promise.resolve()
+  ;[isBodyKnown, said] = [true, undefined]
   ;[has, messages, closed, unreachable, unreadable, plain, seeds, nth] = [new Map(), new Map(), [], [], [], [], [], 0]
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: ({textLinksFacet}) => textLinksFacet.of({id: 'seeds', find: () => []})})})
   page = document.body.appendChild(document.createElement('main'))
@@ -422,6 +433,87 @@ it('is where the line in a chat leads, too, so that their other chats get it', a
   await until(() => expect([link()?.textContent, link()?.getAttribute('href')], 'the chat has it, so it’s turned on there').toEqual(['Take a look', panelHref(GARDEN, 'extensions')]))
 })
 
+describe('from a page about one chat, it’s where the other chats get it, too:', () => {
+  /** With another version in Garden club than in Pond, and what leads on from there. */
+  const leadsOn = async (what: ReactNode, label: string) => {
+    extensions.follow(GARDEN, has.get(GARDEN)!)
+    const chat = makeChat()
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
+    await until(() => expect(page.textContent).not.toContain('Loading…'))
+    passTime(SECOND_TAP_MS)
+    await act(async () => page.querySelector<HTMLElement>('.extension-line[aria-expanded=false]')?.click())
+    const link = () => [...page.querySelectorAll('a')].find(({textContent}) => textContent === label)?.getAttribute('href')
+    await until(() => expect(link()).toBeDefined())
+    return link()
+  }
+  const openIt = async () => {
+    const [{eventId}] = has.get(GARDEN)!
+    isBodyKnown = false // the chat's list says it, too
+    await open('', {kind: 'm.notice', eventId, roomId: GARDEN, senderId: '@tom:x', body: 'Seeds'})
+    expect(ticked()).toEqual([['PondHas the version you have now.', true]])
+  }
+
+  it('“See what changed” in their list', async () => {
+    await everywhere()
+    await sharedWith(POND)
+    extensions.turnOff(GARDEN, await sharedWith(GARDEN))
+    const {eventId} = send(GARDEN, TOMS, '@tom:x')
+    const [{Component: Own}] = screens
+    expect(await leadsOn(<Own argument={null} />, 'See what changed')).toBe(lookHref(GARDEN, eventId))
+    await openIt()
+  })
+
+  it('“Edit the code” on the chat’s page, if another chat has it', async () => {
+    const Panel = runtime.read(panelsFacet)[0].Component
+    const field = () => page.querySelector('textarea')
+    const edit = async () => {
+      await act(async () => root.render(null))
+      const chat = makeChat()
+      const draw = (what: ReactNode) => act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
+      await draw(<Panel roomId={GARDEN} argument={null} onClose={() => {}} />)
+      await press('Edit the code')
+      return () => draw(<Page />)
+    }
+    const mine = await sharedWith(GARDEN)
+    location.hash = panelHref(GARDEN, 'extensions')
+    await edit()
+    await until(() => expect(field()?.value).toBe(OLD))
+    expect(location.hash, 'there’s no other').toBe(panelHref(GARDEN, 'extensions'))
+    await sharedWith(POND)
+    extensions.turnOff(GARDEN, mine)
+    await edit()
+    await until(() => expect(field()).toBeTruthy())
+    expect(location.hash, 'it isn’t theirs there').toBe(panelHref(GARDEN, 'extensions'))
+    await extensions.own.ofRooms.turnOn(GARDEN, mine, OLD, {from: FROM, version: `v${mine.eventId}`})
+    await (await edit())()
+    await until(() => expect(field()).toBeTruthy())
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), NEW)
+      field()!.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    await press('Next')
+    await until(() => expect(ticked()).toEqual([['Garden clubHas the version you have now.', true], ['PondHas the version you have now.', true]]))
+  })
+
+  it('“Update” on the chat’s page, if another chat has it', async () => {
+    const Panel = runtime.read(panelsFacet)[0].Component
+    await everywhere()
+    await sharedWith(GARDEN)
+    const {eventId} = send(GARDEN, NEW, '@tom:x')
+    const chatsPage = <Panel roomId={GARDEN} argument={null} onClose={() => {}} />
+    await expect(leadsOn(chatsPage, 'Use this version…')).rejects.toThrow()
+    expect(button('Use this version'), 'there’s nothing else to say').toBeDefined()
+    await act(async () => root.render(null))
+    await sharedWith(POND)
+    expect(await leadsOn(chatsPage, 'Use this version…')).toBe(lookHref(GARDEN, eventId))
+    expect([button('Use this version'), page.textContent!.includes('On the next page, you choose which other chats get it, too.')]).toEqual([undefined, true])
+    await openIt()
+    await press('Update')
+    await until(() => expect(sentTo()).toEqual(['Pond']))
+    await until(async () => expect([await ownCode(), await codeThere(POND)]).toEqual([[[null, NEW]], [has.get(POND)![0].eventId, NEW]]))
+  })
+})
+
 it('can be called off at each chat, and says which ones got it', async () => {
   await everywhere()
   for (const roomId of [GARDEN, POND, BALCONY]) await sharedWith(roomId)
@@ -486,6 +578,7 @@ it('sends the pictures along, unless they don’t want that', async () => {
   await press('Update')
   await until(() => expect(put).toHaveBeenCalledOnce())
   expect(put.mock.lastCall![1]).toMatchObject({pictures: seeds})
+  expect(said).toBeUndefined()
   await until(() => expect(location.hash).toBe(roomHref(WORKSHOP)))
   await open(code('newer'))
   passTime(SECOND_TAP_MS)
@@ -493,6 +586,46 @@ it('sends the pictures along, unless they don’t want that', async () => {
   await press('Update')
   await until(() => expect(put).toHaveBeenCalledTimes(2))
   expect(put.mock.lastCall![1]).toEqual({name: 'Seeds', source: code('newer')})
+})
+
+it('says afterwards which pictures a chat didn’t get', async () => {
+  seeds = [await pictureOf(new Uint8Array([1]))]
+  copy.mockImplementationOnce(async (_, __, {onLeftOut}) => (onLeftOut!('lost'), []))
+  await everywhere()
+  await sharedWith(GARDEN)
+  await open()
+  await press('Update')
+  await until(() => expect(said).toBe('Sent without one of its pictures: achat couldn’t get or upload it.'))
+})
+
+it('says for more chats, too, what’s different from another one that they have, and whose that is', async () => {
+  const more = async (source: string, by: string) => {
+    await extensions.own.ofRooms.turnOn(GARDEN, send(GARDEN, NEW, '@claude:x'), NEW, {from: FROM}) // not opened, so a yes to another version leaves it alone
+    await extensions.own.ofRooms.turnOn(BALCONY, await sharedWith(BALCONY, source, by), source, {from: {...FROM, id: by, name: 'Tom'}})
+    const chat = makeChat()
+    await fillIn(chat, [], {source: NEW, onlyIn: GARDEN, here: GARDEN, from: {name: 'Claude', id: '@claude:x', encrypted: true, trustIssue: null, original: NEW}})
+    await act(async () => root.render(null))
+    await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Page /></AppProvider>))
+    await until(() => expect(page.textContent).toContain('Use “Seeds” in more chats?'))
+    await settle()
+    return [!!page.querySelector('.changes'), page.textContent!.includes('This version is from someone else. Yours is from Tom')]
+  }
+  expect(await more(TOMS, '@tom:x')).toEqual([true, true])
+  expect(await more(NEW, '@claude:x')).toEqual([false, false])
+})
+
+it('doesn’t say of theirs which chats have the same code: the line above says where they have it', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  location.hash = screenHref('extensions')
+  const chat = makeChat()
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Page /></AppProvider>))
+  passTime(SECOND_TAP_MS)
+  await act(async () => page.querySelector<HTMLElement>('.extension-line')!.click())
+  await press('Show code')
+  await until(() => expect(page.querySelector('.code-id code')?.textContent).toMatch(/\w{4}/))
+  await settle()
+  expect(page.textContent).not.toContain('The same code as in')
 })
 
 it('leaves one off that they have off, and turns it on only if it’s on nowhere', async () => {
