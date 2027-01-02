@@ -10,7 +10,8 @@ import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {Pictures, SendPictures, useLeftOut} from './Pictures'
-import {CHECK_FIRST, Code, NO_CODE, NO_NAME, Theirs} from './Shown'
+import {Code, Theirs} from './Shown'
+import * as texts from './texts'
 import {Progress, useTransfer} from './transfer'
 
 /** With `source`, that goes as a file beside the words. Otherwise it's in there. */
@@ -19,12 +20,12 @@ interface Outgoing {
   source?: string
 }
 const messageFor = (source: string | null): Outgoing => {
-  if (source === null) throw new Error(NO_CODE)
+  if (source === null) throw new Error(texts.noCodeYet)
   const words = messageWith(source)
-  if (words === null) throw new Error(NO_NAME)
+  if (words === null) throw new Error(texts.codeNeedsName)
   if (fitsPlain(words)) return {words}
   checkSize(source)
-  return {words: `An extension for achat: “${readClaims(source).name!}”`, source}
+  return {words: texts.forAchat(readClaims(source).name!), source}
 }
 
 const Ready = ({roomId, pictures, load, onOther, onSent}: {roomId: string; pictures: readonly ExtensionPicture[]; load: () => Promise<string | null>; onOther: () => void; onSent: () => void}) => {
@@ -52,24 +53,24 @@ const Ready = ({roomId, pictures, load, onOther, onSent}: {roomId: string; pictu
   })
   return (
     <>
-      <p>{CHECK_FIRST}</p>
-      {!room && <p className="error" role="alert">Nothing can be sent to this chat any more. Choose another one.</p>}
+      <p>{texts.checkFirst}</p>
+      {!room && <p className="error" role="alert">{texts.cannotSendThere}</p>}
       {message !== null && room && <figure>
         <figcaption><span><WhoReads room={room} /></span></figcaption>
         <pre><Theirs text={message.words} /></pre>
       </figure>}
-      {message?.source !== undefined && room && <Code source={message.source} title="The file that goes along" />}
+      {message?.source !== undefined && room && <Code source={message.source} title={texts.fileAlong} />}
       {pictures.length > 0 && <><Pictures pictures={pictures} /><SendPictures isOn={sendsPictures} disabled={busy} onChange={setSendsPictures} /></>}
-      <p className="quiet">This turns nothing on for anybody. Whoever gets it can look at it and decide. If you change yours later, they aren’t told.</p>
+      <p className="quiet">{texts.turnsNothingOn}</p>
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}
         <Progress transfer={transfer} />
         <div className="answers">
-          <button className="secondary" disabled={busy && message !== null} onClick={onOther}>Another chat</button>
+          <button className="secondary" disabled={busy && message !== null} onClick={onOther}>{texts.anotherChat}</button>
           <button className="primary" disabled={busy || message === null || !room} onClick={event => {
             dropSecondTap(event) // or it would send what waits in the text box there
             void send()
-          }}>{busy ? 'One moment…' : 'Send'}</button>
+          }}>{busy ? texts.oneMoment : texts.send}</button>
         </div>
       </div>
     </>
@@ -78,5 +79,5 @@ const Ready = ({roomId, pictures, load, onOther, onSent}: {roomId: string; pictu
 
 /** Hands an extension of one's own to somebody, as a message. */
 export const Send = ({name, pictures, to, load, onClose}: {name: string; to?: string; pictures: readonly ExtensionPicture[]; load: () => Promise<string | null>; onClose: () => void}) => (
-  <InSteps title={`Send a copy of “${name}”`} to={to} onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} pictures={pictures} load={load} onOther={onOther} onSent={close} />}</InSteps>
+  <InSteps title={texts.sendACopyOf(name)} to={to} onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} pictures={pictures} load={load} onOther={onOther} onSent={close} />}</InSteps>
 )

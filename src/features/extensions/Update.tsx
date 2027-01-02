@@ -13,20 +13,21 @@ import {Meanwhile, sendTo, type ChatToo, type Posted} from './chatsToo'
 import {isMuchLeft} from './code'
 import {Pictures, useLeftOut} from './Pictures'
 import {Claim, Code, Danger, DangerAsBefore, FromAnother, Heading, LOOK, Named, OFF, PANEL, Theirs, ToDecide, Whose} from './Shown'
+import * as texts from './texts'
 import {CalledOff, Progress, useTransfer} from './transfer'
 import {useCodes, useElsewhere} from './useCodes'
 
 /** What another version ends, wherever somebody decides about one. */
 export const EndsThen = ({id, isBack = false}: {id: string; /** About going back, and not about the version on the page. */ isBack?: boolean}) => {
   const {own} = useExtensions()
-  return own.answers.rooms(id).length > 0 && <p>The version you have may reply by itself. You’ll have to allow that again {isBack ? 'if you go back' : 'for this one'}.</p>
+  return own.answers.rooms(id).length > 0 && <p>{isBack ? texts.allowRepliesAgainIfBack : texts.allowRepliesAgain}</p>
 }
 /** Says so, because nothing else tells an old version from a new one for sure. */
 export const WasThere = ({id, source}: {id: string; source: string}) => {
   const {own} = useExtensions()
   const hash = own.previous(id)?.hash ?? null
   const codes = useCodes(hash === null ? [] : [hash])
-  return isSameCode(codes?.get(hash ?? '') ?? '', source) && <p><b>You’ve had this version before.</b></p>
+  return isSameCode(codes?.get(hash ?? '') ?? '', source) && <p><b>{texts.hadBefore}</b></p>
 }
 
 type Chosen = Extract<ChatToo, {is: 'mine' | 'other'}>
@@ -101,7 +102,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
   /** By now, such as from another device, which can have it without its code being here. Not one that still waits for their yes on this device. */
   const isInAll = useElsewhere(name, source) === 'stays' && own.state(had.id).kind !== 'new'
   const isThere = pressed?.isThere ?? (have === null ? isInAll : isSameCode(have, source))
-  useScreenTitle(useRoute().screen === LOOK ? isThere && !isOff ? 'Extension' : 'Update' : null)
+  useScreenTitle(useRoute().screen === LOOK ? isThere && !isOff ? texts.extension : texts.update : null)
   const isRenamed = !isSameName(own.nameOf(before), name)
   const isOlder = whose?.sentAt !== undefined && before.from?.sentAt !== undefined && whose.sentAt < before.from.sentAt
 
@@ -160,20 +161,20 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
       setResult(new Map([...result!].filter(([roomId]) => roomId !== chosen.roomId).concat([...failed])))
     }).then(() => setHas(sent.current))
   }
-  const haveIt = <><Theirs text={listed([...has.keys()].map(nameOf))} /> {has.size === 1 ? 'has' : 'have'}</>
+  const chatsWithIt = listed([...has.keys()].map(nameOf))
 
   if (result) return (
     <section key="result">
       <Named name={name} isNext />
-      <p role="status">Yours is updated.{has.size > 0 && <> {haveIt} it.</>}</p>
+      <p role="status">{texts.yoursIsUpdated}{has.size > 0 && <> <Theirs text={texts.haveIt(chatsWithIt, has.size)} /></>}</p>
       {[...result.values()].map(({chat: each, why}) => {
-        const room = <Theirs text={nameOf(each.roomId)} />
-        return <p key={each.roomId} role="alert">{room} couldn’t be updated. {why.message} {why instanceof Meanwhile ? <a className="chip" href={panelHref(each.roomId, PANEL)}>Take a look</a>
-          : <button className="chip" disabled={busy} onClick={event => tryAgain(event, each)}>Try {room} again</button>}</p>
+        const room = nameOf(each.roomId)
+        return <p key={each.roomId} role="alert"><Theirs text={texts.couldNotUpdate(room)} /> {why.message} {why instanceof Meanwhile ? <a className="chip" href={panelHref(each.roomId, PANEL)}>{texts.takeALook}</a>
+          : <button className="chip" disabled={busy} onClick={event => tryAgain(event, each)}><Theirs text={texts.tryOneAgain(room)} /></button>}</p>
       })}
       {error && <p className="error" role="alert">{error}</p>}
       <Progress transfer={transfer} />
-      <div className="answers"><span /><button className="primary" disabled={busy} onClick={event => onDone(before.id, event)}>Close</button></div>
+      <div className="answers"><span /><button className="primary" disabled={busy} onClick={event => onDone(before.id, event)}>{texts.close}</button></div>
     </section>
   )
   const chosen = chats.chosen.filter(({roomId}) => !has.has(roomId))
@@ -186,28 +187,28 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
         {warnings}
         {!isThere && !isMine && whose && before.from?.id !== whose.id && <FromAnother than={before.from} />}
         {!isThere && (isOneStep ? <DangerAsBefore /> : <Danger />)}
-        {error && <p className="error" role="alert">{error}{has.size > 0 && <> {haveIt} this version already.{!isThere && ' Yours isn’t updated yet.'}</>}</p>}
+        {error && <p className="error" role="alert">{error}{has.size > 0 && <> <Theirs text={texts.haveItAlready(chatsWithIt, has.size)} />{!isThere && ` ${texts.yoursIsNotUpdated}`}</>}</p>}
         <Progress transfer={transfer} />
         <div className="answers">
-          {back ? <button className="secondary" disabled={busy} onClick={back}>Back</button> : <button className="secondary" disabled={busy} onClick={onLeave}>{isThere ? 'Close' : 'Keep mine'}</button>}
-          {!isNothing && <button className="primary" disabled={busy || !chats.all} onClick={event => void update(event)}>{busy ? 'One moment…'
-            : isThere && addsTo.length && !chosen.length ? 'Add' : isThere && isOff && !chosen.length ? 'Turn on' : `${isOlder ? 'Use this version' : 'Update'}${turnsOn ? ' and turn on' : addsTo.length ? ' and add' : ''}`}</button>}
+          {back ? <button className="secondary" disabled={busy} onClick={back}>{texts.back}</button> : <button className="secondary" disabled={busy} onClick={onLeave}>{isThere ? texts.close : texts.keepMine}</button>}
+          {!isNothing && <button className="primary" disabled={busy || !chats.all} onClick={event => void update(event)}>{busy ? texts.oneMoment
+            : isThere && addsTo.length && !chosen.length ? texts.add : isThere && isOff && !chosen.length ? texts.turnOn : `${isOlder ? texts.useThisVersion : texts.update}${turnsOn ? ` ${texts.andTurnOn}` : addsTo.length ? ` ${texts.andAdd}` : ''}`}</button>}
         </div>
       </>}>
-        {isThere ? <Named name={name} isNext /> : <Heading isNext>Update “<Theirs text={name} />”?</Heading>}
-        {isThere && <p>You have this version.{addsTo.length > 0 && <> You can add it to <Theirs text={listed(addsTo.map(nameOf))} />, just for you.</>}</p>}
-        {isRenamed ? <p><b>This replaces “<Theirs text={own.nameOf(before)} />”, which you have,</b> on all your devices.{keeping.length > 0 && <> With another name it’s another extension. <Theirs text={listed(keeping)} /> {keeping.length === 1 ? 'keeps' : 'keep'} “<Theirs text={own.nameOf(before)} />”.</>}</p>
-          : !isThere && theirs !== null && !isMuchLeft(theirs, source) && <p><b>This looks like a different extension with the same name.</b></p>}
-        {isOlder && !isThere && <p><b>This was sent before the version you have.</b></p>}
+        {isThere ? <Named name={name} isNext /> : <Heading isNext><Theirs text={texts.askUpdate(name)} /></Heading>}
+        {isThere && <p>{texts.youHaveThis}{addsTo.length > 0 && <> <Theirs text={texts.canAddItTo(listed(addsTo.map(nameOf)))} /></>}</p>}
+        {isRenamed ? <p><b><Theirs text={texts.replacesYours(own.nameOf(before))} /></b> {texts.onAllDevices}{keeping.length > 0 && <> {texts.otherNameOtherExtension} <Theirs text={texts.chatsKeep(listed(keeping), keeping.length, own.nameOf(before))} /></>}</p>
+          : !isThere && theirs !== null && !isMuchLeft(theirs, source) && <p><b>{texts.looksDifferent}</b></p>}
+        {isOlder && !isThere && <p><b>{texts.sentBefore}</b></p>}
         <WasThere id={before.id} source={source} />
         {theirs !== null && !isThere ? <ChangesOrAll before={theirs} now={source} onRows={setRows} /> : <Code source={source} isFolded onFold={isOpen => setRows(isOpen ? Infinity : 0)} />}
-        {description && <Claim title="What the author says">{description}</Claim>}
+        {description && <Claim title={texts.authorSays}>{description}</Claim>}
         <Pictures pictures={pictures} />
         <Whose from={whose} />
-        {besides && <Claim title="The rest of the message"><Theirs text={besides} /></Claim>}
-        {isSent && !isThere && before.from?.isChanged && <p><b>You’ve changed the version you have yourself.</b> Your changes aren’t in this one, so updating drops them.</p>}
+        {besides && <Claim title={texts.restOfMessage}><Theirs text={besides} /></Claim>}
+        {isSent && !isThere && before.from?.isChanged && <p><b>{texts.youChangedYours}</b> {texts.updatingDropsChanges}</p>}
         <EndsThen id={before.id} />
-        {!isThere && addsTo.length > 0 && <p>It’s also added to <Theirs text={listed(addsTo.map(nameOf))} />, just for you.</p>}
+        {!isThere && addsTo.length > 0 && <p><Theirs text={texts.alsoAddedTo(listed(addsTo.map(nameOf)))} /></p>}
         <ChatsToo chats={chats} has={has} isThere={isThere} name={name} source={source} pictures={pictures} writer={whose && !isMine ? whose.name : null} disabled={busy} sendsPictures={sendsPictures} onSendPictures={setSendsPictures} />
       </ToDecide>
     </section>

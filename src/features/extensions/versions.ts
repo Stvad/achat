@@ -1,6 +1,7 @@
 import {dayOf, formatDate, formatTime} from '@/app/dates'
 import type {ExtensionAbout, ExtensionCode, OwnExtension, TrustIssue} from '@/chat/api'
 import {beginningOf, isFromSame} from '../../../shared/extension'
+import * as texts from './texts'
 
 export {isFromSame}
 
@@ -19,8 +20,8 @@ export const momentOf = (sentAt: number | undefined, at = Date.now()): string | 
 /** What to call the version before: by the day of its message, unless that says nothing. The person's own changes have no day, and the one they have can be from the
  *  same. */
 export const nameOfBefore = (before: From, now: From | undefined, at = Date.now()): string => {
-  if (!before || !isPlausible(before.sentAt) || before.isChanged || (now?.sentAt !== undefined && dayOf(now.sentAt) === dayOf(before.sentAt))) return 'the version you had before'
-  return `the version from ${formatDate(before.sentAt, at)}`
+  if (!before || !isPlausible(before.sentAt) || before.isChanged || (now?.sentAt !== undefined && dayOf(now.sentAt) === dayOf(before.sentAt))) return texts.versionHadBefore
+  return texts.versionFrom(formatDate(before.sentAt, at))
 }
 
 /** The same for one of a conversation, as far as the messages say: whether the writer is verified has to be asked besides. `had` is

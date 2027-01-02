@@ -5,6 +5,7 @@ import type {Extensions} from '@/app/context'
 import {createHash} from 'node:crypto'
 import {readClaims} from '../../../shared/extension'
 import {lookIn, offer} from './offering'
+import * as texts from './texts'
 
 const ROOM = {id: '!a:x', name: 'Lunch'}
 const code = (name: string, more = '') => `/** @name ${name} */${more}`
@@ -49,7 +50,7 @@ it('doesn’t choose between several with its name, and says how many it couldn�
   const {look, chat, put} = setUp({x: code('Links', '1'), y: code('Links', '2'), z: null})
   const there = await look(code('Links', '3'))
   expect(there).toMatchObject({before: null, several: [{id: 'x', by: 'Bob'}, {id: 'y', by: 'Bob'}], unread: 1})
-  await expect(offer(chat, makeMine().extensions, ROOM, {name: 'Links', source: code('Links', '3')}, there)).rejects.toThrow('Choose first which one this replaces.')
+  await expect(offer(chat, makeMine().extensions, ROOM, {name: 'Links', source: code('Links', '3')}, there)).rejects.toThrow(texts.chooseFirst)
   expect(put).not.toHaveBeenCalled()
 })
 
@@ -71,11 +72,11 @@ it('sends it anew if the server has lost the file of the one that’s there', as
 })
 
 it('says why if they may not, or if nobody answers', async () => {
-  await expect(setUp({}, {change: false}).look(code('Links'))).rejects.toThrow('You can’t change extensions in “Lunch”.')
+  await expect(setUp({}, {change: false}).look(code('Links'))).rejects.toThrow(texts.mayNotChange('Lunch'))
   vi.useFakeTimers()
   const {chat, look} = setUp({})
   vi.mocked(chat.roomExtensions.current).mockReturnValue(new Promise(() => {}))
-  const late = expect(look(code('Links'))).rejects.toThrow('The server didn’t answer in time.')
+  const late = expect(look(code('Links'))).rejects.toThrow(texts.noAnswerInTime)
   await vi.runAllTimersAsync()
   await late
   vi.useRealTimers()
@@ -91,7 +92,7 @@ it('puts it in the place of that one, unless the conversation has something else
   expect(put).toHaveBeenCalledExactlyOnceWith(ROOM.id, code2, 'y', there.all, {})
   expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, {id: 'y', eventId: '$sent', addedBy: '@me:x'}, offered.source, {from: undefined, version: undefined, isNext: true})
   sources.z = code('Links', 'another')
-  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('The extensions in this chat just changed, so nothing was sent.')
+  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow(texts.justChanged)
   expect(put).toHaveBeenCalledOnce()
 })
 

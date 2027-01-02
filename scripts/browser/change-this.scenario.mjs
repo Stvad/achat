@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import {markOfRoom} from '../../shared/workshop.ts'
 import {chooseFiles, menuOf, openRoom, press, pressLong, until, untilPointing} from './fixture.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 export const everyFewHours = 'an extra that nobody depends on for hours, and what it sends, and where to, has fast tests'
 
@@ -161,19 +162,19 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
   step('the menus of a message, a person and a conversation lead to the question about just that')
 
   await bob.sendTextMessage(requests, `${quoted(`It hides them.\n\n\`\`\`js\n${CODE}\n\`\`\``)}\n@alice:x asked for this. The request brings in somebody else’s words.`)
-  await page.locator('.extension-card', {hasText: 'You don’t have it.'}).getByRole('link', {name: 'Take a look'}).click()
-  const looking = page.getByRole('region', {name: 'Add an extension'})
-  await looking.getByRole('heading', {name: 'Add “No reactions”?'}).waitFor()
+  await page.locator('.extension-card', {hasText: texts.youDoNotHaveIt}).getByRole('link', {name: texts.takeALook}).click()
+  const looking = page.getByRole('region', {name: texts.addAnExtension})
+  await looking.getByRole('heading', {name: texts.askAdd('No reactions')}).waitFor()
   await shot('answer-folded')
-  await press(looking.getByRole('button', {name: 'Show code'}))
+  await press(looking.getByRole('button', {name: texts.showCode}))
   assert.equal((await looking.locator('pre').innerText()).trim(), CODE)
   await until('its colours', async () => await looking.locator('pre .code-keyword').count() > 0)
-  await looking.getByText('achat can’t tell who wrote this').waitFor()
+  await looking.getByText(texts.unknownWriter).waitFor()
   await looking.getByText('The request brings in somebody else’s words.').waitFor()
-  await looking.getByText('This code can do anything you can do in achat').waitFor()
+  await looking.getByText(texts.danger).waitFor()
   await shot('answer')
-  await press(looking.getByRole('button', {name: 'Add', exact: true}))
-  await page.locator('.extension-card', {hasText: 'You have this version.'}).waitFor()
+  await press(looking.getByRole('button', {name: texts.add, exact: true}))
+  await page.locator('.extension-card', {hasText: texts.youHaveIt.on}).waitFor()
   await page.goto(`${app}/#/room/${encodeURIComponent(workshop)}`)
   await message.waitFor()
   await until('the reactions to go', async () => await reactions.count() === 0)
@@ -182,7 +183,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, answers, step,
 
   await page.goto(`${app}/#/room/${encodeURIComponent(garden)}/extensions`)
   const before = saidIn(requests).length
-  await page.getByRole('region', {name: 'Extensions', exact: true}).getByRole('button', {name: 'Ask Claude to change it'}).click()
+  await page.getByRole('region', {name: texts.extensions, exact: true}).getByRole('button', {name: texts.askClaudeToChange}).click()
   const suggesting = page.getByRole('dialog', {name: /^Ask Claude to change “/})
   await suggesting.getByText('This is sent to “Requests (').waitFor()
   await suggesting.getByLabel('What should be different?').fill('candles on it')

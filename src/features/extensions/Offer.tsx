@@ -8,7 +8,8 @@ import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {JustChanged, lookIn, offer, type Offered, type There} from './offering'
 import {Pictures, SendPictures, useLeftOut} from './Pictures'
-import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs, timesInWords, UPDATES_YOURS} from './Shown'
+import {Code, PANEL, Theirs} from './Shown'
+import * as texts from './texts'
 import {Progress, useTransfer} from './transfer'
 import {useElsewhere} from './useCodes'
 import {momentOf} from './versions'
@@ -78,30 +79,30 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending, s
   const {own, usesOwnOnly} = useExtensions()
   const elsewhere = useElsewhere(name, source, there?.before && room ? own.ofRooms.idOf(room.id, there.before) : undefined)
   const isLess = useMemo(() => usesOwnOnly(source), [usesOwnOnly, source])
-  if (!there || !room) return !error && <p className="quiet" role="status">Checking what this chat has…</p>
+  if (!there || !room) return !error && <p className="quiet" role="status">{texts.checkingChat}</p>
   const {same, before, several, unread} = there
   /** Only where the name doesn't tell them apart. */
   const dayOf = ({id, by, sentAt}: typeof several[number]) => {
     const moment = several.some(other => other.id !== id && other.by === by) ? momentOf(sentAt) : null
-    return moment && ` on ${moment}`
+    return moment && ` ${texts.onDay(moment)}`
   }
   return (
     <>
       {several.length > 0 && <fieldset disabled={isSending}>
-        <legend>This chat has “<Theirs text={name} />” {timesInWords(several.length)}. Which one should this replace?</legend>
-        {several.map(each => ({...each, day: dayOf(each)})).map(({id, by, day}) => <label key={id}><input type="radio" name="replaces" checked={before?.id === id} onChange={() => choose(id)} /><span>{by === null ? 'The one you shared' : <>The one shared by <Theirs text={by} /></>}{day}</span></label>)}
+        <legend><Theirs text={texts.whichToReplace(name, texts.times(several.length))} /></legend>
+        {several.map(each => ({...each, day: dayOf(each)})).map(({id, by, day}) => <label key={id}><input type="radio" name="replaces" checked={before?.id === id} onChange={() => choose(id)} /><span>{by === null ? texts.theOneYouShared : <Theirs text={texts.theOneSharedBy(by)} />}{day}</span></label>)}
       </fieldset>}
-      <p>{same ? 'This chat already has this version, so nothing is sent.'
-        : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, shared by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
-          : `The chat gets a message.${several.length ? '' : ' Each person decides whether to turn it on.'}`}</p>
-      <p>For you it’s on there right away.{elsewhere === 'stays' ? ' Yours stays as it is.' : elsewhere && ` ${UPDATES_YOURS}`}</p>
-      {unread > 0 && <p>achat can’t read {unread === 1 ? 'one of this chat’s extensions. If it’s' : `${unread} extensions in this chat. If one of them is`} “<Theirs text={name} />” too, the chat will have it twice.</p>}
-      {isLess && <p>Part of this works only in your own extensions, and not in a chat’s. Its page there says what.</p>}
+      <p>{same ? texts.chatHasThis
+        : before ? <><b>{texts.replacesThere}</b>{before.by !== null && <Theirs text={texts.whichIsSharedBy(before.by)} />}. {texts.usersAreAsked}</>
+          : `${texts.chatGetsMessage}${several.length ? '' : ` ${texts.eachDecidesToTurnOn}`}`}</p>
+      <p>{texts.onThereRightAway}{elsewhere === 'stays' ? ` ${texts.yoursStays}` : elsewhere && ` ${texts.updatesYours}`}</p>
+      {unread > 0 && <p><Theirs text={texts.maybeTwice(name, unread)} /></p>}
+      {isLess && <p>{texts.worksOnlyPartly}</p>}
       {!same && <>
-        {writer !== null && <p>They’ll see that you shared it, but not that it came from <Theirs text={writer} />.</p>}
+        {writer !== null && <p><Theirs text={texts.theySeeYouNot(writer)} /></p>}
         {!!pictures?.length && <SendPictures isOn={sendsPictures} disabled={isSending} onChange={setSendsPictures} />}
-        <p>{CHECK_FIRST}</p>
-        <p><WhoReads room={room} what="All of this code" /></p>
+        <p>{texts.checkFirst}</p>
+        <p><WhoReads room={room} what={texts.allOfThisCode} /></p>
       </>}
     </>
   )
@@ -111,7 +112,7 @@ export const OfferButton = ({offering: {isSending, there, send}, onSent}: {offer
   <button className="primary" disabled={isSending || !there || (there.several.length > 0 && !there.before)} onClick={event => {
     dropSecondTap(event)
     void send(onSent)
-  }}>{isSending ? 'One moment…' : 'Share'}</button>
+  }}>{isSending ? texts.oneMoment : texts.share}</button>
 )
 
 type About = Omit<Offered, 'source'> & {writer: string | null}
@@ -128,7 +129,7 @@ interface ReadyFor {
   onSent: () => void
 }
 /** What everyone in a chat gets, before they do. What's shown is what's offered, so `source` stays as it is. Null until it's there, and `error` says why it isn't. */
-export const Ready = ({roomId, about: {writer, ...about}, source, error: why = '', back = 'Another chat', isThere, isRead, onOther, onSent}: ReadyFor & {source: string | null; error?: string}) => {
+export const Ready = ({roomId, about: {writer, ...about}, source, error: why = '', back = texts.anotherChat, isThere, isRead, onOther, onSent}: ReadyFor & {source: string | null; error?: string}) => {
   const {pictures} = about
   const offered = source === null ? null : {...about, source}
   const offering = useOffer(roomId, offered, 0, isThere)
@@ -155,7 +156,7 @@ const Loaded = ({load, ...ready}: ReadyFor & {load: () => Promise<string | null>
   const {error, attempt} = useAttempt()
   const prepare = async () => {
     const found = await load()
-    if (found === null) throw new Error(NO_CODE)
+    if (found === null) throw new Error(texts.noCodeYet)
     setSource(found)
   }
   // Once: what's shown is what will be offered.
@@ -166,5 +167,5 @@ const Loaded = ({load, ...ready}: ReadyFor & {load: () => Promise<string | null>
 
 /** Shares an extension of one's own with a chat, where each person decides about it. Theirs stays where it is. */
 export const Offer = ({onClose, load, ...about}: About & {load: () => Promise<string | null>; onClose: () => void}) => (
-  <InSteps title="Share with a chat" onClose={onClose}>{(roomId, onOther, close) => <Loaded roomId={roomId} about={about} load={load} onOther={onOther} onSent={close} />}</InSteps>
+  <InSteps title={texts.shareWithAChat} onClose={onClose}>{(roomId, onOther, close) => <Loaded roomId={roomId} about={about} load={load} onOther={onOther} onSent={close} />}</InSteps>
 )

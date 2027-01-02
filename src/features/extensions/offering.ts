@@ -3,6 +3,7 @@ import type {ChatApi, ExtensionPicture, Following, OwnExtension, RoomExtension} 
 import {hashOf} from '@/chat/hash'
 import {isSameName} from '../../../shared/extension'
 import {inTime} from './inTime'
+import * as texts from './texts'
 
 type Chat = Pick<ChatApi, 'roomExtensions' | 'extensionPictures'>
 type Room = Readonly<{id: string; name: string}>
@@ -68,7 +69,7 @@ export const lookAt = async (chat: Chat, room: Room, {name, source}: Pick<Offere
 }
 export const lookIn = async (chat: Chat, room: Room, offered: Pick<Offered, 'name' | 'source'>): Promise<There> => {
   const there = await lookAt(chat, room, offered)
-  if (!there.same && !there.mayChange) throw new Error(`You can’t change extensions in “${room.name}”. An admin can allow it for everyone there, on the chat’s page “Extensions”.`)
+  if (!there.same && !there.mayChange) throw new Error(texts.mayNotChange(room.name))
   return there
 }
 
@@ -77,9 +78,9 @@ export class JustChanged extends Error {}
 
 /** Sends it there, unless the chat has it. `there` is what the person was told. It's on for nobody by that. */
 export const post = async (chat: Chat, room: Room, {name, source, pictures = [], sendsPictures = true}: Omit<Offered, 'from'>, there: There, following: Following): Promise<RoomExtension & {version: string}> => {
-  if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new JustChanged('The extensions in this chat just changed, so nothing was sent. Look at what happens now, and try again.')
+  if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new JustChanged(texts.justChanged)
   const {same} = there
-  if (there.several.length && !there.before) throw new Error('Choose first which one this replaces.')
+  if (there.several.length && !there.before) throw new Error(texts.chooseFirst)
   if (same) return {...same.extension, version: same.version}
   const copies = pictures.length && sendsPictures ? await chat.extensionPictures.copy(pictures, room.id, following) : []
   return chat.roomExtensions.put(room.id, {name, source, ...(copies.length && {pictures: copies})}, there.before?.id, there.all, following)

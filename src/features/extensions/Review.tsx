@@ -12,7 +12,8 @@ import {isMuchLeft} from './code'
 import {AskForWhom, type ForWhom} from './ForWhom'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
 import {Pictures} from './Pictures'
-import {Claim, Code, Danger, FromAnother, Heading, SCREEN, Theirs, ToDecide, UPDATES_YOURS, Whose} from './Shown'
+import {Claim, Code, Danger, FromAnother, Heading, SCREEN, Theirs, ToDecide, Whose} from './Shown'
+import * as texts from './texts'
 import {Progress} from './transfer'
 import {EndsThen, Update, WasThere} from './Update'
 import {useAgreed, useElsewhere, useKnownRooms} from './useCodes'
@@ -113,24 +114,24 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
         {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
         <Progress transfer={offering.transfer} />
         <div className="answers">
-          {back ? <button className="secondary" disabled={isBusy} onClick={back}>Back</button> : <button className="secondary" disabled={isBusy} onClick={onLeave}>Not now</button>}
+          {back ? <button className="secondary" disabled={isBusy} onClick={back}>{texts.back}</button> : <button className="secondary" disabled={isBusy} onClick={onLeave}>{texts.notNow}</button>}
           {forWhom === 'all' ? <OfferButton offering={offering} onSent={onShared} />
-            : <button className="primary" disabled={isBusy || (forWhom === 'one' && rooms === null)} onClick={add}>Add</button>}
+            : <button className="primary" disabled={isBusy || (forWhom === 'one' && rooms === null)} onClick={add}>{texts.add}</button>}
         </div>
       </>}>
-        <Heading isNext>{onlyIn === undefined ? <>Add “<Theirs text={name} />”?</> : <>Use “<Theirs text={name} />” in more chats?</>}</Heading>
-        {onlyIn === undefined && <p>{hasNameless(own) ? 'achat can’t tell yet whether you have this.' : 'You don’t have this yet.'} Nothing runs until you add it.</p>}
-        {description ? <Claim title="What the author says">{description}</Claim> : <p className="quiet">The author hasn’t said what it does.</p>}
+        <Heading isNext><Theirs text={onlyIn === undefined ? texts.askAdd(name) : texts.askUseInMore(name)} /></Heading>
+        {onlyIn === undefined && <p>{hasNameless(own) ? texts.cannotTellYet : texts.youDoNotHaveThis} {texts.nothingRunsUntil}</p>}
+        {description ? <Claim title={texts.authorSays}>{description}</Claim> : <p className="quiet">{texts.authorSaysNothing}</p>}
         <Pictures pictures={pictures} />
         <Whose from={whose} />
-        {isSent && from?.besides && <Claim title="The rest of the message"><Theirs text={from.besides} /></Claim>}
+        {isSent && from?.besides && <Claim title={texts.restOfMessage}><Theirs text={from.besides} /></Claim>}
         <AskForWhom answer={forWhom} rooms={rooms} here={known.find(({id}) => id === here)?.id ?? null} disabled={isBusy} onAnswer={(next, chosen) => {
           setNth(nth + 1)
           // One more chat ends nothing where they have it already.
           onChange({forWhom: next, rooms: next === 'one' && chosen && mine?.rooms ? [...new Set([...mine.rooms, ...chosen])] : chosen})
         }} />
-        {isOnlyThere && forWhom === 'me' && <p>So far, achat gave “<Theirs text={name} />” only this chat. Now it gets all your chats.</p>}
-        {forWhom !== 'all' && elsewhere === 'updated' && <p>{UPDATES_YOURS}</p>}
+        {isOnlyThere && forWhom === 'me' && <p><Theirs text={texts.getsAllChats(name)} /></p>}
+        {forWhom !== 'all' && elsewhere === 'updated' && <p>{texts.updatesYours}</p>}
         {offered && rooms && <WhatHappens offering={offering} offered={offered} writer={whose && !from?.mine ? whose.name : null} />}
         {mine && <EndsThen id={mine.id} />}
         {compared && <WasThere id={compared.id} source={source} />}
@@ -193,20 +194,20 @@ export const Review = ({name, proposal, alsoIn, isSent, onEdit, back, onLeave, o
   const isOneStep = mayBeOneStep && typeof have === 'string' && isFromSame(had.from, whose)
   const isWaiting = !!compared && (have === undefined || (mayBeOneStep && isLooking && isFromSame(compared.from, whose && {...whose, isSure: true})))
   const warnings = <>
-    {from?.isMessageChanged && <p>This message was edited after it was sent.</p>}
-    {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have written this, including the code.</p>}
-    {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
-    {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The chat it’s from isn’t encrypted, so its server could have changed the code or made all of it up. Read the code first, even if this looks like the answer you asked for.</p>}
-    {isElsewhere && <p><b>You have an extension called “<Theirs text={name} />” on another device.</b> Decide first whether this device uses your extensions. <button className="chip" onClick={() => {
+    {from?.isMessageChanged && <p>{texts.messageWasEdited}</p>}
+    {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. {texts.maybeSomebodyElse}</p>}
+    {from?.encrypted && !from.trustIssue && isUnverified && <p><b><Theirs text={texts.notVerified(whose!.name)} /></b> {texts.maybeInTheirName}</p>}
+    {from && !from.encrypted && <p className="error"><b>{texts.unknownWriter}</b> {texts.unknownWriterBecause}</p>}
+    {isElsewhere && <p><b><Theirs text={texts.onAnotherDevice(name)} /></b> {texts.decideFirst} <button className="chip" onClick={() => {
       const asked = document.getElementById(ASKED)
       if (asked) asked.scrollIntoView()
       else location.hash = screenHref(SCREEN)
-    }}>Decide</button></p>}
+    }}>{texts.decide}</button></p>}
     {!had && compared && whose && !from?.mine && compared.from?.id !== whose.id && <FromAnother than={compared.from} />}
   </>
-  if (isWaiting && !held) return <p key="waiting" className="quiet" role="status">One moment…</p>
+  if (isWaiting && !held) return <p key="waiting" className="quiet" role="status">{texts.oneMoment}</p>
   const parts: Parts = {name, proposal, whose, from, pictures, brought, warnings, isSent, hold, onLeave}
-  const edit = (isBusy: boolean) => isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={onEdit}>Edit the code</button></div>
+  const edit = (isBusy: boolean) => isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={onEdit}>{texts.editCode}</button></div>
   return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true, alsoIn}} besides={isSent ? from?.besides : null} edit={edit} back={back} onKept={onKept} onDone={(id, event) => onDone(id, event, false)} />
     : <Add {...parts} mine={mine} compared={compared} have={have ?? null} edit={edit} back={back} onChange={change => onChange({...proposal, ...change})} onAdded={(id, event) => onDone(id, event, true)} onShared={onShared} />
 }

@@ -10,6 +10,7 @@ import {useAttempt} from '../useAttempt'
 import {inTime, SOON_MS} from './inTime'
 import {fillIn} from './Own'
 import {Review, type Proposal} from './Review'
+import * as texts from './texts'
 import {Progress, useTransfer} from './transfer'
 
 const HEAVIER: readonly (TrustIssue['level'] | undefined)[] = [undefined, 'sign', 'note', 'warning']
@@ -22,13 +23,13 @@ const inNotice = async ({roomExtensions}: ChatApi, message: Message, following: 
   const {roomId, eventId, senderId: addedBy} = message
   const id = roomExtensions.list(roomId).find(each => each.eventId === eventId)?.id ?? await roomExtensions.putBy(message)
   const code = id === null ? null : await roomExtensions.load(roomId, {id, eventId: eventId!, addedBy}, following)
-  if (code && code.writer.id !== addedBy) throw new Error('achat can’t tell any more what’s in this message, so it won’t show it.')
+  if (code && code.writer.id !== addedBy) throw new Error(texts.cannotTellAnyMore)
   return code
 }
 const findIn = async (chat: ChatApi, roomId: string, eventId: string, following: Fetching): Promise<Found> => {
   const message = await chat.oneMessage(roomId, eventId)
   const {kind, body, caption, senderName, senderId, mine, sentAt, edited, trustIssue} = message
-  if (kind === 'undecryptable') throw new Error('achat can’t decrypt this message yet.')
+  if (kind === 'undecryptable') throw new Error(texts.cannotDecryptYet)
   const notice = kind === 'm.notice' ? await inNotice(chat, message, following) : null
   const words = (kind === 'm.file' ? caption : body) ?? ''
   const [inText, another] = extensionsIn(words)
@@ -36,7 +37,7 @@ const findIn = async (chat: ChatApi, roomId: string, eventId: string, following:
     kind === 'm.file' && inText === undefined ? chat.extensionFiles.load(message, following) : inText !== undefined && another === undefined && kind !== 'm.file' ? {source: inText, trustIssue: null} : null,
     inTime(chat.extensionPictures.in(message), SOON_MS).catch((): readonly ExtensionPicture[] => []),
   ])
-  if (!code) throw new Error('There’s no extension in this message.')
+  if (!code) throw new Error(texts.noneInMessage)
   const {source} = code
   return {
     source, pictures, replacing: null, rooms: null, here: roomId,
@@ -56,8 +57,8 @@ const Looking = ({roomId, eventId}: {roomId: string; eventId: string}) => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(), [])
   const large = failure?.thrown instanceof Larger ? failure.thrown.size : undefined
-  if (!found) return error && !busy ? <p className={large === undefined ? 'error' : 'quiet'} role="alert">{error} <button className="chip" onClick={() => void load(large)}>{large === undefined ? 'Try again' : 'Download'}</button></p>
-    : <><p className="quiet" role="status">Loading…</p><Progress transfer={transfer} /></>
+  if (!found) return error && !busy ? <p className={large === undefined ? 'error' : 'quiet'} role="alert">{error} <button className="chip" onClick={() => void load(large)}>{large === undefined ? texts.tryAgain : texts.download}</button></p>
+    : <><p className="quiet" role="status">{texts.loading}</p><Progress transfer={transfer} /></>
   const leave = (event: MouseEvent) => {
     dropSecondTap(event) // it would hit something in the conversation
     if (routeBefore().roomId !== null) leaveScreen(event.detail === 0)
@@ -76,7 +77,7 @@ export const LookPage = ({argument}: {argument: string | null}) => {
   const isReady = useChatData(chat => chat.ready(), [])
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>
-      {!roomId || !eventId ? <p>There’s nothing here.</p> : isReady ? <Looking roomId={roomId} eventId={eventId} /> : <p className="quiet" role="status">Loading…</p>}
+      {!roomId || !eventId ? <p>{texts.nothingHere}</p> : isReady ? <Looking roomId={roomId} eventId={eventId} /> : <p className="quiet" role="status">{texts.loading}</p>}
     </div>
   )
 }

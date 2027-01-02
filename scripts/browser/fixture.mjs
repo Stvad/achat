@@ -12,6 +12,7 @@ import {packedName} from '../packed.mjs'
 import {lateHere, lateRequests} from './lateness.mjs'
 import {notePageErrors} from './problems.mjs'
 import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './timeline.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 // Otherwise it waits up to ten seconds, by chance, before it puts a key in the backup.
 RustBackupManager.maxBackupLoopStartDelayMillis = 0
@@ -743,15 +744,15 @@ export const isBesideRooms = (page, screen) => until('it to have its place besid
 /** How many files in the browser's file storage have a message's word in them. The search index is there. */
 export const indexFilesWith = (page, word) => page.evaluate(async wanted => {
   const root = await navigator.storage.getDirectory?.().catch(() => null)
-  const texts = []
+  const contents = []
   const read = async folder => {
     for await (const entry of folder.values()) {
       if (entry.kind === 'directory') await read(entry)
-      else texts.push(await entry.getFile().then(file => file.text()).catch(() => '')) // it may be written to meanwhile
+      else contents.push(await entry.getFile().then(file => file.text()).catch(() => '')) // it may be written to meanwhile
     }
   }
   if (root) await read(root)
-  return texts.filter(text => text.includes(wanted)).length
+  return contents.filter(text => text.includes(wanted)).length
 }, word)
 
 export const openSettings = async page => {
@@ -898,12 +899,12 @@ export const pretendPush = async (context, {browserName}) => {
 /** Adds one of the person's own, as they do, and leads to the list of rooms. */
 export const addExtension = async (page, app, code) => {
   await page.goto(`${app}/#/screen/extensions`)
-  const mine = page.getByRole('region', {name: 'Your extensions'})
-  await mine.getByRole('button', {name: 'Add an extension'}).click()
-  await mine.getByRole('textbox', {name: 'Code'}).fill(code)
-  await mine.getByRole('button', {name: 'Next'}).click()
-  await mine.getByRole('button', {name: 'Add', exact: true}).click()
-  await mine.getByRole('status').getByText('On.', {exact: true}).first().waitFor() // those of conversations are listed below
+  const mine = page.getByRole('region', {name: texts.yourExtensions})
+  await mine.getByRole('button', {name: texts.addAnExtension}).click()
+  await mine.getByRole('textbox', {name: texts.code}).fill(code)
+  await mine.getByRole('button', {name: texts.next}).click()
+  await mine.getByRole('button', {name: texts.add, exact: true}).click()
+  await mine.getByRole('status').getByText(texts.states.on, {exact: true}).first().waitFor() // those of conversations are listed below
   await mine.getByRole('link', {name: 'Back to rooms'}).click()
 }
 
