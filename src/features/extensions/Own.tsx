@@ -232,13 +232,15 @@ interface Unsent {
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
-/** However long it is, the way past it stays in sight while it's open. */
-const CodeToRead = ({source, onSkip}: {source: string; onSkip: () => void}) => {
+/** In rows, about as many as a phone shows. */
+const A_SCREEN = 30
+/** However long it is, the way past it stays in sight while it's open, and past what changed (`rowsAbove`), which stands above it. */
+const CodeToRead = ({source, rowsAbove, onSkip}: {source: string; rowsAbove: number; onSkip: () => void}) => {
   const [isOpen, setOpen] = useState(false)
   return (
     <>
       <Code source={source} isFolded onFold={setOpen} />
-      {isOpen && <div className="then-decide">
+      {(isOpen || rowsAbove > A_SCREEN) && <div className="then-decide">
         <button className="chip" onClick={event => {
           dropSecondTap(event) // “Turn on” can come right under it
           onSkip()
@@ -321,6 +323,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     })
   }
   const decision = useRef<HTMLDivElement>(null)
+  const [rowsOfChanges, setRowsOfChanges] = useState(0)
   const cancel = (event: MouseEvent) => {
     onDone(null)
     if (!isFromThere()) return
@@ -350,8 +353,8 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
         {isTwice && forWhom !== 'all' && <p>The one of “<Theirs text={nameOf(isTwice.roomId)} />” is turned off for you then, or you’d have it twice there.</p>}
         {before && forWhom !== 'all' && <EndsThen id={before.id} rooms={rooms} />}
         {had && <WasThere id={had.id} source={source} />}
-        {typeof have === 'string' && <Changes before={have} now={source} />}
-        <CodeToRead source={source} onSkip={() => {
+        {typeof have === 'string' && <Changes before={have} now={source} onRows={setRowsOfChanges} />}
+        <CodeToRead source={source} rowsAbove={rowsOfChanges} onSkip={() => {
           decision.current!.focus()
           decision.current!.scrollIntoView()
         }} />
@@ -381,7 +384,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       <CodeField source={source} onChange={changed => onChange({...unsent, source: changed, ...(changed.trim() ? {from: unsent.from && {...unsent.from, isEdited: true}} : {from: undefined, insteadOf: undefined})})} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        <button className="secondary" onClick={unchanged ? keepAsItWas : cancel}>{unchanged ? 'Undo my changes' : 'Cancel'}</button>
+        <button className="secondary" onClick={unchanged ? keepAsItWas : cancel}>{!unchanged ? 'Cancel' : source === unchanged.source ? 'Back' : 'Undo my changes'}</button>
         <button className="primary" disabled={!source.trim()} onClick={() => void look()}>Next</button>
       </div>
     </section>

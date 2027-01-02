@@ -34,7 +34,7 @@ export const pageOf = ({roomId, threadId, panel, screen}: Route, known: Readonly
 ].filter(Boolean).join(', ')
 
 export type For = 'me' | 'room' | 'everyone'
-const WHO: Record<For, string> = {me: 'only for me', room: 'for one conversation', everyone: 'for everyone'}
+const WHO: Record<For, string> = {me: 'only for me', room: 'for one chat', everyone: 'for everyone'}
 
 export interface Wish {
   words: string

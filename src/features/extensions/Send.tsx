@@ -8,7 +8,7 @@ import {messageWith, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
-import {Code, NO_CODE, NO_NAME, Theirs} from './Shown'
+import {CHECK_FIRST, Code, NO_CODE, NO_NAME, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 
 /** With `source`, that goes as a file beside the words. Otherwise it's in there. */
@@ -44,7 +44,7 @@ const Ready = ({roomId, load, onOther, onSent}: {roomId: string; load: () => Pro
   })
   return (
     <>
-      <p>Check the code first. It can contain private things, such as the name or address of a chat.</p>
+      <p>{CHECK_FIRST}</p>
       {!room && <p className="error" role="alert">Nothing can be sent to this chat any more. Choose another one.</p>}
       {message !== null && room && <figure>
         <figcaption><span><WhoReads room={room} /></span></figcaption>

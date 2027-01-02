@@ -134,8 +134,8 @@ describe('one that’s only for some conversations', () => {
     const [action] = runner.layers.read(actionsFacet, HERE) as readonly ActionOn<'message'>[]
     const at = {message: {roomId: HERE}, chat} as never
     expect(action.applies!(at)).toBe(false)
-    await expect(action.run(at)).rejects.toThrow('only for some conversations')
-    const problems = ['spaces.list', 'people.known'].map(what => `This extension is only for some conversations, so it can’t use chat.${what}.`)
+    await expect(action.run(at)).rejects.toThrow('only for some chats')
+    const problems = ['spaces.list', 'people.known'].map(what => `This extension is only for some chats, so it can’t use chat.${what}.`)
     await vi.waitFor(() => expect(runner.state('one')).toEqual({kind: 'on', problems}))
     runner.dispose()
   })

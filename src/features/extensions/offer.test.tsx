@@ -69,7 +69,7 @@ it('says whose one it takes the place of before anything is sent, and leads ther
   expect(button('Share').disabled).toBe(true)
   const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
   await there(all)
-  expect(page.textContent).toContain('This replaces the version that’s there, shared by Bob.')
+  expect(page.textContent).toContain('This replaces the version that’s there, sent by Bob.')
   expect(page.textContent).toContain('All of this code is sent to “Lunch”, and nothing else. Everyone there can read it.')
   expect(page.textContent).toContain('They’ll see that you shared it, but not that it came from Ann.')
   expect(page.textContent).toContain('achat can’t read one of this chat’s extensions. If it’s “Quiet” too, the chat will have it twice.')

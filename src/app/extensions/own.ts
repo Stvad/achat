@@ -31,6 +31,7 @@ const isCostly = () => {
   return type === 'cellular' || saveData === true
 }
 const LOST = 'The server lost this code. Someone who has it on and may change extensions here can share it again from this page.'
+const CHANGED = 'This changed while you were looking. Take another look.'
 type Carried = NonNullable<OwnExtension['carried']>
 /** After so many versions that nobody looked at, the next one asks. */
 const MOST_UNTOLD = 10
@@ -569,7 +570,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const at = crypto.randomUUID()
     await withCopy(source, (hash, address) => {
       const before = copy.extensions.find(each => each.id === id)
-      if (onto && before?.changes !== onto.changes) throw new Error('This changed while you were looking. Take another look.')
+      if (onto && before?.changes !== onto.changes) throw new Error(CHANGED)
       decide(id, now => ({previous: previousFor(now, {hash, carried: null}), name, from, hash, at, rooms, removed: false, changes: now.changes + 1, stuck: false, stuckIn: now.stuckIn === hash && !isOff ? null : now.stuckIn, unseen: false, ...(isOff ? off(now) : on(now))}), {[hash]: address},
         {offToo: before?.hash === hash ? [] : waitingFor(before, rooms)}) // or they'd work there beside the new version
     })
@@ -689,7 +690,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** `shown` is what the person was shown, and `seen` the ids of those whose code was there. */
     accept: async (shown: OwnExtensionList, seen: ReadonlySet<string>) => {
       const list = account()
-      if (!list || JSON.stringify(asking()) !== JSON.stringify(shown)) throw new Error('This changed while you were looking. Take another look.')
+      if (!list || JSON.stringify(asking()) !== JSON.stringify(shown)) throw new Error(CHANGED)
       takeIn(list, seen)
       // Only what they were shown, and not what came in between.
       const isShown = ({id, hash}: Kept) => seen.has(id) && list.items.some(each => each.id === id && each.hash === hash)
@@ -712,7 +713,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** `offered` is what was on the screen: another device can bring a new version under a finger. `read` is the hash of the code that
      *  the person was shown, for one that's `new` here. */
     turnOn: ({id, hash, rooms}: Pick<OwnExtension, 'id' | 'hash' | 'rooms'>, read?: string) => decide(id, now => {
-      if (now.hash !== hash || JSON.stringify(now.rooms) !== JSON.stringify(rooms) || (now.unseen && hash !== read)) throw new Error('This changed while you were looking. Take another look.')
+      if (now.hash !== hash || JSON.stringify(now.rooms) !== JSON.stringify(rooms) || (now.unseen && hash !== read)) throw new Error(CHANGED)
       return {stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, ...on(now)}
     }),
     turnOff: (id: string) => decide(id, off),
@@ -731,7 +732,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       /** What the person was shown. */
       allow: (id: string, roomId: string, {hash, name, isOpen}: {hash: string; name: string; isOpen: boolean}) => {
         const now = copy.extensions.find(each => each.id === id)
-        if (!now || now.hash !== hash || !mayRunHere(now) || (!isOpen && chat?.roomSettings.isOpenToAll(roomId) !== false)) throw new Error('This changed while you were looking. Take another look.')
+        if (!now || now.hash !== hash || !mayRunHere(now) || (!isOpen && chat?.roomSettings.isOpenToAll(roomId) !== false)) throw new Error(CHANGED)
         if (now.rooms && !now.rooms.includes(roomId)) throw new Error('It doesn’t work in that chat.')
         const others = (those: readonly string[] = []) => those.filter(other => other !== roomId)
         const answers = {hash, name, rooms: [...others(now.answers?.rooms), roomId], open: [...others(now.answers?.open), ...(isOpen ? [roomId] : [])]}
@@ -845,7 +846,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         allow: async (roomId: string, extension: RoomExtension, {source, version, people}: {source: string; version: string; people: readonly string[]}) => {
           const hash = await hashOf(source)
           const now = decisionOnVersion(roomId, extension)
-          if (!now || now.hash !== hash || now.version !== version || !mayRunHere(now) || !people.length || !hasVersion(roomId, extension)) throw new Error('This changed while you were looking. Take another look.')
+          if (!now || now.hash !== hash || now.version !== version || !mayRunHere(now) || !people.length || !hasVersion(roomId, extension)) throw new Error(CHANGED)
           const takes = {people: [...people].sort(), offs: timesOf(now.offs), asks: now.asks ?? {}}
           decide(now.id, () => ({takes, changes: now.changes + 1}), {}, {keepFirst: true})
         },

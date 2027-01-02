@@ -59,7 +59,7 @@ export const Code = memo(({source, title = 'Code', isFolded = false, mayFold = i
   let nthOfAll = 0
   return (
     <figure>
-      <figcaption>{title}, {inLines(lines)}{mayFold && `, ${formatSize(size)}`}{unseen > 0 && `. This code has ${unseen === 1 ? '1 invisible character. It’s marked there' : `${unseen.toLocaleString('en')} invisible characters. They’re marked in it`}`}{!isOnPage && `. The code is ${inMB(size)}, about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} lines on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
+      <figcaption>{title}, {inLines(lines)}{mayFold && `, ${formatSize(size)}`}{unseen > 0 && `. This code has ${unseen === 1 ? '1 invisible character. It’s marked in the code by its number' : `${unseen.toLocaleString('en')} invisible characters. They’re marked in the code by their numbers`}`}{!isOnPage && `. The code is ${inMB(size)}, about ${(Math.round(rows / 1000) * 1000).toLocaleString('en')} lines on a phone: scroll in it to see all of it`}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
       {mayFold && <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => {
         setOpen(!isOpen)
         onFold?.(!isOpen)
@@ -148,6 +148,8 @@ export const Whose = ({from, isAdded = false}: {from: OwnExtension['from'] | und
 /** `isNewer` if it's on, but the version before it ran here, too. */
 export const StillRuns = ({isNewer = false}: {isNewer?: boolean}) => <p className={isNewer ? 'quiet' : undefined}>What {isNewer ? 'the version before' : 'it'} started, such as a timer, can keep running until you reopen achat. <button className="chip" onClick={() => location.reload()}>Reopen achat</button></p>
 
+/** Wherever code is sent to a chat. */
+export const CHECK_FIRST = 'Check the code first. It can contain private things, such as the name or address of a chat.'
 export const NO_CODE = 'This device doesn’t have its code yet.'
 export const NO_NAME = 'This code has no name. It needs a comment at the top with a @name and a @description.'
 export const CodeField = ({source, onChange}: {source: string; onChange: (source: string) => void}) => {

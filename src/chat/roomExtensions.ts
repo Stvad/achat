@@ -47,9 +47,10 @@ type InMessage = {source: string; file?: undefined} | {file: CodeFile; name: str
  *  hash, so a version can be told without fetching it, also once it's lost. */
 const versionOf = (id: string | null, {source, file}: InMessage, after: string | null) => hashOf(JSON.stringify([id, file ? {hash: file.hash} : source, after]))
 
-/** What other apps show of the message. An achat that only knows other words for it asks before it updates, so what was sent once goes on counting. */
+/** What other apps show of the message. An achat that doesn't know these words asks about the version (`isAsWritten`), also where it needn't. */
 const bodyOf = (name: string, isNew: boolean) => (isNew ? `Shared the extension “${name}” with this chat. In achat, everyone can look at it and decide whether to turn it on.`
   : `Shared a new version of the extension “${name}” with this chat. In achat, everyone can look at it and decide whether to update.`)
+/** What's in older messages, which go on counting. */
 const formerBodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
 const isAsWritten = ({'m.mentions': mentions = {}, ...content}: Record<string, unknown>, source: string): boolean => {
   const {name} = readClaims(source)

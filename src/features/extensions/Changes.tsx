@@ -1,4 +1,4 @@
-import {useState, type ReactNode} from 'react'
+import {useEffect, useState, type ReactNode} from 'react'
 import {MOST_DRAWN, MOST_ON_PAGE, rowsIn} from './code'
 import type {Part, Piece} from './compare'
 import {Code, inLines, LaterOnly, Theirs} from './Shown'
@@ -21,8 +21,12 @@ const NOW = 'the version you have'
 /** As long code does, so that the buttons below it stay in reach. */
 const Scrolling = ({rows, children}: {rows: number; children: ReactNode}) => (rows > MOST_ON_PAGE ? <div className={rows > MOST_DRAWN ? 'in-box drawn-later' : 'in-box'} tabIndex={0}>{children}</div> : children)
 const rowsOf = (pieces: readonly Piece[]) => pieces.reduce((all, piece) => all + ('leftOut' in piece ? 1 : piece.reduce((sum, {lines}) => sum + lines.reduce((rows, line) => rows + rowsIn(line), 0), 0)), 0)
-const Pieces = ({pieces, since}: {pieces: readonly Piece[]; since: string}) => {
+const Pieces = ({pieces, since, onRows}: {pieces: readonly Piece[]; since: string; onRows?: (rows: number) => void}) => {
   const rows = rowsOf(pieces)
+  useEffect(() => {
+    onRows?.(rows)
+    return () => onRows?.(0)
+  }, [onRows, rows])
   return (
     <figure className="changes">
       <figcaption>What changed since {since}: {inLines(count(pieces, 'new'))} added, {count(pieces, 'gone').toLocaleString('en')} removed{rows > MOST_ON_PAGE && '. Scroll in it to see all of it'}{rows > MOST_DRAWN && <LaterOnly />}</figcaption>
@@ -45,14 +49,15 @@ const Either = ({pieces, since, all}: {pieces: readonly Piece[] | undefined; sin
   )
 }
 
-/** What changed, besides all of the code. Where a comparison would show less than that, `otherwise` stands in its place, or a word that there's none. */
-export const Changes = ({before, now, since = NOW, otherwise}: {before: string; now: string; since?: string; otherwise?: ReactNode}) => {
+/** What changed, besides all of the code. Where a comparison would show less than that, `otherwise` stands in its place, or a word that there's none. `onRows`
+ *  hears how long it is, and 0 once it's gone. */
+export const Changes = ({before, now, since = NOW, otherwise, onRows}: {before: string; now: string; since?: string; otherwise?: ReactNode; onRows?: (rows: number) => void}) => {
   const pieces = useChanges(before, now)
   /** It didn't have to be waited for. */
   const [isAtOnce] = useState(pieces !== undefined)
   if (pieces === null) return <><p>{MUCH} with {since}.</p>{otherwise}</>
   if (otherwise && !isAtOnce) return <Either pieces={pieces} since={since} all={otherwise} />
-  return pieces ? <Pieces pieces={pieces} since={since} /> : <Comparing />
+  return pieces ? <Pieces pieces={pieces} since={since} onRows={onRows} /> : <Comparing />
 }
 
 /** What changed, with all of the code one press away. Where a comparison would show less than that, only all of it. */

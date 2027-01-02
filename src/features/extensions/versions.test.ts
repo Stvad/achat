@@ -38,6 +38,7 @@ it('names the version before by the day of its message, if that tells it from th
   expect(named).toContain('29')
   const sentOn = (sentAt: number | undefined, isChanged = false) => ({...from, sentAt, isChanged})
   expect([sentOn(now), sentOn(undefined), null, undefined].map(theirs => nameOfBefore(sentOn(day), theirs, now))).toEqual(Array(4).fill(named))
+  expect([0, 8.65e15, NaN].map(at => nameOfBefore(sentOn(at), sentOn(now), now)), 'no day that anybody means').toEqual(Array(3).fill('the version you had before'))
   const unclear = [nameOfBefore(sentOn(day), sentOn(later), now), nameOfBefore(sentOn(day, true), sentOn(now), now), nameOfBefore(sentOn(undefined), sentOn(now), now), nameOfBefore(null, sentOn(now), now)]
   expect(unclear).toEqual(Array(4).fill('the version you had before'))
 })

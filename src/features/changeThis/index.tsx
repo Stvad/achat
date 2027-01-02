@@ -8,8 +8,9 @@ import {SettingsSection} from '@/app/SettingsSection'
 import {dropSecondTap, isTooSoon, useSettled} from '@/app/settled'
 import {closeSheets, OverSheets, Sheet} from '@/app/Sheet'
 import {keyboards, showCombination, useKeysOf} from '@/app/shortcuts'
+import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
-import {Code, Heading, Theirs} from '../extensions/Shown'
+import {CHECK_FIRST, Code, Heading, Theirs} from '../extensions/Shown'
 import {Progress, useTransfer} from '../extensions/transfer'
 import {plainly} from '../whom'
 import {WhoReads} from '../WhoReads'
@@ -106,6 +107,7 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
   const [isChoosing, setChoosing] = useState(false)
   const roomId = otherId ?? workshopId
   const room = useChatData(() => (roomId === null ? null : chat.room(roomId)), [chat, roomId])
+  const {nameOf, rooms} = useRoomNames()
   const [unsent, setUnsent] = useKept<Unsent>('change-this', extension ? `${extension.roomId} ${extension.id}` : 'words', isWritten)
   const {words, whom} = unsent ?? {words: '', whom: 'me'}
   const {busy, error, attempt} = useAttempt()
@@ -147,8 +149,8 @@ const Ask = ({about, onClose}: {about: Picked | Suggested; onClose: () => void})
           <label key={choice.whom}><input type="radio" name="whom" checked={whom === choice.whom} onChange={() => setUnsent({words, whom: choice.whom})} /><span>{choice.label}<small className="quiet">{choice.detail}</small></span></label>
         ))}
       </fieldset>}
-      {extension && <p>Claude answers with a new version. Nothing changes until someone who may change this chat’s extensions shares it here.</p>}
-      {extension && <p className="quiet">Check the code first. It can contain private things, such as the name or address of a chat.</p>}
+      {extension && <p>Claude answers with a new version. Nothing changes until someone who may change the extensions of {rooms.some(({id}) => id === extension.roomId) ? <>“<Theirs text={nameOf(extension.roomId)} />”</> : 'that chat'} shares it there.</p>}
+      {extension && <p className="quiet">{CHECK_FIRST}</p>}
       <figure>
         <figcaption><WhoReads room={room} isForClaude={room.id === workshopId} />{room.id !== workshopId && ' Claude may not be there to answer.'}</figcaption>
         <pre>{extension ? <Theirs text={request} /> : request}</pre>
@@ -235,10 +237,10 @@ const Start = () => {
   const keys = useKeysOf()('app', POINT)
   return (
     <SettingsSection title="Change achat">
-      <p>Tell Claude what should be different in achat, for you, for one conversation or for everyone.</p>
+      <p>Tell Claude what should be different in achat, for you, for one chat or for everyone.</p>
       {where !== 'in' ? <WhyNot where={where} /> : (
         <>
-          <p>Choose “{LABEL}” in the menu of a message, a conversation or a person. Or point at anything else, with the pen above your conversations{keyboards.matches && keys && ` or with ${showCombination(keys)} from anywhere`}.</p>
+          <p>Choose “{LABEL}” in the menu of a message, a chat or a person. Or point at anything else, with the pen above your chats{keyboards.matches && keys && ` or with ${showCombination(keys)} from anywhere`}.</p>
           <button className="chip" onClick={() => {
             pointing.set('ready')
             location.hash = roomListHref
