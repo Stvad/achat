@@ -83,7 +83,6 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
   const unsaid = useRef<readonly Posted[]>([])
   const [result, setResult] = useState<ReadonlyMap<string, {chat: Chosen; why: Error}> | null>(null)
   const [rows, setRows] = useState(0)
-  useScreenTitle(useRoute().screen === LOOK ? 'Update' : null)
   const place = useRef<HTMLElement>(null)
   // What has just come can be right under a finger.
   useLayoutEffect(() => {
@@ -97,6 +96,7 @@ export const Update = ({name, source, had, have, whose, pictures, brought, besid
   /** By now, such as from another device, which can have it without its code being here. Not one that still waits for their yes on this device. */
   const isInAll = useElsewhere(name, source) === 'stays' && own.state(had.id).kind !== 'new'
   const isThere = pressed?.isThere ?? (have === null ? isInAll : isSameCode(have, source))
+  useScreenTitle(useRoute().screen === LOOK ? isThere && !isOff ? 'Extension' : 'Update' : null)
   const isRenamed = !isSameName(own.nameOf(before), name)
   const isOlder = whose?.sentAt !== undefined && before.from?.sentAt !== undefined && whose.sentAt < before.from.sentAt
 
