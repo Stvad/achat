@@ -5,6 +5,7 @@ import type {ChatApi, ExtensionAbout, RoomExtension} from './api'
 import {addressOf, createCodeFiles, fitsInEvent, goOut, parseCodeFile, type CodeFile} from './codeFiles'
 import {fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
 import {inDiffs} from './diffs'
+import {parsePictures, withPictures} from './extensionPictures'
 import {hashOf} from './hash'
 import {changeLevels, levelFor} from './levels'
 import {isOfState} from './ofState'
@@ -285,8 +286,8 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   const files = createCodeFiles(engine)
   const messageOf = async (roomId: string, {id: asked, eventId, addedBy}: RoomExtension): Promise<{about: ExtensionAbout; content: Record<string, unknown>; code: InMessage}> => {
     const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; file?: unknown; name?: unknown; after?: unknown; afterId?: unknown} | undefined>}
-    const {id: itsId, source, file: given, name, after: before, afterId} = content?.[FIELD] ?? {}
+    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; file?: unknown; name?: unknown; after?: unknown; afterId?: unknown; pictures?: unknown} | undefined>}
+    const {id: itsId, source, file: given, name, after: before, afterId, pictures: shown} = content?.[FIELD] ?? {}
     const file = parseCodeFile(given)
     const code = isText(source) ? {source} : file && isText(name) ? {file, name} : null
     if (!isText(sender) || !code) throw new Error('achat can’t read its code. It was deleted, or this device doesn’t have the key to that message.')
@@ -295,11 +296,12 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const find = (id: string) => there.find(person => person.id === id)
     const nameOf = (id: string) => find(id)?.name ?? id
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
+    const pictures = parsePictures(shown)
     const about = {
       name: code.file ? code.name : readClaims(code.source).name, hash: code.file ? code.file.hash : await hashOf(code.source), size: code.file ? code.file.size : sizeOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
-      trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
+      trustIssue: trustIssueIn(core, roomId, found, {strict: true}), ...(pictures.length && {pictures}),
     }
     return {about, content: content!, code}
   }
@@ -349,7 +351,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       if (code.file && readClaims(source).name !== code.name) throw new Error('The file doesn’t match its message, so achat won’t show it.')
       return {...about, source, isAsWritten: isAsWritten(content, source)}
     },
-    put: async (roomId, {name, source}, replacing, seen, following = {}) => {
+    put: async (roomId, {name, source, pictures}, replacing, seen, following = {}) => {
       const adding = JSON.stringify([roomId, source])
       const id = replacing ?? unfinished.get(adding) ?? crypto.randomUUID()
       const before = known.get(roomId)?.list.find(extension => extension.id === id)
@@ -359,9 +361,10 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
         msgtype: 'm.notice', [FIELD]: {id, ...code, ...(after && {after, afterId: before!.eventId})},
         body: bodyOf(name, isNew),
       })
+      // The version doesn't count them, so they're the first thing to go if it gets too long.
       const code = fitsInEvent(contentWith({source})) ? {source} : {file: await files.keep(source, mayBeEncrypted(core, roomId), following), name}
       goOut(following)
-      const content = contentWith(code)
+      const content = withPictures(contentWith(code), pictures, pictures => ({[FIELD]: {...contentWith(code)[FIELD], pictures}}))
       if (!replacing) unfinished.set(adding, id)
       const sent = await messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content})
       const isOvertaken = () => new Error('Someone else changed this chat’s extensions at the same moment. Yours was sent as a message, but the chat isn’t using it. Look at theirs first.')

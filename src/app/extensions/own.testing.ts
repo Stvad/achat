@@ -1,5 +1,5 @@
 import {vi} from 'vitest'
-import type {ExtensionCode, OwnExtensionList, RoomExtension} from '@/chat/api'
+import type {ExtensionCode, ExtensionPicture, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {Gone} from '@/chat/codeFiles'
 import {hashOf} from '@/chat/hash'
@@ -12,10 +12,12 @@ export const createAccount = () => {
   /** Every list the account has had. The newest is the last. */
   const lists: (OwnExtensionList | null)[] = [null]
   const code = new Map<string, string>()
+  /** What's beside the code there. */
+  const pictures = new Map<string, readonly ExtensionPicture[]>()
   /** The code in the messages of a room, by the server's id. */
   const inRoom = new Map<string, string>()
   const server = {
-    lists, code, inRoom,
+    lists, code, pictures, inRoom,
     online: true,
     /** What happens between a device asking to change the list and that being done. Once. */
     meanwhile: async () => {},
@@ -84,11 +86,16 @@ export const createAccount = () => {
         need()
         return !server.lost.has(at) && code.has(at) && await hashOf(code.get(at)!) === hash
       },
-      save: async (at, source) => {
+      pictures: async ({at}) => {
+        need()
+        return pictures.get(at) ?? []
+      },
+      save: async (at, source, _, shown) => {
         if (source.startsWith('long')) await server.uploading
         need()
         server.lost.delete(at)
         code.set(at, source)
+        if (shown) pictures.set(at, shown)
       },
       forget: async at => void code.delete(at), dropUnreadable: async () => {},
     },

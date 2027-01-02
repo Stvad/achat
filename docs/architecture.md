@@ -216,6 +216,15 @@ The version before works until the new one has loaded, so nothing flickers, and 
 
 **Never on twice.** Where one of the person's own has the same code as one of the conversation, only their own runs there. `own.ts` decides that whenever something changes, so it holds however the two got there, also through another device. It goes by the code and never by the name, which anybody can choose. When their own gets a new version, the conversation's one that waited is turned off.
 
+### Pictures of an extension
+
+Up to four come with a version, as PNG, JPEG or WebP of at most 1 MB each (`src/chat/extensionPictures.ts`). What a message says of them is beside the code in its field for extensions: `pictures`, each with its address (and its key where the conversation is encrypted), the hash and size of what has to come, its width and height, and a caption. Neither the code's hash nor the version counts them, so no yes is about them. What can't be a picture is left out. An event that gets too long goes without them, before its code becomes a file.
+
+- **They show what the author wants to show,** so they're called “Pictures from the author”. They're fetched only near the screen, through `codeFiles.ts` as long code is, count only if they have their hash, and are only ever drawn with `<img>`.
+- **For one's own** they're in the account's entry with the code, not in the list (`save` in `ownExtensions.ts`). Each device keeps what it was told of them, addresses and keys, beside its copy of the code, because the account may not have them yet.
+- **Sent to somebody or shared with a conversation,** they're uploaded again, encrypted where that is (`copy`). One that can't be had is left out.
+- **A version without any shows the last ones from before,** each marked `isEarlier`: for one's own that's settled when the version is added (`put` in `own.ts`), and for a conversation's the page looks up to three versions back by `after` and `afterId` (`usePictures.ts`).
+
 ### Which ones a room has
 
 `src/chat/roomExtensions.ts` keeps that list up to date, for the room on the screen and for every other one that has some. Three things tell it that something may be different: the open conversation, the list of rooms, and a gap in syncing. What the conversation itself tells of one extension counts at once. Then the server is asked, because the engine answers from a copy that can be from before. The server can only give all of the room's state, which in a very big room can be megabytes, so there's one look at a time, and they get rarer while changes go on. Where nothing says what has changed, the look comes within a minute.

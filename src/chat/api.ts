@@ -4,7 +4,7 @@ import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
 import type {Shared} from './shared'
-import type {Fetching, Following} from './codeFiles'
+import type {CodeFile, Fetching, Following} from './codeFiles'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
 
@@ -454,6 +454,18 @@ export interface ExtensionInFile {
   hash: string
   /** In bytes. */
   size: number
+  pictures?: readonly ExtensionPicture[]
+}
+
+/** What the author of an extension shows of it (src/chat/extensionPictures.ts): where that is, and the hash that it has to have. They can show anything, so a yes
+ *  to the code says nothing about it. */
+export type ExtensionPicture = CodeFile & {
+  w: number
+  h: number
+  mimetype: string
+  caption?: string
+  /** It's of a version before, because this one came without any. */
+  isEarlier?: true
 }
 
 /** What's known of a version without its code. */
@@ -481,6 +493,8 @@ export interface ExtensionAbout {
   after: string | null
   /** The message that has that one, for finding it. It can be another one: only `version` proves it. */
   afterId: string | null
+  /** Those that its message names, if there are any. */
+  pictures?: readonly ExtensionPicture[]
 }
 export interface ExtensionCode extends ExtensionAbout {
   source: string
@@ -1073,8 +1087,8 @@ export interface ChatApi {
     isLost(roomId: string, extension: RoomExtension): Promise<boolean>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
-     *  Gives what was put there. */
-    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[], following?: Following): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
+     *  Gives what was put there. The pictures have to be that room's (`extensionPictures.copy`). If the message gets too long, it goes without them. */
+    put(roomId: string, code: {name: string; source: string; pictures?: readonly ExtensionPicture[]}, id?: string, seen?: readonly RoomExtension[], following?: Following): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
     remove(roomId: string, id: string): Promise<void>
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */
@@ -1087,8 +1101,10 @@ export interface ChatApi {
     load(from: Pick<OwnExtension, 'at' | 'hash'>, following?: Fetching): Promise<string>
     /** Whether exactly this code is there, as far as can be known without fetching it. */
     isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
-    /** Saves code, before a list names it. */
-    save(at: string, source: string, following?: Following): Promise<void>
+    /** Saves code, before a list names it. Without `pictures`, those that are there stay. */
+    save(at: string, source: string, following?: Following, pictures?: readonly ExtensionPicture[]): Promise<void>
+    /** Those that are there with exactly this code. */
+    pictures(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[]>
     /** For code that no list names any more. */
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
@@ -1102,7 +1118,18 @@ export interface ChatApi {
      *  be worse than what the one on the screen has. */
     load(message: Message, following?: Fetching): Promise<{source: string; trustIssue: TrustIssue | null}>
     /** `words` are for apps that don't know of extensions. */
-    send(roomId: string, extension: {source: string; words: string}, following?: Following): Promise<void>
+    send(roomId: string, extension: {source: string; words: string; pictures?: readonly ExtensionPicture[]}, following?: Following): Promise<void>
+  }
+  /** The pictures that come with an extension (src/chat/extensionPictures.ts). */
+  extensionPictures: {
+    /** Those in a message that brings one extension, in its text or as a file. Asks the server, once for each message. */
+    in(message: Message): Promise<readonly ExtensionPicture[]>
+    /** Rejects if the server has lost it, or has something else. */
+    load(picture: ExtensionPicture): Promise<Blob>
+    /** Uploads them once more, encrypted where this room is. Those that can't be had are left out. */
+    copy(pictures: readonly ExtensionPicture[], roomId: string, following?: Following): Promise<readonly ExtensionPicture[]>
+    /** Sends a text that has an extension, with pictures of that room, or without them if it gets too long. */
+    send(roomId: string, words: string, pictures: readonly ExtensionPicture[]): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {

@@ -5,7 +5,7 @@ import {fieldsOf} from './raw'
 import {within} from './until'
 
 /** As Matrix has it for every encrypted file. */
-interface EncryptedFile {
+export interface EncryptedFile {
   url: string
   key: JsonWebKey
   iv: string
@@ -81,37 +81,53 @@ const toEngine = ({onProgress, signal}: Following, size: number) => {
   onProgress?.(0, size)
   return {signal, onProgress: (bytes: number) => onProgress?.(bytes, size)}
 }
+/** Any file whose hash the event that names it has. Encrypted ones are made and opened here, past the Rust engine (src/engine/largeFiles.ts). */
+export const keepBytes = async (engine: Pick<Engine, 'putFile'>, bytes: Uint8Array<ArrayBuffer>, isEncrypted: boolean, following: Following = {}): Promise<CodeFile> => {
+  const about = {hash: await hashOf(bytes), size: bytes.length}
+  const upload = (data: Uint8Array<ArrayBuffer>) => engine.putFile(data, toEngine(following, about.size))
+  if (!isEncrypted) return {...about, url: await upload(bytes)}
+  const {encrypted, secret} = await encrypt(bytes)
+  return {...about, file: {...secret, url: await upload(new Uint8Array(encrypted))}}
+}
+/** Rejects with `Another` if it's anything but what was promised. */
+export const loadBytes = async (engine: Pick<Engine, 'getFile'>, {hash, size, url, file}: CodeFile, following: Following = {}): Promise<Uint8Array<ArrayBuffer>> => {
+  const bytes = await engine.getFile(file ? file.url : url, size, toEngine(following, size))
+  if (bytes.length !== size) throw new Another()
+  try {
+    const found = file ? await decrypt(bytes, file) : bytes
+    if (await hashOf(found) === hash) return found
+  } catch { /* such as a key that is none */ }
+  throw new Another()
+}
+
 /** The one place where the code of an extension becomes a file, and is read from one. */
 export const createCodeFiles = (engine: Files) => ({
   keep: async (source: string, isEncrypted: boolean, following: Following = {}): Promise<CodeFile> => {
     checkSize(source)
     const bytes = new TextEncoder().encode(source)
-    const about = {hash: await hashOf(bytes), size: bytes.length}
-    const tooLarge = (most?: number | null) => new Refused(`This code is too large for your server${most ? `: ${inMB(about.size, Math.ceil)}. The limit is ${inMB(most)}` : ''}.`)
+    const size = bytes.length
+    const tooLarge = (most?: number | null) => new Refused(`This code is too large for your server${most ? `: ${inMB(size, Math.ceil)}. The limit is ${inMB(most)}` : ''}.`)
     const most = await within(LIMIT_MS, engine.rpc.messages.mediaConfig(), 'The server didn’t say how much it takes.').then(({upload_size}) => upload_size, () => null) // it refuses what's too large anyway
-    if (most !== null && about.size > most) throw tooLarge(most)
-    const upload = (data: Uint8Array<ArrayBuffer>) => engine.putFile(data, toEngine(following, about.size)).catch((error: unknown) => {
+    if (most !== null && size > most) throw tooLarge(most)
+    return keepBytes(engine, bytes, isEncrypted, following).catch((error: unknown) => {
       following.signal?.throwIfAborted()
       throw error instanceof EngineError && error.errcode === 'M_TOO_LARGE' ? tooLarge() : new Error('achat couldn’t upload the code. Try again in a moment.', {cause: error})
     })
-    if (!isEncrypted) return {...about, url: await upload(bytes)}
-    const {encrypted, secret} = await encrypt(bytes)
-    return {...about, file: {...secret, url: await upload(new Uint8Array(encrypted))}}
   },
   /** Rejects with `Gone` if the server says that it has no such file, and if it's anything but what was promised. */
-  load: async ({hash, size, url, file}: CodeFile, following: Fetching = {}): Promise<string> => {
-    if (following.most !== undefined && size > following.most) throw new Larger(size)
-    const bytes = await engine.getFile(file ? file.url : url, size, toEngine(following, size)).catch((error: unknown) => {
+  load: async (file: CodeFile, following: Fetching = {}): Promise<string> => {
+    if (following.most !== undefined && file.size > following.most) throw new Larger(file.size)
+    const code = await loadBytes(engine, file, following).catch((error: unknown) => {
       following.signal?.throwIfAborted()
+      if (error instanceof Another) throw error
       const code = error instanceof EngineError ? error.code : null
       throw code === 'media_not_found' ? new Gone() : code === 'too_large' ? new Another() : new Error('achat couldn’t get its code. Try again in a moment.', {cause: error})
     })
-    if (bytes.length !== size) throw new Another()
     try {
-      const code = file ? await decrypt(bytes, file) : bytes
-      if (await hashOf(code) === hash) return everyCharacterOf(code)
-    } catch { /* such as a key that is none */ }
-    throw new Another()
+      return everyCharacterOf(code)
+    } catch {
+      throw new Another() // it isn't text
+    }
   },
 })
 export type CodeFiles = ReturnType<typeof createCodeFiles>

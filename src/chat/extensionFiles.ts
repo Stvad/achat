@@ -1,17 +1,18 @@
 import {CODE_TYPE, fileNameFor, IN_FILE} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
-import type {ChatApi, ExtensionInFile, Message} from './api'
+import type {ChatApi, ExtensionInFile, ExtensionPicture, Message} from './api'
 import {createCodeFiles, goOut, parseCodeFile, type CodeFile} from './codeFiles'
 import {eventIdOf, fields, mayBeEncrypted, type ChatCore} from './core'
+import {parsePictures, withPictures} from './extensionPictures'
 import {fieldsOf, type Raw} from './raw'
 import {fileIn, fileOf} from './shared'
 import {trustIssueIn} from './trust'
 
 /** What a message says of the extension in its file. Null if it has none, or what it says can't be so. */
-const read = ({msgtype, url, file, info, [IN_FILE]: about}: Raw): {name: string; file: CodeFile} | null => {
-  const {hash, name} = fieldsOf(about)
+const read = ({msgtype, url, file, info, [IN_FILE]: about}: Raw): {name: string; file: CodeFile; pictures: readonly ExtensionPicture[]} | null => {
+  const {hash, name, pictures} = fieldsOf(about)
   const found = msgtype === 'm.file' && typeof name === 'string' && name ? parseCodeFile({hash, size: fieldsOf(info).size, url, file}) : null
-  return found && {name: name as string, file: found}
+  return found && {name: name as string, file: found, pictures: parsePictures(pictures)}
 }
 
 /** Messages with an extension that's too long for their text: to other apps, a file with some words. */
@@ -34,7 +35,7 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
     in: message => {
       const {eventId, kind, attachment} = message
       if (kind !== 'm.file' || eventId === null || (attachment?.mime !== CODE_TYPE && !attachment?.filename.endsWith('.js'))) return Promise.resolve(null)
-      const looking = known.get(keyOf(message)) ?? look(message).then(found => found && {name: found.name, hash: found.file.hash, size: found.file.size})
+      const looking = known.get(keyOf(message)) ?? look(message).then(found => found && {name: found.name, hash: found.file.hash, size: found.file.size, ...(found.pictures.length && {pictures: found.pictures})})
       known.set(keyOf(message), looking)
       looking.catch(() => known.delete(keyOf(message)))
       return looking
@@ -49,14 +50,14 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
       if (readClaims(source).name !== found.name) throw new Error('The file doesn’t match its message, so achat won’t show it.')
       return {source, trustIssue: found.trustIssue}
     },
-    send: async (roomId, {source, words}, following = {}) => {
+    send: async (roomId, {source, words, pictures}, following = {}) => {
       const {name} = readClaims(source)
       if (name === null) throw new Error('This extension has no name.')
       const {hash, size, ...where} = await files.keep(source, mayBeEncrypted(core, roomId), following)
       goOut(following)
-      await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: {
+      await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: withPictures({
         msgtype: 'm.file', body: words, filename: fileNameFor(name), info: {mimetype: CODE_TYPE, size}, ...where, [IN_FILE]: {hash, name}, 'm.mentions': {},
-      }})
+      }, pictures, pictures => ({[IN_FILE]: {hash, name, pictures}}))})
     },
   }
 }

@@ -4,6 +4,7 @@ import type {RoomPerson} from './api'
 import {keepFiles} from './codeFiles.testing'
 import type {ChatCore} from './core'
 import {fakeEngine} from './engine.testing'
+import {pictureOf} from './extensionPictures.testing'
 import {createRoomExtensions} from './roomExtensions'
 import {createRoomSettings} from './roomSettings'
 
@@ -689,6 +690,39 @@ it('knows a message that’s nothing but what achat writes, from any that was pa
   for (const body of sentBefore) expect(await isAsWritten({...second, body}), body).toBe(true)
   const others = [{body: sentBefore[0].replace('Links', 'Other')}, {body: 'Look at this'}, {'m.mentions': {user_ids: ['@ann:x']}}, {msgtype: 'm.text'}, {forwarded: {by: '@bob:x'}}, {format: 'org.matrix.custom.html', formatted_body: 'x'}, {body: (first.body as string).replace('Links', 'Other')}]
   for (const other of others) expect(await isAsWritten({...first, ...other}), JSON.stringify(other)).toBe(false)
+})
+
+describe('pictures of an extension', () => {
+  const NAMED = '/** @name Links */'
+  /** What's sent for this code, and how it's read. */
+  const sent = async (source: string, captions: readonly string[]) => {
+    const pictures = await Promise.all(captions.map((caption, i) => pictureOf(new Uint8Array([i]), `mxc://one.example/${i}`, {caption})))
+    const room = start()
+    takesWhatIsSent(room)
+    const {id, version} = await room.extensions.put(ROOM, {name: 'Links', source, pictures})
+    const [[{content}]] = room.sendRawEvent.mock.calls as unknown as [[{content: Record<string, Record<string, unknown>>}]]
+    const read = await start({event: {content}, server: room.server}).extensions.load(ROOM, {...code, id})
+    return {pictures, field: content['dev.achat.extension'], id, version, read}
+  }
+
+  it('stand beside the code in its message, and change neither its version nor that it’s only what achat writes', async () => {
+    const {pictures, field, id, version, read} = await sent(NAMED, ['Seeds', 'More'])
+    expect(field).toEqual({id, source: NAMED, pictures})
+    expect(read).toMatchObject({pictures, version, hash: createHash('sha256').update(NAMED).digest('hex'), isAsWritten: true})
+    const without = {id, source: NAMED}
+    expect(await start({event: {content: {'dev.achat.extension': without}}}).extensions.look(ROOM, {...code, id})).toMatchObject({version})
+    const odd = await start({event: {content: {'dev.achat.extension': {...without, pictures: [{url: 'https://x'}, 7]}}}}).extensions.load(ROOM, {...code, id})
+    expect([odd.source, odd.version, 'pictures' in odd]).toEqual([NAMED, version, false])
+  })
+
+  it('are the first to go if the message gets too long, and come along again where the code is a file', async () => {
+    const captions = Array(4).fill('x'.repeat(200)) as string[]
+    const codeOf = (length: number) => `${NAMED}//${'x'.repeat(length)}`
+    const [tight, long] = [await sent(codeOf(44_000), captions), await sent(codeOf(50_000), captions)]
+    expect(tight.field).toEqual({id: tight.id, source: codeOf(44_000)})
+    expect(long.field).toMatchObject({name: 'Links', file: {size: 50_020}, pictures: long.pictures})
+    expect(long.read).toMatchObject({source: codeOf(50_000), isAsWritten: true, pictures: long.pictures})
+  })
 })
 
 it('goes by one’s own change also while it can’t be read back, and looks again', async () => {

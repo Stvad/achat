@@ -1,6 +1,6 @@
 import {serve} from '../merge/serve'
 import type {Answer} from './answer'
-import {CHECK_UP, checkUp, extensionHandedIn, extensionWanted, isForClaude, lookSoon, openDoor, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, workshopIs, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, extensionHandedIn, extensionPictureHandedIn, extensionWanted, isForClaude, lookSoon, openDoor, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, workshopIs, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
 import {isPacked, sendPacked} from './packed'
@@ -76,6 +76,7 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
   if (pathname === '/claude/picture') return pictureWanted(env, request)
   if (pathname === '/claude/extension') return extensionWanted(env, request)
   if (pathname === '/claude/extension/new') return extensionHandedIn(env, request)
+  if (pathname === '/claude/extension/picture/new') return extensionPictureHandedIn(env, request)
   // Browsers always send Origin with a POST, so another site can't act through someone's browser.
   if (request.headers.get('origin') !== origin) return {status: 403}
   const body = await readBody(request, pathname === REMINDERS ? MAX_REMINDERS : MAX_BODY)

@@ -1,4 +1,4 @@
-import type {OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
+import type {ExtensionPicture, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
 import {isOn} from './merge'
 
 // What a device keeps of the person's extensions, and what follows from one entry by itself. `own.ts` decides.
@@ -35,12 +35,14 @@ export interface Copy {
   code: Readonly<Record<string, string>>
   /** Those of them that are too long for an entry of the account's data. */
   longCode: Readonly<Record<string, string>>
+  /** What came with code of their own, by its hash, until nothing has that code any more. The account has it beside the code, but perhaps not yet. */
+  pictures: Readonly<Record<string, readonly ExtensionPicture[]>>
   /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]
 }
 export const NOWHERE: readonly string[] = []
-const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, leftOver: []}
+const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, pictures: {}, leftOver: []}
 /** Long code stands apart. An achat from before there was any would try to save it, fail, and then tell the other devices nothing any more, not even an off. */
 export const toStore = (copy: Copy): string => JSON.stringify({...copy, code: Object.fromEntries(Object.entries(copy.code).filter(([hash]) => !copy.longCode[hash]))})
 
