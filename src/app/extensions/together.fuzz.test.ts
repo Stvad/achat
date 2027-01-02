@@ -104,10 +104,14 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       } else if (act === 'put') {
         try { await own.put({name: source, source, rooms: null}, id) } catch { continue } // the same
       } else if (!shown) continue
-      else if (act === 'on') own.turnOn(shown, shown.hash)
+      else if (act === 'on') {
+        try { await own.turnOn(shown, shown.hash) } catch { continue } // the same
+      }
       else if (act === 'off') own.turnOff(id)
       else if (act === 'remove') own.remove(id)
-      else own.setRooms(id, ['!a:x'])
+      else {
+        try { await own.setRooms(id, ['!a:x']) } catch { continue } // the same
+      }
       const now = own.whole().find(each => each.id === id)?.hash
       if (act === 'put' || act === 'yes') record.say(device, id, {isOn: true, hash: await hashOf(act === 'put' ? source : `$${version}`)})
       else if (act === 'on') record.say(device, id, {isOn: true})
