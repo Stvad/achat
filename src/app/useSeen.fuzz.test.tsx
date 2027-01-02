@@ -548,7 +548,7 @@ it.each<[string, Story]>([
     steps: [...Array.from({length: 6}, () => ({act: 'answer', pick: 0, ok: true} as const)), {act: 'jump', to: .8}, {act: 'wait', ms: 600}, {act: 'scroll', to: 1}, {act: 'wait', ms: 600}],
   }],
   ['somebody finds on coming back what came while nobody was there, and leaves again at once', {
-    before: [both], readAtFirst: 0, gap: [0, 0], isLiveAtFirst: true, isThereAtFirst: false,
+    before: [both], readAtFirst: 0, gap: [0, 0], isThereAtFirst: false,
     steps: [{act: 'arriveBetween', answers: 1, kinds: [both]}, {act: 'arrive', kinds: [both, mention, both, both], isDrawn: false}, {act: 'leaveUpThere', to: 0, waits: false, kinds: [both]}],
   }],
 ])('nothing is lost when %s', (_, story) => play(story))
