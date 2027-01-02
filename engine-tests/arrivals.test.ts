@@ -1,7 +1,7 @@
 // Which messages are told of as they come. Which extension then hears it is in src/app/arrivals.test.ts, and of what else nobody is told, and what one answers, in answers.test.ts.
 import {expect, it, onTestFinished} from 'vitest'
 import {type Achat, people, soon} from './achat.ts'
-import {hold} from './network.ts'
+import {deafen} from './network.ts'
 
 /** What's told of in a conversation from now on, as to an extension of it. */
 const hearIn = ({chat}: Achat, roomId: string) => {
@@ -29,22 +29,12 @@ it('tells of each new message in a conversation once, open or not, also where it
   await say('two')
   await soon(() => expect(heard).toEqual(['one', 'two']))
 
-  // The engine asks the server about each. By the time that's answered, someone who is looking has read it.
-  const held: string[] = []
-  /** What syncs have said of who read what. */
-  let receipts = ''
-  const letGo = hold(phone, ({url}) => url.includes('/context/') && held.push(decodeURIComponent(url)) > 0, {rule: async (request, send) => {
-    const answer = await send(request)
-    if (request.url.includes('/sync?')) receipts += JSON.stringify((await answer.clone().json() as {extensions?: {receipts?: object}}).extensions?.receipts ?? '')
-    return answer
-  }})
+  // What she has read in her other app by the time it gets here is told of all the same: both come at once.
+  const hearAgain = deafen(phone)
   const slowly = await say('slowly')
-  await soon(() => expect(lastIn(achat, room)).toBe('slowly'))
-  await achat.chat.reading.markRead(room)
-  await soon(() => expect(receipts).toContain(slowly))
-  await soon(() => expect(held.some(url => url.includes(slowly)), `it to be asked for: ${held}`).toBe(true))
+  await alice.http.authedRequest('POST' as never, `/rooms/${encodeURIComponent(room)}/receipt/m.read/${encodeURIComponent(slowly)}`, undefined, {})
   expect(heard, 'or this says nothing').not.toContain('slowly')
-  letGo()
+  hearAgain()
   await soon(() => expect(heard).toEqual(['one', 'two', 'slowly']))
   await say('three')
   await soon(() => expect(heard).toContain('three'))
