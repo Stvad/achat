@@ -77,6 +77,6 @@ const Ready = ({roomId, pictures, load, onOther, onSent}: {roomId: string; pictu
 }
 
 /** Hands an extension of one's own to somebody, as a message. */
-export const Send = ({name, pictures = [], load, onClose}: {name: string; pictures?: readonly ExtensionPicture[]; load: () => Promise<string | null>; onClose: () => void}) => (
+export const Send = ({name, pictures, load, onClose}: {name: string; pictures: readonly ExtensionPicture[]; load: () => Promise<string | null>; onClose: () => void}) => (
   <InSteps title={`Send a copy of “${name}”`} onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} pictures={pictures} load={load} onOther={onOther} onSent={close} />}</InSteps>
 )

@@ -1,4 +1,5 @@
 import type {ExtensionPicture, OwnExtension, OwnExtensionList, RoomExtension} from '@/chat/api'
+import {asEarlier} from '../../../shared/extension'
 import {isOn} from './merge'
 
 // What a device keeps of the person's extensions, and what follows from one entry by itself. `own.ts` decides.
@@ -27,8 +28,8 @@ export interface Kept extends OwnExtension {
 export type PicturesAt = Pick<OwnExtension, 'at' | 'hash'> & {isEarlier?: true}
 export type Shown = readonly ExtensionPicture[] | PicturesAt
 export const isKnown = (pictures: Shown): pictures is readonly ExtensionPicture[] => Array.isArray(pictures)
-/** As what they are with the next version. */
-export const asEarlier = (pictures: Shown): Shown => (isKnown(pictures) ? pictures.map(picture => ({...picture, isEarlier: true})) : {...pictures, isEarlier: true})
+/** The same, also if they aren't known yet. */
+export const shownAsEarlier = (pictures: Shown): Shown => (isKnown(pictures) ? asEarlier(pictures) : {...pictures, isEarlier: true})
 export interface Known {
   name: string
   bare: string

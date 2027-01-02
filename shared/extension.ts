@@ -64,6 +64,9 @@ type From = Readonly<{id: string; isSure: boolean}> | null
 /** Whether a new version is surely from whom the one before is surely from. Anybody can give theirs the same name. */
 export const isFromSame = <It extends From>(before: It, now: It): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
 
+/** What pictures of a version are to the next one, if that comes without any. */
+export const asEarlier = <Picture extends object>(pictures: readonly Picture[]) => pictures.map(picture => ({...picture, isEarlier: true as const}))
+
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)
 

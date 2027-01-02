@@ -4,11 +4,11 @@ import {Another, Gone, Refused} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
 import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
-import {beginningOf, isFromSame, isSameName, readClaims, asBeforeSending} from '../../../shared/extension'
+import {beginningOf, isFromSame, isSameName, readClaims, asBeforeSending, asEarlier} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {inAllPlaces, insteadIdOf, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
-import {asEarlier, hasAgreedCode, hasNews, hasPlace, idOf, isKnown, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, toStore, UNKNOWN, untold, type Copy, type Kept, type Known, type PicturesAt, type Previous, type Shown} from './kept'
+import {hasAgreedCode, hasNews, hasPlace, idOf, isKnown, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, shownAsEarlier, stillAnswering, toStore, UNKNOWN, untold, type Copy, type Kept, type Known, type PicturesAt, type Previous, type Shown} from './kept'
 import {createLooks} from './looks'
 import {askedAgain, asTold, isOn, isSame, isTaking, merge, switchedOff, switchedOn, timesOf, wasSwitchedOffSince} from './merge'
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
@@ -281,7 +281,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** Asks the account for them, and keeps what it says. Null if it has none of that code there. */
   const askForPictures = async (own: ChatApi['ownExtensions'], of: string, where: PicturesAt): Promise<readonly ExtensionPicture[] | null> => {
     const found = await own.pictures(where)
-    const shown = found && where.isEarlier ? asEarlier(found) as typeof found : found
+    const shown = found && where.isEarlier ? asEarlier(found) : found
     if (isOver() || copy.pictures[of] !== where) return shown
     const others = Object.fromEntries(Object.entries(copy.pictures).filter(([hash]) => hash !== of))
     const isOnItsWay = copy.extensions.some(({at}) => at === where.at)
@@ -698,7 +698,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** For a version without any: those of this one before it. */
   const earlierOf = (before: Kept | undefined, from: OwnExtension['from']): Shown | undefined => {
     const shown = before && keepsPictures(before.from, from) ? copy.pictures[before.hash] ?? (hasPlace(before) ? {at: before.at, hash: before.hash} : undefined) : undefined
-    return shown && asEarlier(shown)
+    return shown && shownAsEarlier(shown)
   }
 
   /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one,

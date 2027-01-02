@@ -8,7 +8,7 @@ import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, ExtensionPicture, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
 import {checkSize, LARGE, Larger} from '../../../shared/codeFile'
-import {isSameName, readClaims} from '../../../shared/extension'
+import {asEarlier, isSameName, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
@@ -29,7 +29,7 @@ import {Progress, useTransfer} from './transfer'
 import {unsentCode, useUnsentCode} from './unsent'
 import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
-import {asEarlier, useOwnPictures} from './usePictures'
+import {NO_PICTURES, useOwnPictures} from './usePictures'
 import {dayOfMessage, fromOf, isFromSame} from './versions'
 
 export const SCREEN = 'extensions'
@@ -254,7 +254,6 @@ const CodeToRead = ({source, rowsAbove, onSkip}: {source: string; rowsAbove: num
   )
 }
 
-const NO_PICTURES: readonly ExtensionPicture[] = []
 const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: (added: string | null) => void}) => {
   const {own} = useExtensions()
   const {rooms: known} = useRoomNames()
