@@ -121,19 +121,22 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '')
 /** One of GraphQL's. */
 const pageOf = (value: unknown) => ({nodes: list(fields(value).nodes), hasMore: fields(fields(value).pageInfo).hasNextPage !== false})
 
-/** Whether `page` has every line of `merged`. It may have more: what's in the main branch by now. */
+/** Whether `page` has every stretch of `merged`, with the lines around it: between others, the same line can do something else, and the
+ *  page may compare with a commit that was never the whole of the main branch. It may have more: what's in the main branch by now. */
 const hasAll = (page: Fields[], merged: Fields[]): boolean => merged.every(file => {
   const shown = page.find(({filename}) => filename === file.filename)
-  const [lines, left] = [linesOf(file), shown && linesOf(shown)]
+  const [stretches, left] = [stretchesOf(file), shown && stretchesOf(shown)]
   if (!shown || shown.status !== file.status || shown.previous_filename !== file.previous_filename) return false
   // Without lines, as for a picture, only what it becomes can be compared, and that's all there is to it if it wasn't there, or is gone.
-  if (!lines || !left) return !lines && !left && shown.sha === file.sha && ['added', 'removed'].includes(text(file.status))
-  return lines.every(line => {
-    const at = left.indexOf(line)
+  if (!stretches || !left) return !stretches && !left && shown.sha === file.sha && ['added', 'removed'].includes(text(file.status))
+  return stretches.every(stretch => {
+    const at = left.indexOf(stretch)
     return at >= 0 && left.splice(at, 1)
   })
 })
 
+/** Without the numbers of their lines. */
+const stretchesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split(/^(?=@@ )/m).map(stretch => stretch.replace(/^@@ [^@]*@@/, '').replace(/\n$/, '')) : null)
 const linesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split('\n').filter(line => /^[+-]/.test(line)) : null)
 
 const toPull = (pull: Fields): Pull => {
@@ -259,10 +262,13 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
       if (mayChangeWorkflows && !await counts()) return 'changed'
       const words = isApproved ? 'Approved with the owner’s passkey.' : 'Asked for in the group chat.'
       const response = await call(`pulls/${number}/merge`, {
-        // `sha` makes GitHub refuse if anything was pushed since. As one commit, so that no session's own
-        // commits become part of the main branch: they could mislead a later comparison. And in our
-        // words, because GitHub obeys some in there, such as [skip ci].
-        method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title.replaceAll('[', '(')} (#${number})`, commit_message: words}),
+        // `sha` makes GitHub refuse if anything was pushed since. Squashed, what was built on its commits no longer
+        // fits. In our words, as in scripts/merge.mjs, because GitHub obeys some in the newest
+        // commit of a push, such as [skip ci].
+        method: 'PUT', body: JSON.stringify({
+          sha, merge_method: 'merge',
+          commit_title: `Merge ${title.replaceAll('[', '(').replaceAll(']', ')').replaceAll('@', '')} (#${number})`, commit_message: words,
+        }),
       }, undefined, token)
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'

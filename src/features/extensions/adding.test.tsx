@@ -12,6 +12,7 @@ import {HALF_TO_HALF_MS, startTapping} from '@/app/settled.testing'
 import type {RoomSummary, TrustIssue} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
+import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {extensionsFeature} from './index'
 import {fillIn} from './Own'
@@ -31,12 +32,13 @@ let drafts: ReturnType<ReturnType<typeof createDevice>['reopen']>
 const put = vi.fn(async () => ({id: 'new', eventId: '$new', addedBy: '@me:x'}))
 /** What's called once something comes into sight. */
 const watched: (() => void)[] = []
+const look = vi.fn(async (): Promise<{hash: string}> => ({hash: 'other'}))
 const FOLLOWING = expect.objectContaining({signal: expect.any(AbortSignal)}) as object
 let mayChange: boolean
 const makeChat = () => standIn({
   rooms: () => rooms, room: () => rooms[0], ownExtensions: {list: () => null}, get drafts() { return drafts },
   identities: {of: () => null, look: async () => ({})},
-  roomExtensions: {mayChange: async () => mayChange, current: async () => [], put},
+  roomExtensions: {mayChange: async () => mayChange, current: async () => [], put, look},
 })
 /** Whatever takes how long: code is hashed on another thread. */
 const until = (isSo: () => void) => vi.waitFor(async () => {
@@ -212,7 +214,7 @@ it('goes straight into a conversation if it’s for everybody there: on for the 
   expect(extensions.state('!a:x', {id: 'new', eventId: '$new', addedBy: '@me:x'}).kind, 'nobody asks them again').not.toBe('new')
   await open()
   expect(page.textContent, 'it isn’t still waiting').toContain('In Lunch, shared with everyone there')
-  expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent), 'one line').toEqual(['“Quiet”On everywhere, and shared with Lunch. On, but it didn’t start.'])
+  expect([...page.querySelectorAll('h3')].map(({textContent}) => textContent), 'one line').toEqual(['“Quiet”On, but it didn’t start.'])
   expect([...page.querySelectorAll('h4')].map(({textContent}) => textContent)).toEqual(['Everywhere in achat', 'Lunch'])
 })
 
@@ -644,6 +646,10 @@ describe('one that they have in several places', () => {
     const agree = vi.spyOn(extensions.own, 'agree')
     await open()
     expect(page.textContent).toContain('You have two versions of this. Which one do you want?')
+    const inOne = [...page.querySelectorAll('.extension-places .where button')].map(({textContent}) => textContent)
+    expect(inOne, 'that would choose one, too').toEqual([])
+    await act(async () => extensions.own.turnOff('mine'))
+    expect(button('Turn on')).toBeUndefined()
     await press('Yours')
     const {id, hash} = extensions.own.list()[0]
     expect(agree).toHaveBeenCalledExactlyOnceWith(id, hash)
@@ -652,8 +658,59 @@ describe('one that they have in several places', () => {
     await act(async () => extensions.turnOn('!a:x', THERE, CODE))
     extensions.follow('!a:x', [THERE])
     await act(async () => extensions.own.put({name: 'Quiet', source: `${CODE}\n// better`, rooms: null}, 'mine'))
+    const hash = vi.fn(async () => extensions.own.list()[0].hash)
+    look.mockImplementation(async () => ({hash: await hash()}))
     await open()
-    expect(page.textContent).toContain('“Lunch” has another version. Yours goes on there. See what changed')
+    await until(() => expect(hash).toHaveBeenCalled())
+    expect(page.textContent, 'the chat has theirs by now').not.toContain('has another version')
+    hash.mockResolvedValue('other')
+    await open()
+    await until(() => expect(page.textContent).toContain('“Lunch” has another version. Yours goes on there. See what changed'))
+    await act(async () => extensions.own.stop([extensions.own.keyOf('mine')]))
+    expect(page.textContent).toContain('“Lunch” has another version. The one you have: Off, because achat froze while it was running. See what changed')
+  })
+  it('tells two of their own apart that are for the same places, and only one is left once they’ve chosen', async () => {
+    await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: null}, 'one'))
+    await act(async () => extensions.own.put({name: 'Quiet', source: `${CODE}\n// better`, rooms: null}, 'two', undefined, 'one'))
+    await open()
+    expect([...page.querySelectorAll('.extension-places [role=group] button, h4')].map(({textContent}) => textContent)).toEqual(['Yours, everywhere (1)', 'Yours, everywhere (2)', 'Everywhere in achat (1)', 'Everywhere in achat (2)'])
+    await press('Yours, everywhere (2)')
+    await until(() => expect(extensions.own.list().map(({id, rooms: its}) => [id, its])).toEqual([['two', null]]))
+  })
+  it('takes the second half of a double tap on “Turn off” for nothing, where the next chat’s comes under it', async () => {
+    await act(async () => extensions.turnOn('!a:x', THERE, CODE))
+    await act(async () => extensions.turnOn('!b:x', {...THERE, id: 'b'}, CODE))
+    await open()
+    await clock.pass(1000)
+    await clock.tap(button('Turn off'))
+    await clock.pass(HALF_TO_HALF_MS)
+    await clock.tap(button('Turn off'))
+    expect(extensions.own.ofRooms.on()).toHaveLength(1)
+  })
+  it('warns about somebody else’s with its name, and compares, also if they have it only from a chat', async () => {
+    await act(async () => extensions.turnOn('!a:x', THERE, `${CODE}\n// before`, {from: {id: '@bob:x', name: 'Bob', isChanged: false, isSure: true}}))
+    await openSent()
+    await until(() => expect(page.querySelector('.decision')!.textContent).toContain('This version is from someone else. Yours is from Bob @bob:x'))
+    await until(() => expect(page.textContent).toContain('What changed since the version you have'))
+  })
+  it('isn’t updated by the same code where this device doesn’t have that yet', async () => {
+    await both()
+    vi.spyOn(extensions.own, 'hasCode').mockReturnValue(false)
+    await openSent()
+    for (let i = 0; i < 3; i++) {
+      await hashOf(CODE) // as the page does
+      await clock.pass(0)
+    }
+    expect(page.textContent).toContain('This replaces the version you have,')
+    expect(page.textContent).not.toContain('This updates yours')
+  })
+  it('gets one more chat, and leaves none', async () => {
+    await act(async () => extensions.own.put({name: 'Quiet', source: CODE, rooms: ['!b:x']}, 'mine'))
+    await openSent('!a:x')
+    await choose('Just me, everywhere')
+    await choose('Just me, in one chat')
+    await press('Update')
+    await until(() => expect(extensions.own.list()[0].rooms).toEqual(['!b:x', '!a:x']))
   })
 })
 

@@ -1,6 +1,7 @@
 import {ask, type Question} from '@/app/ask'
 import {actionsFacet, type PersonAction, type Subjects} from '@/app/extensionPoints'
 import type {Power, Role, RoomPerson} from '@/chat/api'
+import {listed} from './listed'
 import {placeWord} from './placeWord'
 import {whom} from './whom'
 
@@ -9,7 +10,7 @@ const DOES: Record<Power, string> = {
 }
 const listOf = (powers: readonly Power[]): string => {
   const words = powers.map(power => (power === 'ban' && !powers.includes('remove') ? 'ban people' : DOES[power]))
-  return words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join('')
+  return listed(words)
 }
 
 const TITLE: Record<Role, string> = {admin: 'an admin', moderator: 'a moderator', member: 'an ordinary member'}

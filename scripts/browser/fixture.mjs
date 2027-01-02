@@ -167,7 +167,8 @@ const contentsIn = (value, roomId, type, isInRoom = false) => {
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
-  const [note, late] = [noteHere(), lateHere()]
+  const [note, lateEach] = [noteHere(), lateHere()]
+  const late = (who, when, method, path) => (gate.isInTime?.(path) ? undefined : lateEach(who, when, method, path))
   const port = await freePort()
   const keysTold = new Map()
   /** By login and position: what a sync brought, until achat asks for what comes after it. */
@@ -189,6 +190,10 @@ export const startGate = async homeserver => {
     changeSync: null,
     /** Pairs of ids: what somebody is called on the server, and to the page, which then takes them for somebody on another server. */
     renamed: [],
+    /** See `goOffline`. */
+    isOffline: false,
+    /** Gets a path, and says whether `LATE` leaves it alone: for what achat waits for only so long. */
+    isInTime: null,
     /** Of each login that came by here, the first one first. */
     tokens: [],
     /** The ids of all devices that the server has told a login the keys of. */
@@ -211,6 +216,7 @@ export const startGate = async homeserver => {
       return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
+    if (gate.isOffline) return incoming.socket.destroy()
     const own = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1]
     const token = own ?? gate.token
     gate.token = token
@@ -827,6 +833,18 @@ export const hearNothing = async gate => {
   const count = path => [...gate.unanswered].filter(({url}) => path.test(url)).length
   await until('achat to have heard everything so far', () => count(/\/sync\?/) === 2 && !count(/\/keys\/query/))
   return hearAgain
+}
+
+/** The connection is gone, also for requests that wait for an answer. By itself, a browser that's offline still hears that, and then the first
+ *  of what's missed comes earlier than the rest. */
+export const goOffline = async (context, gate) => {
+  await context.setOffline(true)
+  gate.isOffline = true // Chromium sends a request again whose connection ended, also when it's offline
+  gate.unanswered.forEach(({socket}) => socket.destroy()) // the request itself counts as over once it has been read
+}
+export const goOnline = async (context, gate) => {
+  gate.isOffline = false
+  await context.setOffline(false)
 }
 
 /** Leaves achat, as somebody does who closes it. Its engine still saves things for a moment after that. While it's there, it always asks for news. */

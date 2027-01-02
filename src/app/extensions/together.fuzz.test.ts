@@ -55,7 +55,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     const changed = async () => void setImmediate(() => listeners.forEach(listener => listener()))
     const ownExtensions = createOwnExtensions({engine, changed, onDispose: () => {}} as unknown as ChatCore)
     const extensions = createExtensions({runtime: resolveFacetRuntimeSync([]), userId, safe: false, load: async () => ({default: () => []})})
-    const disconnect = extensions.connect(standIn({ownExtensions, roomExtensions: {list: roomId => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_, {eventId}) => ({source: eventId})}, roomSettings: {isOpenToAll: () => false}, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))}))
+    const disconnect = extensions.connect(standIn({ownExtensions, roomExtensions: {list: roomId => extensions.own.ofRooms.opened().get(roomId) ?? [], load: async (_, {eventId}) => ({source: eventId}), look: async () => ({hash: '', name: null})}, roomSettings: {isOpenToAll: () => false}, subscribe: listener => (listeners.add(listener), () => listeners.delete(listener))}))
     return {
       own: extensions.own, extensions,
       hear: (count = Infinity) => {
@@ -93,13 +93,17 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       else if (act === 'new version') {
         version++
         enter()
-      } else if (act === 'yes') await extensions.turnOn(ROOM, carried(), `$${version}`)
+      } else if (act === 'yes') {
+        // While that waited, this device can have heard of a no on the other one. Then it asks again.
+        try { await extensions.turnOn(ROOM, carried(), `$${version}`) } catch { continue }
+      }
       else if (act === 'no') extensions.turnOff(ROOM, carried())
       else if (act === 'keep') {
         if (extensions.state(ROOM, carried()).kind !== 'changed' || !own.ofRooms.on().length) continue
         try { own.ofRooms.keep(ROOM, carried()) } catch { continue } // what came in an older list doesn't run before they've looked at it
-      } else if (act === 'put') await own.put({name: source, source, rooms: null}, id)
-      else if (!shown) continue
+      } else if (act === 'put') {
+        try { await own.put({name: source, source, rooms: null}, id) } catch { continue } // the same
+      } else if (!shown) continue
       else if (act === 'on') own.turnOn(shown, shown.hash)
       else if (act === 'off') own.turnOff(id)
       else if (act === 'remove') own.remove(id)

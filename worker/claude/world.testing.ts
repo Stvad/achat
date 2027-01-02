@@ -351,7 +351,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
       if ((workflow || world.hasOldWorkflow) && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow?.filename ?? '.github/workflows/check.yml'}\` without \`workflows\` permission`}, 403)
       if (!workflow && !world.hasOldWorkflow && isWide) throw new Error('This needs no such token')
-      if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
+      if (method_ !== 'merge') throw new Error('What was built on its commits wouldn’t fit any more')
       world.titles.push(title)
       world.commitWords.push(words)
       if (world.mergedBefore) Object.assign(pull!, MERGED)

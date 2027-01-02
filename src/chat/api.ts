@@ -1,5 +1,6 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
+import type {LinkPreview} from './linkPreviews'
 import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
@@ -11,6 +12,7 @@ import type {UploadNote} from './uploadNotes'
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {MadePhotos, PhotoSize} from './smallerPhotos'
 export type {Fetching, Following} from './codeFiles'
+export type {LinkPreview} from './linkPreviews'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
 export type {Place, SharedPlace} from './places'
@@ -241,6 +243,8 @@ export interface Message {
   replyTo: Quote | null
   /** Messages of the same room that it links to, except the one it answers. Only the first few. */
   linked: readonly Quote[]
+  /** What it brought along to show of the pages it links to (src/chat/linkPreviews.ts). Empty for most, and where its sender wants none. */
+  linkPreviews: readonly LinkPreview[]
   /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
    *  which shows only that first message. */
   threadId: string | null
