@@ -9,7 +9,6 @@ import {typeInto} from '@/app/typing.testing'
 import type {ChatApi, Message, OutgoingText} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
-import {linkIn} from '@/chat/ownLinkPreviews'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import type {Found} from './readLinks'
 import {linkPreviewsFeature} from '.'
@@ -38,7 +37,7 @@ beforeEach(async () => {
   localStorage.clear()
   stopClock()
   ;[sent, reading.tell] = [[], []]
-  chat = standIn({drafts: createDevice().reopen(), linkPreviews: {linkIn, uploadPicture: async () => 'mxc://achat.invalid/1'}, sendText: async (_: string, text: OutgoingText) => void sent.push(text)})
+  chat = standIn({drafts: createDevice().reopen(), linkPreviews: {uploadPicture: async () => 'mxc://achat.invalid/1'}, sendText: async (_: string, text: OutgoingText) => void sent.push(text)})
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime}><Tap /><Above roomId="!r" /><Composer roomId="!r" /><Setting /></AppProvider>))
@@ -85,10 +84,10 @@ it('goes with an answer, and has no part in changing a message', async () => {
   const message = {eventId: '$1', roomId: '!r', senderId: '@b:x'} as Message
   await write(LINK)
   await learn()
-  await act(async () => composers.start('!r', {id: 'edit', message, label: 'Edit', text: 'https://example.com/ '}))
+  await act(async () => composers.start('!r', {id: 'edit', message, label: 'Edit', text: `${LINK} `}))
   expect([card(), reading.tell.length]).toEqual([undefined, 1])
   await press('Send')
-  expect(sent).toEqual([{body: 'https://example.com/', mentions: []}])
+  expect(sent).toEqual([{body: LINK, mentions: []}])
   expect(card(), 'the draft is back').toBe('A postexample.org×')
   await act(async () => composers.start('!r', {id: 'reply', message, label: 'Reply', replyTo: message}))
   await press('Send')

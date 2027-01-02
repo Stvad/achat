@@ -30,7 +30,7 @@ const quiet = (): ChatApi => ({
   attachments: {location: {look: none, isKept: none, keep: none}, refusal: none, limit: none, smallerPhotos: none, send: none, preview: none, tiny: none, blur: none},
   shared: {list: none, trustIssue: none},
   values: {of: none, put: none},
-  linkPreviews: {linkIn: () => null, uploadPicture: none},
+  linkPreviews: {uploadPicture: none},
   places: {of: none, send: none},
   history: {hasOlder: none, isCutOff: none, isHeldUp: none, isBehind: none, loadOlder: none, hasNewer: none, loadNewer: none, loadBackTo: none, find: none},
   around: {here: null, in: none},

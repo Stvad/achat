@@ -1,6 +1,6 @@
 import type {LinkSite} from '@/app/extensionPoints'
 import type {ChatApi, OutgoingPreview} from '@/chat/api'
-import {previewWords} from '@/chat/words'
+import {linkIn, previewWords} from '@/chat/words'
 import {readLink, type Found} from './readLinks'
 import {askFor} from './sites'
 
@@ -14,87 +14,72 @@ export interface Card {
   address: string | null
 }
 interface Entry extends Card {
+  /** Its site was asked. Not as long as somebody is still writing it. */
+  isAsked: boolean
   /** Somebody took it away, and the message is to say so. */
   isOff: boolean
 }
 
 const PART = 'link-card'
-/** More would fill up the place for texts. */
-const MOST_KEPT = 150_000
 
-const toBase64 = async (picture: Blob) => btoa(Array.from(new Uint8Array(await picture.arrayBuffer()), byte => String.fromCharCode(byte)).join(''))
-const fromBase64 = (text: string) => new Blob([Uint8Array.from(atob(text), char => char.charCodeAt(0))], {type: 'image/jpeg'})
-
-/** Whether somebody is through with a link: something comes after it, or all of it came at once, as when it's pasted. A word that a phone's
- *  keyboard puts in also comes at once, but not with the beginning of the address. `hadOne`: there was a complete one before, and one pasted over
- *  it can begin in the same way. */
+/** Whether somebody is through with a link: it was pasted, or they went on with something else and there's a gap after it. A word that a phone's
+ *  keyboard puts in also comes at once, but not with the beginning of the address. `hadOne`: there was a complete one before, and one pasted
+ *  over it can begin in the same way. */
 export const isComplete = (before: string, now: string, link: string, hadOne = false): boolean => {
-  const start = now.indexOf(link)
-  if (/^\S*\s/.test(now.slice(start + link.length))) return true
+  const [start, end] = [now.indexOf(link), now.indexOf(link) + link.length]
   const most = Math.min(before.length, now.length)
-  let same = 0
-  while (same < most && before[same] === now[same]) same++
+  let from = 0
+  while (from < most && before[from] === now[from]) from++
   let after = 0
-  while (after < most - same && before.at(-1 - after) === now.at(-1 - after)) after++
-  // The sign before can be one that the link begins with, too, such as the last one of another link.
-  const end = now.length - after
-  return end >= start + link.length && (same <= start || (hadOne && end - same > 1))
+  while (after < most - from && before.at(-1 - after) === now.at(-1 - after)) after++
+  /** What's new is from `from` up to there. */
+  const to = now.length - after
+  const isPasted = to >= end && (from <= start || (hadOne && to - from > 1))
+  // A full stop right after it can be the beginning of what's next in the address.
+  const gap = end + now.slice(end).search(/\s|$/)
+  return isPasted || (gap < now.length && (from >= gap || to <= start))
 }
 
+const isKnown = ({title, description, picture}: Card) => !!(title || description || picture)
+
 const read = (value: unknown): Entry | null => {
-  const {link, title, description, picture, isOff} = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<string, unknown>>
+  const {link, title, description, isAsked, isOff} = (typeof value === 'object' && value !== null ? value : {}) as Partial<Record<string, unknown>>
   if (typeof link !== 'string' || !URL.canParse(link) || typeof title !== 'string' || typeof description !== 'string') return null
-  let blob: Blob | null = null
-  try {
-    if (typeof picture === 'string') blob = fromBase64(picture)
-  } catch { /* then without it */ }
-  return {link, title, description, picture: blob, isOff: isOff === true, address: null}
+  return {link, title, description, picture: null, address: null, isAsked: isAsked === true, isOff: isOff === true}
 }
 
 /** The cards of all text boxes of a chat, or of a thread's. `isOn` is the switch in Settings. */
 export const createCards = (chat: Pick<ChatApi, 'drafts' | 'linkPreviews'>, {isOn, look = readLink}: {isOn: () => boolean; look?: typeof readLink}) => {
-  /** Undefined for a room that nobody has looked at yet, and null where there's no link. */
+  /** Null where there's no link. */
   const entries = new Map<string, Entry | null>()
   /** As each text was last, to tell what came at once. */
   const texts = new Map<string, string>()
-  /** What went last from each, with its words. If they don't get out, they come back. */
-  const gone = new Map<string, {entry: Entry; body: string}>()
+  /** What's on its way out of each, with its words. If they don't get out, they come back. */
+  const leaving = new Map<string, {entry: Entry; body: string}>()
   const listeners = new Set<() => void>()
 
-  const keep = async (roomId: string, entry: Entry) => {
-    const picture = entry.picture && !entry.isOff ? await toBase64(entry.picture) : null
-    if (entries.get(roomId) !== entry) return
-    const {link, title, description, isOff} = entry
-    chat.drafts.save(PART, roomId, {link, title, description, isOff, picture: picture !== null && picture.length <= MOST_KEPT ? picture : null})
+  const entryIn = (roomId: string): Entry | null => {
+    if (!entries.has(roomId)) entries.set(roomId, read(chat.drafts.saved(PART).get(roomId)))
+    return entries.get(roomId)!
   }
   const set = (roomId: string, entry: Entry | null) => {
-    if (entry === null && !entries.get(roomId)) return void entries.set(roomId, null)
+    if (entry === entryIn(roomId)) return
     entries.set(roomId, entry)
-    if (entry) void keep(roomId, entry)
-    else chat.drafts.save(PART, roomId, null)
+    // Without the picture: that could take the place of somebody's words, which are kept beside it.
+    chat.drafts.save(PART, roomId, entry && {link: entry.link, title: entry.title, description: entry.description, isAsked: entry.isAsked, isOff: entry.isOff})
     listeners.forEach(listener => listener())
   }
   /** Changes what's there, if it's still about that link. */
-  const change = (roomId: string, link: string, more: Partial<Entry>) => {
+  const change = (roomId: string, link: string, more: Partial<Entry>): boolean => {
     const entry = entries.get(roomId)
-    if (entry?.link === link) set(roomId, {...entry, ...more})
-  }
-  const upload = (roomId: string, link: string, picture: Blob) => {
-    chat.linkPreviews.uploadPicture(roomId, picture).then(address => change(roomId, link, {address}), error => console.warn('The picture of a link couldn’t be uploaded', error))
+    if (entry?.link !== link) return false
+    set(roomId, {...entry, ...more})
+    return true
   }
   const take = (roomId: string, link: string) => ({words, picture}: Found) => {
     if (words) change(roomId, link, previewWords(words))
-    if (!picture || entries.get(roomId)?.link !== link) return
-    change(roomId, link, {picture})
-    upload(roomId, link, picture)
-  }
-  const entryIn = (roomId: string): Entry | null => {
-    const known = entries.get(roomId)
-    if (known !== undefined) return known
-    const kept = read(chat.drafts.saved(PART).get(roomId))
-    entries.set(roomId, kept)
-    if (kept?.picture && !kept.isOff) upload(roomId, kept.link, kept.picture)
-    return kept
+    if (!picture || !change(roomId, link, {picture})) return
+    chat.linkPreviews.uploadPicture(roomId, picture).then(address => change(roomId, link, {address}), error => console.warn('The picture of a link couldn’t be uploaded', error))
   }
 
   return {
@@ -105,21 +90,22 @@ export const createCards = (chat: Pick<ChatApi, 'drafts' | 'linkPreviews'>, {isO
     /** Null while there's nothing to show. */
     current: (roomId: string): Card | null => {
       const entry = entryIn(roomId)
-      return entry && !entry.isOff && isOn() && (entry.title || entry.description || entry.picture) ? entry : null
+      return entry && !entry.isOff && isOn() && isKnown(entry) ? entry : null
     },
     /** Tells what's in the text box, each time that changes. */
     see: (roomId: string, text: string, sites: readonly LinkSite[]) => {
-      const before = texts.get(roomId) ?? ''
+      const [before, entry, link] = [texts.get(roomId) ?? '', entryIn(roomId), linkIn(text)]
+      const isFirst = !texts.has(roomId)
       texts.set(roomId, text)
-      const entry = entryIn(roomId)
-      const link = chat.linkPreviews.linkIn(text)
-      if (entry && entry.link === link) return
-      const again = gone.get(roomId)
-      if (link !== null && again?.entry.link === link && text.includes(again.body)) return set(roomId, again.entry)
-      set(roomId, null)
-      if (link === null || !isOn() || !isComplete(before, text, link, entry !== null)) return
-      set(roomId, {link, title: '', description: '', picture: null, isOff: false, address: null})
-      void look(askFor(link, sites), take(roomId, link))
+      if (link === null || !isOn()) return set(roomId, null)
+      const isSame = entry?.link === link
+      const back = leaving.get(roomId)
+      if (!isSame && back?.entry.link === link && text.includes(back.body) && (isKnown(back.entry) || back.entry.isOff)) return set(roomId, back.entry)
+      // After a restart, all of the text comes at once, and it was being written.
+      const isToAsk = isSame ? !entry.isAsked && !isFirst && isComplete(before, text, link) : isComplete(before, text, link, entry?.isAsked)
+      if (isSame && !isToAsk) return
+      set(roomId, {...(isSame ? entry : {link, title: '', description: '', picture: null, address: null, isOff: false}), isAsked: isToAsk})
+      if (isToAsk) void look(askFor(link, sites), take(roomId, link))
     },
     remove: (roomId: string) => {
       const entry = entryIn(roomId)
@@ -128,12 +114,14 @@ export const createCards = (chat: Pick<ChatApi, 'drafts' | 'linkPreviews'>, {isO
     /** What goes along with these words, as far as it's here by now. Nothing waits for it. */
     send: (roomId: string, body: string): OutgoingPreview | null | undefined => {
       const entry = entryIn(roomId)
-      if (!entry || !isOn() || chat.linkPreviews.linkIn(body) !== entry.link) return undefined
-      gone.set(roomId, {entry, body})
+      if (!entry || !isOn() || linkIn(body) !== entry.link) return undefined
+      leaving.set(roomId, {entry, body})
       const {link: url, title, description, address: picture, isOff} = entry
       if (isOff) return null
       return title || description || picture ? {url, title, description, picture} : undefined
     },
+    /** They got out. */
+    sent: (roomId: string) => void leaving.delete(roomId),
   }
 }
 export type Cards = ReturnType<typeof createCards>

@@ -1,6 +1,5 @@
 import {beforeEach, expect, it, vi} from 'vitest'
 import {createDevice} from '@/chat/drafts.testing'
-import {linkIn} from '@/chat/ownLinkPreviews'
 import {createCards, isComplete} from './cards'
 import type {Found} from './readLinks'
 import {SITES} from './sites'
@@ -19,7 +18,7 @@ beforeEach(() => {
 const open = () => {
   const asked: {address: string; tell: (found: Found) => void}[] = []
   const uploadPicture = vi.fn<(roomId: string, picture: Blob) => Promise<string>>(async () => 'mxc://achat.invalid/1')
-  const cards = createCards({drafts: device.reopen(), linkPreviews: {linkIn, uploadPicture}}, {isOn: () => isOn, look: async ({address}, tell) => void asked.push({address, tell})})
+  const cards = createCards({drafts: device.reopen(), linkPreviews: {uploadPicture}}, {isOn: () => isOn, look: async ({address}, tell) => void asked.push({address, tell})})
   const see = (text: string, room = ROOM) => cards.see(room, text, SITES)
   return {...cards, see, asked, uploadPicture}
 }
@@ -34,6 +33,10 @@ it.each([
   ['https://example.org/post', 'https://example.org/post ', true],
   ['https://example.org/post.', 'https://example.org/post. ', true],
   ['https://example.org/post', 'https://example.org/post.', false],
+  ['https://example.org/pos nice', 'https://example.org/post nice', false],
+  ['https://example.org/post nice', 'https://example.org/post nicer', true],
+  ['ok https://example.org/post nice', 'okay https://example.org/post nice', true],
+  ['ok https://example.org/post', 'okay https://example.org/post', false],
 ])('goes from %j to %j: %s', (before, now, is) => {
   expect(isComplete(before, now, LINK)).toBe(is)
 })
@@ -43,6 +46,32 @@ it('asks once for a link that’s complete, never for what’s being typed', () 
   const typed = `look ${LINK} and`
   for (let end = 1; end <= typed.length; end++) see(typed.slice(0, end))
   expect(asked.map(({address}) => address)).toEqual([LINK])
+})
+
+it('asks no sooner for one that’s typed in front of other words', () => {
+  const {see, asked} = open()
+  see('look  nice')
+  for (let end = 1; end <= LINK.length; end++) see(`look ${LINK.slice(0, end)} nice`)
+  expect(asked).toEqual([])
+  see(`look ${LINK} nicer`)
+  expect(asked.map(({address}) => address)).toEqual([LINK])
+})
+
+it('doesn’t take what somebody was writing for a whole link after a restart', () => {
+  const before = open()
+  for (let end = 1; end < LINK.length; end++) before.see(LINK.slice(0, end))
+  const {see, asked} = open()
+  see(LINK.slice(0, -1))
+  see(LINK)
+  expect(asked).toEqual([])
+  see(`${LINK} `)
+  expect(asked.map(({address}) => address)).toEqual([LINK])
+})
+
+it('asks for what was there from the start, such as from another app', () => {
+  const {see, asked} = open()
+  see(LINK)
+  expect(asked).toHaveLength(1)
 })
 
 it('shows what it learns, and sends it with its picture once that’s on the server', async () => {
@@ -104,15 +133,13 @@ it('is there again after achat was closed, without asking anew', async () => {
   await moment()
   const {see, asked, current, send, uploadPicture} = open()
   see(LINK)
-  expect(current(ROOM)).toMatchObject({link: LINK, title: 'A post', description: 'About it'})
-  expect(await current(ROOM)!.picture!.text()).toBe('small')
-  await moment()
-  expect([asked.length, uploadPicture.mock.calls.length, send(ROOM, LINK)?.picture]).toEqual([0, 1, 'mxc://achat.invalid/1'])
+  expect(current(ROOM)).toMatchObject({link: LINK, title: 'A post', description: 'About it', picture: null})
+  expect([asked.length, uploadPicture.mock.calls.length, send(ROOM, LINK)?.title]).toEqual([0, 0, 'A post'])
   see('')
   expect(device.reopen().saved('link-card').size).toBe(0)
 })
 
-it('comes back with words that didn’t get out', () => {
+it('comes back with words that didn’t get out, as it was', () => {
   const {see, asked, current, send, remove} = open()
   see(LINK)
   asked[0].tell(WORDS)
@@ -122,10 +149,48 @@ it('comes back with words that didn’t get out', () => {
   see(LINK)
   expect([current(ROOM)?.title, asked.length]).toEqual(['A post', 1])
   remove(ROOM)
+  see(`${LINK} `)
+  expect(current(ROOM)).toBeNull()
   send(ROOM, LINK)
   see('')
   see(LINK)
   expect([current(ROOM), send(ROOM, LINK)]).toEqual([null, null])
+})
+
+it('asks again for words that come back before anything was known', () => {
+  const {see, asked, send} = open()
+  see(LINK)
+  send(ROOM, LINK)
+  see('')
+  see(LINK)
+  expect(asked).toHaveLength(2)
+})
+
+it('begins anew once they got out', () => {
+  const {see, asked, send, sent, remove} = open()
+  const sendIt = () => {
+    send(ROOM, LINK)
+    see('')
+    sent(ROOM)
+  }
+  see(LINK)
+  sendIt() // before anything was known
+  see(LINK)
+  expect(asked).toHaveLength(2)
+  asked[1].tell(WORDS)
+  remove(ROOM)
+  sendIt()
+  see(`${LINK} is great`)
+  expect(asked).toHaveLength(3)
+  expect(send(ROOM, `${LINK} is great`)).toBeUndefined()
+})
+
+it('uploads no picture for a link that’s gone', () => {
+  const {see, asked, uploadPicture} = open()
+  see(LINK)
+  see('')
+  asked[0].tell(PICTURE)
+  expect(uploadPicture).not.toHaveBeenCalled()
 })
 
 it('does nothing once it’s turned off', () => {

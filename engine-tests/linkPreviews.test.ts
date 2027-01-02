@@ -1,4 +1,4 @@
-// The previews of links that came with messages: what the engine reads of them, and what it leaves to achat. How they look is in src/features/linkPreviews.test.tsx.
+// The previews of links that came with messages: what the engine reads of them, and what it leaves to achat. How they look is in src/features/linkPreviews/LinkCard.test.tsx.
 import {expect, it} from 'vitest'
 import {people, soon} from './achat.ts'
 import {decrypted, type EncryptedFile, eventsIn, uploadEncrypted} from './shared.ts'
@@ -59,19 +59,27 @@ it('sends one with its picture encrypted, which reads as it was written, and tel
   await unlock()
   await untilBobKnowsIt()
   const asked: string[] = []
-  phone.network.between = (request, send) => {
+  const upload = Promise.withResolvers<void>()
+  phone.network.between = async (request, send) => {
     asked.push(request.url)
+    if (/\/media\/.*upload/.test(request.url)) await upload.promise
     return send(request)
   }
-  const picture = await chat.linkPreviews.uploadPicture(room, new Blob(['small']))
+  let isThere = false
+  const uploading = chat.linkPreviews.uploadPicture(room, new Blob(['small'])).finally(() => { isThere = true })
+  await soon(() => expect(asked.some(url => /\/media\/.*upload/.test(url))).toBe(true))
+  await chat.sendText(room, {body: 'meanwhile'})
+  expect(isThere, 'not before it’s on the server, or Send would wait for it').toBe(false)
+  upload.resolve()
+  const picture = await uploading
   const body = `look at ${URL}, it’s good`
-  const preview = {url: chat.linkPreviews.linkIn(body)!, title: 'A post', description: 'About it'}
+  const preview = {url: URL, title: 'A post', description: 'About it'}
   await chat.sendText(room, {body, linkPreview: {...preview, picture}})
   await chat.sendText(room, {body: URL, linkPreview: {...preview, picture: 'mxc://achat.invalid/gone'}})
   await chat.sendText(room, {body: `${URL} alone`, linkPreview: null})
   await chat.sendText(room, {body: `${URL} plain`})
   const got = await soon(() => {
-    const contents = eventsIn(bob, room).map(event => event.getContent()).filter(({msgtype}) => msgtype === 'm.text')
+    const contents = eventsIn(bob, room).map(event => event.getContent()).filter(({msgtype, body}) => msgtype === 'm.text' && body !== 'meanwhile')
     expect(contents).toHaveLength(4)
     return contents
   })

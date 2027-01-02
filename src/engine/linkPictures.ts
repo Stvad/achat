@@ -7,33 +7,67 @@ const START = `mxc://${HERE}/`
 export const isLinkPicture = (address: string): boolean => address.startsWith(START)
 const ASKS = new RegExp(`/media/(?:v\\d+/|r0/)?(?:download|thumbnail)/${HERE.replace('.', '\\.')}/([^/?]+)`)
 
+const IS_UPLOAD = /\/media\/.*upload/
+/** After that, the message goes without the picture. */
+const UPLOADED_WITHIN_MS = 60_000
+
+interface Lent {
+  picture: Uint8Array<ArrayBuffer>
+  /** The engine has it. */
+  isTaken: boolean
+  uploaded: PromiseWithResolvers<void>
+}
+
 /**
  * The engine puts the picture of a link's preview into a message only from an address that it can load it from, and then encrypts it and uploads
  * it itself. A picture that achat has made has no address yet, and on the server it would be readable. So it gets one that leads nowhere, and the
  * engine's request for it is answered here. No such request goes out, also once the picture is gone.
  */
 export const answerForLinkPictures = (send: typeof fetch) => {
-  const pictures = new Map<string, Uint8Array<ArrayBuffer>>()
+  const lent = new Map<string, Lent>()
+  /** The engine doesn't say which picture it uploads, so this goes by the size, which encrypting doesn't change. */
+  const uploading = async (input: RequestInfo | URL, init?: RequestInit): Promise<Lent | undefined> => {
+    const waiting = [...lent.values()].filter(({isTaken}) => isTaken)
+    if (!waiting.length) return undefined
+    const {size} = await (input instanceof Request ? input.clone() : new Response(init?.body)).blob()
+    return waiting.find(({picture}) => picture.length === size)
+  }
   return {
     fetch: (async (input, init) => {
       const {href, pathname} = new URL(input instanceof Request ? input.url : input)
       const [, id] = ASKS.exec(pathname) ?? []
-      if (id === undefined) return send(input, init)
-      const picture = pictures.get(id)
-      const answer = picture ? new Response(picture, {headers: {'content-type': 'image/jpeg'}}) : Response.json({errcode: 'M_NOT_FOUND', error: 'It isn’t here'}, {status: 404})
+      if (id === undefined) {
+        const one = IS_UPLOAD.test(pathname) ? await uploading(input, init) : undefined
+        if (!one) return send(input, init)
+        try {
+          const answer = await send(input, init)
+          if (answer.ok) one.uploaded.resolve()
+          else one.uploaded.reject(new Error(`The server answered with ${answer.status}.`))
+          return answer
+        } catch (error) {
+          one.uploaded.reject(error)
+          throw error
+        }
+      }
+      const one = lent.get(id)
+      if (one) one.isTaken = true
+      const answer = one ? new Response(one.picture, {headers: {'content-type': 'image/jpeg'}}) : Response.json({errcode: 'M_NOT_FOUND', error: 'It isn’t here'}, {status: 404})
       return Object.defineProperty(answer, 'url', {value: href}) // the engine crashes without an address
     }) as typeof fetch,
-    /** Lends the picture to the engine until `whileThere` is done. What the engine has uploaded by then, it knows by this address. */
-    lend: async (picture: Uint8Array<ArrayBuffer>, whileThere: (address: string) => Promise<unknown>): Promise<string> => {
+    /** Gives the address by which the engine knows the picture, once it's on the server. Before, a message with it would wait for that. `prepare` only
+     *  has the engine begin. */
+    lend: async (picture: Uint8Array<ArrayBuffer>, prepare: (address: string) => Promise<unknown>): Promise<string> => {
       const id = crypto.randomUUID()
-      const address = START + id
-      pictures.set(id, picture)
+      const uploaded = Promise.withResolvers<void>()
+      lent.set(id, {picture, isTaken: false, uploaded})
+      const timer = setTimeout(() => uploaded.reject(new Error('The picture of a link took too long.')), UPLOADED_WITHIN_MS)
       try {
-        await whileThere(address)
+        await Promise.all([prepare(START + id), uploaded.promise])
       } finally {
-        pictures.delete(id)
+        clearTimeout(timer)
+        lent.delete(id)
       }
-      return address
+      return START + id
     },
   }
 }

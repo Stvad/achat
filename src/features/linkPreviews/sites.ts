@@ -2,7 +2,7 @@ import type {LinkSite} from '@/app/extensionPoints'
 import type {Asked} from './reader'
 
 const WORDS = {title: 'title', description: 'author_name', picture: 'thumbnail_url'}
-/** Sites whose pages no other page may read, but that answer questions about them. All were tried on 1 January 2027. More can be contributed
+/** Sites whose pages no other page may read, but that answer questions about them. More can be contributed
  *  (`linkSitesFacet`). */
 export const SITES: readonly LinkSite[] = [
   {id: 'youtube', pattern: /^https:\/\/(?:(?:www\.|m\.|music\.)?youtube\.com\/(?:watch\?|shorts\/|live\/|playlist\?)|youtu\.be\/[\w-])/, ask: 'https://www.youtube.com/oembed?format=json&url=$url', ...WORDS},

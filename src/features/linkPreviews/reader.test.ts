@@ -1,4 +1,5 @@
 import {expect, it, vi} from 'vitest'
+import {previewWords} from '@/chat/words'
 import {isPublic, readLink, type Asked, type Told} from './reader'
 
 const AT = 'https://example.org/post'
@@ -52,6 +53,14 @@ it('makes words short', async () => {
   expect((told[0] as {title: string}).title).toHaveLength(1000)
 })
 
+it('gives no half of an emoji to a message, which couldn’t be sent then', async () => {
+  const titles = [
+    (await read(world({[AT]: {body: '{"title": "cut \\ud83d"}', type: 'application/json'}}), {address: AT, fields: {title: 'title'}})).told[0],
+    (await read(world({[AT]: {body: `<meta property="og:title" content="Hi${' '.repeat(997)}😀">`}}))).told[0],
+  ].map(told => previewWords(told as {title: string; description: string}).title)
+  expect(titles).toEqual(['cut \uFFFD', 'Hi \uFFFD'])
+})
+
 it.each([
   ['it doesn’t answer', {}],
   ['it says no', {[AT]: {body: page('Not found'), status: 404}}],
@@ -84,7 +93,7 @@ it('reads only the beginning of a long page, and no picture that’s too large',
   expect(large.taken()).toBeLessThan(6_000_000)
 })
 
-it.each([['of too many pixels', png(40_000, 40_000)], ['that’s none', 'hello']])('doesn’t unpack a picture %s', async (_, body) => {
+it.each([['of too many pixels', png(5000, 5000)], ['that’s none', 'hello']])('doesn’t unpack a picture %s', async (_, body) => {
   draw.mockClear()
   expect((await read(world({[AT]: {body: page('A post', '/a.png')}, 'https://example.org/a.png': {body}}))).told).toEqual([{title: 'A post', description: ''}])
   expect(draw).not.toHaveBeenCalled()

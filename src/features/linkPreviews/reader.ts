@@ -7,13 +7,13 @@ export interface Asked {
   fields?: Partial<Record<keyof PageWords, string>>
 }
 /** The words first, and then the picture, if there is one. */
-export type Told = 'ready' | {title: string; description: string} | {picture: ArrayBuffer} | 'done'
+export type Told = {title: string; description: string} | {picture: ArrayBuffer} | 'done'
 
 /** Most say what's wanted in the first part. The rest isn't loaded. */
 const MOST_OF_PAGE = 600_000
 const MOST_OF_PICTURE = 5_000_000
-/** A small file can unpack into a picture that takes all memory there is. A phone's photo has up to 50 million. */
-const MOST_PIXELS = 50_000_000
+/** A small file can unpack into a picture that takes all memory there is: in Safari up to 16 bytes for each pixel. */
+const MOST_PIXELS = 16_000_000
 /** Far more than is shown, and than anybody would write. */
 const LONGEST = 1000
 /** Three times as wide as a card shows it, for sharp screens. */
@@ -40,7 +40,7 @@ const ask = async (address: string, load: typeof fetch): Promise<Response> => {
 /** At most so many bytes. What's longer is cut, or refused. */
 const bytesOf = async (answer: Response, most: number, isCut: boolean): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = answer.body!.getReader()
-  const pieces: Uint8Array[] = []
+  const pieces: Uint8Array<ArrayBuffer>[] = []
   let size = 0
   for (;;) {
     const {done, value} = await reader.read()
@@ -52,13 +52,7 @@ const bytesOf = async (answer: Response, most: number, isCut: boolean): Promise<
     if (!isCut) throw new Error('It’s too large.')
     break
   }
-  const all = new Uint8Array(size)
-  let at = 0
-  for (const piece of pieces) {
-    all.set(piece, at)
-    at += piece.length
-  }
-  return all
+  return new Uint8Array(await new Blob(pieces).arrayBuffer())
 }
 
 const textOf = (bytes: Uint8Array<ArrayBuffer>, contentType: string): string => {
@@ -78,12 +72,13 @@ const at = (value: unknown, path: string | undefined): string => {
 
 const wordsOf = async ({address, fields}: Asked, load: typeof fetch): Promise<PageWords> => {
   const answer = await ask(address, load)
+  if (fields) {
+    const said = JSON.parse(new TextDecoder().decode(await bytesOf(answer, MOST_OF_PAGE, false))) as unknown
+    return {title: at(said, fields.title), description: at(said, fields.description), picture: at(said, fields.picture) || null}
+  }
   const type = answer.headers.get('content-type') ?? ''
-  if (!fields && !/^(text\/html|application\/xhtml\+xml)\b/i.test(type)) throw new Error('It’s no page.')
-  const text = textOf(await bytesOf(answer, MOST_OF_PAGE, !fields), fields ? 'charset=utf-8' : type)
-  if (!fields) return readPage(text, answer.url)
-  const said = JSON.parse(text) as unknown
-  return {title: at(said, fields.title), description: at(said, fields.description), picture: at(said, fields.picture) || null}
+  if (!/^(text\/html|application\/xhtml\+xml)\b/i.test(type)) throw new Error('It’s no page.')
+  return readPage(textOf(await bytesOf(answer, MOST_OF_PAGE, true), type), answer.url)
 }
 
 /** Drawn again, so that it's small, and nothing but a picture. On white, because JPEG has no see-through parts. */

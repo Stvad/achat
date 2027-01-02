@@ -11,7 +11,7 @@ Everything in achat that lives in memory was looked through. This is what holds 
 | What | Kept | What brings it back |
 |---|---|---|
 | Text, and whom it mentions | Yes, with every letter | Opening the room. The room list shows "Draft:" |
-| The card for a link in the text, or that somebody took it away | Yes, without a picture that's very large | The same. The site isn't asked again |
+| The card for a link in the text, or that somebody took it away | Yes, without its picture | The same. The site isn't asked again |
 | The message being answered or changed, and the draft beside it | Yes | The same |
 | Text between pressing Send and the engine having it | Yes | It's in the text box again. If it had got out after all, it's there twice |
 | Photos and files that were picked, and their caption, which starts with what was in the text box | Yes, a moment later | Opening the room shows them, ready to send |

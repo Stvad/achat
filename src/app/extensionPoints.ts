@@ -375,8 +375,11 @@ export const beforeSendingFacet = Object.assign(listFacet<BeforeSending>('before
 export interface SentAlong {
   id: string
   add(body: string, at: TextBox): Pick<OutgoingText, 'linkPreview'>
+  /** The last text got out. If it doesn't, its words come back into the box. */
+  sent(at: TextBox): void
 }
-export const sentAlongFacet = listFacet<SentAlong>('sent-along', 'none', {add: asks(value => value as ReturnType<SentAlong['add']>, {})})
+const ours: Check<never> = value => value as never
+export const sentAlongFacet = listFacet<SentAlong>('sent-along', 'none', {add: ours, sent: ours})
 
 /** A site that answers questions about its pages with JSON, for the previews of links that one sends. achat reads the page itself of any other, if the
  *  site lets other pages do that, and most don't. The answer has to allow it, too (CORS). */

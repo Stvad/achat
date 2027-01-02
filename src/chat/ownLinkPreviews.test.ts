@@ -1,5 +1,6 @@
 import {expect, it} from 'vitest'
-import {linkIn, previewParams} from './ownLinkPreviews'
+import {previewParams} from './ownLinkPreviews'
+import {linkIn} from './words'
 
 it.each([
   ['look: https://example.org/a.', 'https://example.org/a'],
@@ -11,6 +12,8 @@ it.each([
   ['hi https://matrix.to/#/@bea:x https://two.example', 'https://two.example'],
   ['`https://one.example` https://two.example', 'https://two.example'],
   ['```\nhttps://one.example\n```', null],
+  ['> https://one.example\nhttps://two.example', 'https://two.example'],
+  [' > see https://one.example', null],
   ['http://example.org and example.org', null],
   ['https:// https://?', null],
   ['no link', null],

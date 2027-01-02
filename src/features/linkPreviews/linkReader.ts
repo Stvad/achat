@@ -6,4 +6,3 @@ const tell = (told: Told) => postMessage(told, {transfer: typeof told === 'objec
 onmessage = ({data}: MessageEvent<Asked>) => {
   readLink(data, tell).catch(() => {}).finally(() => tell('done')) // without a word: the link stays as it is
 }
-tell('ready')

@@ -161,20 +161,10 @@ const run = async () => {
     const {status, headers} = await fetch(url + path, {headers: {'sec-fetch-mode': 'navigate'}})
     assert.deepEqual([path, status, headers.get('cache-control')], [path, 404, 'no-store'])
   }
-  const speechWorkers = readdirSync('dist/assets').filter(name => /^(worker-entry|streaming-decoder)/.test(name))
-  assert.equal(speechWorkers.length, 2, 'the rules in public/_headers go by these names')
-  for (const name of speechWorkers) {
-    const policy = (await fetch(`${url}/assets/${name}`)).headers.get('content-security-policy')
-    assert.match(policy, /default-src 'none'.*, connect-src 'self'$/, `${name} must reach nothing but this address`)
-  }
-  for (const start of ['smallerWorker-', 'colourWorker-']) {
-    const found = readdirSync('dist/assets').filter(name => name.startsWith(start))
-    assert.equal(found.length, 1, `and so does the one for ${start}`)
-    assert.match((await fetch(`${url}/assets/${found[0]}`)).headers.get('content-security-policy'), /, connect-src 'none'$/)
-  }
-  // That a looser rule for one file leaves all others as they are, on Cloudflare's own software.
   const names = readdirSync('dist/assets')
-  assert.equal(names.filter(name => name.startsWith('linkReader-')).length, 1, 'the rule in public/_headers goes by this name')
+  for (const start of ['worker-entry-', 'streaming-decoder.worker-', 'smallerWorker-', 'colourWorker-', 'linkReader-'])
+    assert.equal(names.filter(name => name.startsWith(start)).length, 1, `a rule in public/_headers goes by ${start}`)
+  // Which policies those are is in scripts/headers.test.mjs. This is how Cloudflare's own software adds them up.
   for (const path of ['/', '/sw.js', ...names.filter(name => /\.js$/.test(name)).map(name => `/assets/${name}`)]) {
     assert.equal((await fetch(url + path)).headers.get('content-security-policy'), headersFor(path)['content-security-policy'], path)
   }

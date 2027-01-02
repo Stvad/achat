@@ -13,10 +13,8 @@ const start = () => {
   return {work, told, say, isOver: async () => { await Promise.resolve(); return isOver }}
 }
 
-it('asks once the worker is there, passes on what it says, and ends it', async () => {
+it('asks the worker, passes on what it says, and ends it', async () => {
   const {work, told, say, isOver} = start()
-  expect(work.postMessage).not.toHaveBeenCalled()
-  say('ready')
   expect(work.postMessage).toHaveBeenCalledExactlyOnceWith({address: 'https://example.org/'})
   say({title: 'A post', description: ''})
   say({title: 5, description: ''})

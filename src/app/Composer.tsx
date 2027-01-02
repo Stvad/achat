@@ -88,7 +88,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
       const body = instead !== null && !asTyped && now.body === typed ? instead : now.body
       const outgoing = Object.assign({...now, body}, ...(isChange ? [] : along.map(one => one.add(body, {roomId, chat})))) as OutgoingText
       return about ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat) : chat.sendText(roomId, outgoing)
-    }).catch(error => {
+    }).then(() => along.forEach(one => one.sent({roomId, chat})), error => {
       const isBack = composers.read(roomId).text.includes(typed)
       setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text ${isBack ? 'is back in the box' : 'comes back once what’s in the box is sent or cancelled'}.`)
     })

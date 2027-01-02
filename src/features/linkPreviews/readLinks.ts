@@ -25,9 +25,9 @@ export const readLink = (asked: Asked, tell: (found: Found) => void, start: () =
   const timer = setTimeout(end, MOST_MS)
   work.onerror = end
   work.onmessage = ({data: told}: MessageEvent<Told>) => {
-    if (told === 'ready') work.postMessage(asked)
-    else if (told === 'done') end()
+    if (told === 'done') end()
     else if ('picture' in told) tell({picture: new Blob([told.picture], {type: 'image/jpeg'})})
     else if (isText(told.title) && isText(told.description)) tell({words: {title: told.title, description: told.description}})
   }
+  work.postMessage(asked)
 })

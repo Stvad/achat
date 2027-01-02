@@ -60,10 +60,7 @@ const Setting = () => {
 export const linkPreviewsFeature = [
   messageExtrasFacet.of({id: 'link-previews', place: 'bottom', Component: LinkCards}),
   roomStatusFacet.of({id: 'link-preview', Component: Above}),
-  sentAlongFacet.of({id: 'link-preview', add: (body, {roomId, chat}) => {
-    const linkPreview = cardsOf(chat).send(roomId, body)
-    return linkPreview === undefined ? {} : {linkPreview}
-  }}),
+  sentAlongFacet.of({id: 'link-preview', add: (body, {roomId, chat}) => ({linkPreview: cardsOf(chat).send(roomId, body)}), sent: ({roomId, chat}) => cardsOf(chat).sent(roomId)}),
   ...SITES.map(site => linkSitesFacet.of(site)),
   settingsFacet.of({id: 'link-previews', Component: Setting}),
 ]
