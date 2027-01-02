@@ -17,7 +17,7 @@ import {createExtensions} from './running'
 
 const LIST = 'dev.achat.extensions'
 const step = fc.record({
-  act: fc.constantFrom('put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'hear', 'hear', 'hear', 'wait', 'wait', 'refuse', 'yes', 'yes', 'no', 'no', 'new version'),
+  act: fc.constantFrom('put', 'put', 'on', 'off', 'off', 'remove', 'rooms', 'hear', 'hear', 'hear', 'wait', 'wait', 'refuse', 'yes', 'yes', 'no', 'no', 'new version', 'keep'),
   device: fc.nat(1), id: fc.constantFrom('one', 'two'), source: fc.constantFrom('a', 'b', 'c'), count: fc.integer({min: 1, max: 4}),
 })
 const ROOM = '!a:x'
@@ -84,7 +84,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     enter()
     for (const {act, device, id: ofOwn, source, count} of steps) {
       const {own, extensions, hear} = devices[device]
-      const id = act === 'yes' || act === 'no' ? `${ROOM} poll` : ofOwn
+      const id = ['yes', 'no', 'keep'].includes(act) ? `${ROOM} poll` : ofOwn
       const before = own.whole().find(each => each.id === id)?.hash
       const shown = own.list().find(each => each.id === id)
       if (act === 'hear') hear(count)
@@ -95,7 +95,10 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
         enter()
       } else if (act === 'yes') await extensions.turnOn(ROOM, carried(), `$${version}`)
       else if (act === 'no') extensions.turnOff(ROOM, carried())
-      else if (act === 'put') await own.put({name: source, source, rooms: null}, id)
+      else if (act === 'keep') {
+        if (extensions.state(ROOM, carried()).kind !== 'changed' || !own.ofRooms.on().length) continue
+        try { own.ofRooms.keep(ROOM, carried()) } catch { continue } // what came in an older list doesn't run before they've looked at it
+      } else if (act === 'put') await own.put({name: source, source, rooms: null}, id)
       else if (!shown) continue
       else if (act === 'on') own.turnOn(shown, shown.hash)
       else if (act === 'off') own.turnOff(id)
@@ -105,7 +108,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       if (act === 'put' || act === 'yes') record.say(device, id, {isOn: true, hash: await hashOf(act === 'put' ? source : `$${version}`)})
       else if (act === 'on') record.say(device, id, {isOn: true})
       // Where it counts is changed together with the code, and of two such changes at once only one stays.
-      else if (act === 'rooms') record.say(device, id, {hash: now})
+      else if (act === 'rooms' || act === 'keep') record.say(device, id, {hash: now})
       else if (act === 'off' || act === 'remove' || act === 'no') record.say(device, id, now && now === before ? {isOn: false} : {isOn: false, hash: now})
     }
     refuses = false
@@ -118,13 +121,14 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
       quiet = saved.length === before ? quiet + 1 : 0
     }
     expect(quiet, 'quiet at last').toBe(4)
-    const known = (own: typeof phone.own) => own.whole().map(({id, hash, rooms, removed, offs}) => JSON.stringify([id, hash, rooms, removed, isOn({offs})])).sort()
+    const known = (own: typeof phone.own) => own.whole().map(({id, hash, rooms, removed, offs, kept}) => JSON.stringify([id, hash, rooms, removed, isOn({offs}), kept])).sort()
     const last = phone.own.whole().find(({id}) => id === `${ROOM} poll`)
-    const expected = !last ? 'new' : last.carried!.eventId !== carried().eventId ? 'changed' : isOn(last) && last.hash ? 'failed' : 'off' // its code does nothing
+    const expected = !last ? 'new' : last.carried!.eventId !== carried().eventId ? last.kept === carried().eventId && isOn(last) && last.hash ? 'kept' : 'changed' : isOn(last) && last.hash ? 'failed' : 'off' // its code does nothing
     for (const {own, extensions} of devices) {
       // A yes that comes in an older list has to be asked about: the server could have made that up from old ones.
-      const {kind} = extensions.state(ROOM, carried())
-      if (!(expected === 'failed' && kind === 'new')) expect(kind).toBe(expected)
+      const state = extensions.state(ROOM, carried())
+      const waits = ('theirs' in state ? state.theirs : state).kind === 'new'
+      if (!(['failed', 'kept'].includes(expected) && waits)) expect(state.kind).toBe(expected)
       expect(known(own), 'the same on both').toEqual(known(phone.own))
       for (const id of record.ids()) {
         const one = own.whole().find(each => each.id === id)!

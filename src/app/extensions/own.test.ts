@@ -498,8 +498,14 @@ it('doesn’t even start the conversation’s one while the person’s own of th
   await settle()
   expect([page.extensions.state(there, twin).kind, page.extensions.hasRun(there, twin)]).toEqual(['own', false])
   expect([page.own.ofRooms.worksAs(there, twin), page.own.ofRooms.alsoIn('mine')]).toEqual(['mine', [there]])
-  page.extensions.follow(there, [{...twin, eventId: '$newer'}])
+  page.extensions.follow(there, [])
   expect(page.own.ofRooms.alsoIn('mine'), 'it wouldn’t go on').toEqual([])
+  account.server.replaced.set(there, ['twin'])
+  expect(page.own.ofRooms.alsoIn('mine'), 'it’s only getting another version').toEqual([there])
+  account.server.replaced.clear()
+  const newer = {...twin, eventId: '$newer'}
+  page.extensions.follow(there, [newer])
+  expect([page.own.ofRooms.worksAs(there, newer), page.own.ofRooms.alsoIn('mine')], 'the version that they have there goes on').toEqual(['mine', [there]])
   page.extensions.follow(there, [twin])
   page.extensions.turnOff(there, twin)
   expect(page.own.ofRooms.alsoIn('mine')).toEqual([])
@@ -542,17 +548,14 @@ it('moves one of the person’s own into a conversation in one step, on every de
   expect([there.own.list(), there.runs(ROOM), there.runs(OTHER)]).toEqual([[], ['code'], []])
 })
 
-it('ends what a conversation no longer has, or has another version of, also while another one is open', async () => {
+it('ends what a conversation no longer has, also while another one is open, and goes on with theirs while it has another version', async () => {
   const {page} = await turnedOn()
   await enter(page)
   expect(page.runs(ROOM)).toEqual(['code', 'first'])
   const {carried} = account.server
   carried.set(ROOM, [one('$2')])
   await account.tell()
-  expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'changed'])
-  carried.set(ROOM, [one()])
-  await account.tell()
-  expect(page.runs(ROOM)).toEqual(['code', 'first'])
+  expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2'))]).toEqual([['code', 'first'], {kind: 'changed', theirs: {kind: 'on', problems: []}}])
   carried.set(ROOM, [])
   await account.tell()
   expect(page.runs(ROOM)).toEqual(['code'])
@@ -720,14 +723,230 @@ describe('one that its conversation doesn’t have any more, because somebody re
 it('asks on every device about a new version, until one of them has the answer', async () => {
   const {phone, page} = await turnedOn()
   await enter(page, '$2')
-  expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2')).kind]).toEqual([['code'], 'changed'])
+  expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2')).kind]).toEqual([['code', 'first'], 'changed'])
   await page.extensions.turnOn(ROOM, one('$2'), 'second')
   await settle()
   const there = await phone.open()
   await enter(there, '$2')
   expect(there.runs(ROOM)).toEqual(['code', 'second'])
   await enter(there, '$1')
-  expect([there.runs(ROOM), there.extensions.state(ROOM, one()).kind], 'when the server brings the old one back').toEqual([['code'], 'changed'])
+  expect([there.runs(ROOM), there.extensions.state(ROOM, one()).kind], 'when the server brings the old one back').toEqual([['code', 'second'], 'changed'])
+})
+
+describe('the version that they have, while the conversation has another one', () => {
+  const kind = (page: Page, eventId = '$2') => page.extensions.state(ROOM, one(eventId)).kind
+  const keep = (page: Page, eventId = '$2') => page.own.ofRooms.keep(ROOM, one(eventId))
+  const ofRoom = (page: Page) => page.own.whole().find(({carried}) => carried)!
+
+  it('goes on over a start until it’s removed there, and nothing of the other one runs', async () => {
+    const {phone, page} = await turnedOn()
+    await enter(page, '$2')
+    account.server.inRoom.delete('$1') // the device has its own copy
+    const there = await phone.open()
+    await enter(there, '$2')
+    expect([there.runs(ROOM), there.runs(OTHER), kind(there), phone.ran.has('second')]).toEqual([['code', 'first'], ['code'], 'changed', false])
+    there.extensions.follow(ROOM, [])
+    await settle()
+    expect(there.runs(ROOM)).toEqual(['code'])
+    there.extensions.follow(ROOM, [{...one('$2'), id: 'another'}])
+    await settle()
+    expect([there.runs(ROOM), there.extensions.state(ROOM, {...one('$2'), id: 'another'}).kind]).toEqual([['code'], 'new'])
+  })
+
+  it('goes on without a start of its own while it isn’t known yet which one that is, and stops if it’s removed after all', async () => {
+    const {phone} = await turnedOn()
+    const page = await phone.open()
+    await enter(page)
+    const {carried, replaced} = account.server
+    const begun = vi.spyOn(page.extensions.layers, 'drop')
+    replaced.set(ROOM, ['poll'])
+    carried.set(ROOM, [])
+    await account.tell()
+    expect(page.runs(ROOM)).toEqual(['code', 'first'])
+    replaced.clear()
+    carried.set(ROOM, [one('$2')])
+    await account.tell()
+    expect([page.runs(ROOM), begun.mock.calls]).toEqual([['code', 'first'], []])
+    replaced.set(ROOM, ['poll'])
+    carried.set(ROOM, [])
+    await account.tell()
+    replaced.clear()
+    carried.set(ROOM, [])
+    await account.tell()
+    expect(page.runs(ROOM)).toEqual(['code'])
+  })
+
+  it('doesn’t hold up the next one that they took elsewhere while its own code is still on the way', async () => {
+    const {page} = await turnedOn()
+    const first = Promise.withResolvers<never>()
+    const load = vi.spyOn(account.chat.roomExtensions, 'load').mockReturnValueOnce(first.promise)
+    page.extensions.follow(ROOM, [one('$2')])
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce())
+    const list = account.server.lists.at(-1)!
+    const hash = await hashOf('second')
+    account.server.lists.push({...list, revision: list.revision + 1, items: list.items.map(each => (each.carried ? {...each, hash, carried: {...each.carried, eventId: '$2'}, changes: each.changes + 1} : each))})
+    const told = account.tell() // which also waits for the first
+    await vi.waitFor(() => expect(page.runs(ROOM)).toEqual(['code', 'second']))
+    first.reject(new Error('too late'))
+    await told
+  })
+
+  it.each(['$1', '$2'])('doesn’t run once they’ve turned it off while the conversation has %s, whichever version it gets then', async eventId => {
+    const {phone, page} = await turnedOn()
+    await enter(page, eventId)
+    page.extensions.turnOff(ROOM, one(eventId))
+    await settle()
+    const there = await phone.open()
+    for (const next of ['$1', '$2', '$3', '$1']) {
+      await enter(there, next)
+      expect(there.runs(ROOM), next).toEqual(['code'])
+    }
+  })
+
+  it('doesn’t start where achat got stuck in it, and “keep” counts only where it’s on', async () => {
+    const {phone} = await turnedOn()
+    const stuck = await phone.open({stuckIn: `own ${ROOM} poll`})
+    await enter(stuck, '$2')
+    expect([stuck.runs(ROOM), stuck.extensions.state(ROOM, one('$2'))]).toEqual([['code'], {kind: 'changed', theirs: {kind: 'stuck'}}])
+    expect(() => keep(stuck)).toThrow('changed meanwhile')
+    const {phone: another} = await turnedOn()
+    const page = await another.open()
+    await enter(page, '$2')
+    keep(page)
+    const later = await another.open({stuckIn: `own ${ROOM} poll`})
+    await enter(later, '$2')
+    expect(kind(later), 'it has none to go on with').toBe('changed')
+  })
+
+  it('isn’t asked about again on any device once they keep theirs, until there’s yet another one', async () => {
+    const {phone, page} = await turnedOn()
+    await enter(page, '$2')
+    const {changes} = ofRoom(page)
+    keep(page)
+    expect(ofRoom(page).changes, 'or a device that doesn’t know of it could take it away again').toBeGreaterThan(changes)
+    await settle()
+    for (const open of [async () => page, () => phone.open()]) {
+      const each = await open()
+      await enter(each, '$2')
+      expect([each.runs(ROOM), each.extensions.state(ROOM, one('$2'))]).toEqual([['code', 'first'], {kind: 'kept', theirs: {kind: 'on', problems: []}}])
+    }
+    const there = await phone.open()
+    await enter(there, '$3')
+    expect([there.runs(ROOM), kind(there, '$3')]).toEqual([['code', 'first'], 'changed'])
+    await enter(there, '$1')
+    expect(kind(there, '$1')).toBe('on')
+  })
+
+  it('makes way for the other one after all with a yes, and with an off nothing is kept', async () => {
+    const {page} = await turnedOn()
+    await enter(page, '$2')
+    keep(page)
+    await page.extensions.turnOn(ROOM, one('$2'), 'second')
+    await settle()
+    expect([page.runs(ROOM), kind(page), ofRoom(page).kept]).toEqual([['code', 'second'], 'on', undefined])
+    await enter(page, '$1')
+    keep(page, '$1')
+    await page.extensions.turnOn(ROOM, one('$2'), 'second')
+    await settle()
+    expect([kind(page, '$1'), account.server.lists.at(-1)!.items.some(({kept}) => kept)], 'the same yes once more').toEqual(['changed', false])
+    keep(page, '$1')
+    const {changes} = ofRoom(page)
+    page.extensions.turnOff(ROOM, one('$1'))
+    await settle()
+    expect([page.runs(ROOM), kind(page, '$1'), ofRoom(page).kept, ofRoom(page).changes]).toEqual([['code'], 'off', undefined, changes + 1])
+    expect(account.server.lists.at(-1)!.items.some(({kept}) => kept)).toBe(false)
+  })
+
+  it('is no longer kept once it goes off because their own of the same code gets another version', async () => {
+    const {page} = await turnedOn()
+    await enter(page, '$2')
+    await page.own.put(put('first'), 'mine')
+    await settle()
+    expect(page.extensions.state(ROOM, one('$2'))).toEqual({kind: 'changed', theirs: {kind: 'own'}})
+    keep(page)
+    const {changes} = ofRoom(page)
+    await page.own.put(put('newer'), 'mine')
+    await settle()
+    expect([page.runs(ROOM), page.extensions.state(ROOM, one('$2'))]).toEqual([['code', 'newer'], {kind: 'changed', theirs: {kind: 'off'}}])
+    expect([ofRoom(page).kept, ofRoom(page).changes, account.server.lists.at(-1)!.items.some(({kept}) => kept)]).toEqual([undefined, changes + 1, false])
+  })
+
+  it('isn’t kept over one that they weren’t shown, or that they have already, or if theirs is off', async () => {
+    const {page} = await turnedOn()
+    expect(() => keep(page), 'not opened').toThrow('changed meanwhile')
+    await enter(page)
+    expect(() => keep(page, '$1'), 'the one that they have').toThrow('changed meanwhile')
+    await enter(page, '$3')
+    expect(() => keep(page), 'an older one by now').toThrow('changed meanwhile')
+    await enter(page, '$2')
+    page.extensions.turnOff(ROOM, one('$2'))
+    await enter(page, '$3')
+    expect(() => keep(page, '$3'), 'off').toThrow('changed meanwhile')
+    expect(ofRoom(page).kept).toBeUndefined()
+  })
+
+  it('isn’t said to be kept if that couldn’t be saved', async () => {
+    const {page} = await turnedOn()
+    await enter(page, '$2')
+    vi.stubGlobal('localStorage', {getItem: () => null, removeItem: () => {}, setItem: () => { throw new Error('full') }})
+    expect(() => keep(page)).toThrow('full')
+    expect([kind(page), page.runs(ROOM)]).toEqual(['changed', ['code', 'first']])
+  })
+
+  it('goes on on both devices in the end if one keeps it and the other takes the new one, each without a connection', async () => {
+    const {phone, tablet} = await turnedOn()
+    for (const device of [phone, tablet]) {
+      const page = await device.open()
+      await enter(page, '$2')
+      account.server.online = false
+      if (device === phone) keep(page)
+      else await page.extensions.turnOn(ROOM, one('$2'), 'second')
+      await settle()
+      account.close()
+      account.server.online = true
+    }
+    const says = []
+    for (const device of [phone, tablet, phone, tablet, phone]) {
+      const page = await device.open()
+      await enter(page, '$2')
+      says.push(JSON.stringify([page.runs(ROOM), kind(page), ofRoom(page).hash, page.own.isUntold()]))
+    }
+    expect([...new Set(says.slice(-3))]).toEqual([JSON.stringify([['code', 'first'], 'kept', await hashOf('first'), false])])
+  })
+
+  it('is asked about once more, and nothing worse, if an older achat changed the list and dropped that they keep theirs', async () => {
+    const {phone, page} = await turnedOn()
+    await enter(page, '$2')
+    keep(page)
+    await settle()
+    account.close()
+    const {id, revision, items} = account.server.lists.at(-1)!
+    const without = (more: number) => items.map(each => ({...each, kept: undefined, changes: each.changes + (each.carried ? more : 0)}))
+    account.server.lists.push({id, revision: revision + 1, items: without(0)})
+    const there = await phone.open()
+    await enter(there, '$2')
+    expect([there.runs(ROOM), kind(there)]).toEqual([['code', 'first'], 'changed'])
+    const again = account.server.lists.at(-1)!
+    account.server.lists.push({...again, revision: again.revision + 1, items: without(1)})
+    await account.tell()
+    expect([there.runs(ROOM), kind(there)]).toEqual([['code', 'first'], 'changed'])
+    keep(there)
+    expect(kind(there)).toBe('kept')
+  })
+
+  it('goes on answering by itself where they allowed that, and the other one doesn’t', async () => {
+    const {page} = await turnedOn()
+    await enter(page)
+    const id = page.own.ofRooms.idOf(ROOM, one())
+    page.own.answers.allow(id, ROOM, {hash: await hashOf('first'), name: 'Away', isOpen: false})
+    const may = () => page.own.answers.as(`own ${id}`, ROOM)
+    await enter(page, '$2')
+    expect(may()).toBe('Away')
+    keep(page)
+    expect(may()).toBe('Away')
+    await page.extensions.turnOn(ROOM, one('$2'), 'second')
+    expect(may()).toBeNull()
+  })
 })
 
 it('runs no other code than what was turned on, whatever the server has for it', async () => {
@@ -1210,7 +1429,7 @@ describe('the version before', () => {
   })
 })
 
-it('gives what they had on in a conversation until it got another version, for comparing, and nothing that was off', async () => {
+it('gives what they have on in a conversation while it has another version, for comparing, and nothing that was off', async () => {
   const [first, second] = ['$1', '$2'].map(eventId => ({id: 'x', eventId, addedBy: '@ann:x'}))
   const {own} = await account.createDevice().open()
   own.ofRooms.run(ROOM, [first])
@@ -1355,7 +1574,7 @@ describe('new versions in a conversation that needn’t ask', () => {
     page.own.ofRooms.taking.stop(ROOM, version(2))
     expect([news(page).length, page.own.previous(page.own.ofRooms.idOf(ROOM, version(2)))?.hash]).toEqual([1, await hashOf(code(1))])
     await enter(page, 3)
-    expect([page.runs(ROOM), state(page, 3), people(page, 3), device.ran.has(code(3))]).toEqual([[], 'changed', null, false])
+    expect([page.runs(ROOM), state(page, 3), people(page, 3), device.ran.has(code(3))]).toEqual([[code(2)], 'changed', null, false])
   })
 
   it('ask if it isn’t certain, and look at each only once', async () => {
@@ -1367,6 +1586,149 @@ describe('new versions in a conversation that needn’t ask', () => {
     const {length} = load.mock.calls
     await enter(page, 2)
     expect(load).toHaveBeenCalledTimes(length)
+  })
+
+  it('have to ask once the person keeps theirs, also the one after that', async () => {
+    const {page, device} = await taking()
+    account.server.about.set('$2', {...account.server.about.get('$2'), trustIssue: {text: 'Not sure', level: 'warning'}})
+    await enter(page, 2)
+    expect([state(page, 2), people(page, 2)]).toEqual(['changed', ['@bob:x']])
+    page.own.ofRooms.keep(ROOM, version(2))
+    expect([state(page, 2), people(page, 2)]).toEqual(['kept', null])
+    await settle()
+    expect(account.server.lists.at(-1)!.items[0].takes, 'also for an older achat').toBeUndefined()
+    await enter(page, 3)
+    expect([state(page, 3), page.runs(ROOM), device.ran.has(code(3))]).toEqual(['changed', [code(1)], false])
+  })
+
+  it('end on another device that made that choice before it heard that they keep theirs', async () => {
+    const {phone, tablet} = await both()
+    const there = await tablet.open()
+    there.own.ofRooms.taking.stop(ROOM, version(1))
+    await settle()
+    const before = account.server.lists.at(-1)
+    await enter(there, 2)
+    there.own.ofRooms.keep(ROOM, version(2))
+    await settle()
+    const kept = account.server.lists.at(-1)
+    account.server.shows = before
+    const page = await phone.open()
+    await enter(page, 1)
+    await allow(page)
+    account.server.online = false
+    account.server.shows = undefined
+    account.server.lists.push(kept!)
+    await settle()
+    account.server.online = true
+    await account.tell()
+    await enter(page, 2)
+    expect([people(page, 2), page.runs(ROOM), phone.ran.has(code(2))]).toEqual([null, [code(1)], false])
+  })
+
+  describe('that came to one device while the person, who couldn’t know, kept theirs on another', () => {
+    /** The phone says no to $2 without a connection, and the tablet takes these by itself. With `isLater` it tells the account only after the phone has. */
+    const meeting = async (ns: readonly number[], {isLater = false, onTablet = () => {}}: {isLater?: boolean; onTablet?: (page: Page) => void} = {}) => {
+      const {phone, tablet} = await both()
+      await offline(async () => {
+        const page = await phone.open()
+        await enter(page, 2)
+        page.own.ofRooms.keep(ROOM, version(2))
+      })
+      const {update} = account.chat.ownExtensions
+      const telling = vi.spyOn(account.chat.ownExtensions, 'update')
+      if (isLater) telling.mockImplementation(make => update(now => {
+        if (make(now)) throw new Error('The connection was lost.')
+        return null
+      }))
+      const page = await tablet.open()
+      for (const n of ns) await enter(page, n)
+      expect([page.runs(ROOM), page.own.isUntold()]).toEqual([[code(ns.at(-1)!)], isLater])
+      onTablet(page)
+      await settle()
+      account.close()
+      telling.mockRestore()
+      return {phone, tablet, devices: [phone, tablet, phone]}
+    }
+
+    it.each([
+      ['took the one that they said no to', [2], false], ['took that one and the next', [2, 3], false],
+      ['took the one that they said no to, and tells of it later', [2], true], ['took that one and the next, and tells of it later', [2, 3], true],
+    ])('give way to theirs on both, if the other one %s', async (_, ns, isLater) => {
+      const {phone, devices} = await meeting(ns, {isLater})
+      const last = ns.at(-1)!
+      for (const device of devices) {
+        const page = await device.open()
+        await enter(page, last)
+        expect([page.runs(ROOM), page.own.ofRooms.state(ROOM, version(last)), people(page, last)]).toEqual([[code(1)], {kind: last === 2 ? 'kept' : 'changed', theirs: {kind: 'on', problems: []}}, null])
+      }
+      for (const device of devices.slice(1)) {
+        const page = await device.open()
+        await enter(page, last)
+        expect(news(page), 'its code ran, so that’s still told').toMatchObject([{came: await came(...ns), known: await hashOf(code(1)), hash: await hashOf(code(1)), isUntold: false, isOn: true, isWaiting: false}])
+        expect(await page.own.ofRooms.agreedBefore(ROOM, version(last)), 'they have what they know').toMatchObject({eventId: '$1', source: code(1), isLast: true})
+        expect(page.own.isUntold()).toBe(false)
+      }
+      expect(ns.some(n => phone.ran.has(code(n)))).toBe(false)
+    })
+
+    it('have the code of theirs fetched again where it’s gone', async () => {
+      const {tablet, devices} = await meeting([2], {onTablet: told})
+      expect([...tablet.kept.values()]).toEqual([code(2)])
+      for (const device of devices) {
+        const page = await device.open()
+        await enter(page, 2)
+        expect([page.runs(ROOM), state(page, 2), news(page)]).toEqual([[code(1)], 'kept', []])
+      }
+      expect([...tablet.kept.values()]).toEqual([code(1)])
+    })
+
+    it('give way also if that were as many as can come, each with a file of its own', async () => {
+      const long = (n: number) => `${code(n)}\n//${'x'.repeat(50_000)}`
+      for (let n = 1; n <= 12; n++) {
+        account.server.inRoom.set(`$${n}`, long(n))
+        if (n > 1) account.server.about.set(`$${n}`, {after: `version $${n - 1}`, afterId: `$${n - 1}`})
+      }
+      const [phone, tablet] = [account.createDevice(), account.createDevice()]
+      const fails = vi.spyOn(account.chat.ownExtensions, 'save').mockRejectedValue(new Error('The connection was lost.')) // so the tablet does that
+      let page = await phone.open()
+      await enter(page, 1)
+      await page.own.ofRooms.turnOn(ROOM, version(1), long(1), {version: 'version $1'})
+      await page.own.ofRooms.taking.allow(ROOM, version(1), {source: long(1), version: 'version $1', people: ['@bob:x']})
+      await settle()
+      const changes = ({own}: Page) => own.whole()[0].changes
+      const before = changes(page)
+      await offline(async () => {
+        await enter(page, 2)
+        page.own.ofRooms.keep(ROOM, version(2))
+      })
+      account.close()
+      fails.mockRestore()
+      const there = await tablet.open()
+      await agree(there)
+      await enter(there, 1)
+      const again = await tablet.open() // now it has the code of that one, and puts it into the account
+      for (let n = 1; n <= 12; n++) await enter(again, n)
+      expect([news(again)[0].came.length, changes(again) - before]).toEqual([10, 21])
+      page = await phone.open()
+      await enter(page, 12)
+      expect([page.runs(ROOM), state(page, 12)]).toEqual([[long(1)], 'changed'])
+    })
+  })
+
+  it('don’t come if it’s the one that the person said no to', async () => {
+    const {device, page} = await taking()
+    account.server.online = false
+    await enter(page, 2)
+    page.own.ofRooms.keep(ROOM, version(2))
+    account.server.online = true
+    await enter(page, 1)
+    await allow(page)
+    await settle()
+    const again = await device.open()
+    await enter(again, 2)
+    expect([people(again, 2), state(again, 2), again.runs(ROOM), device.ran.has(code(2))]).toEqual([['@bob:x'], 'kept', [code(1)], false])
+    await enter(again, 3)
+    expect(again.runs(ROOM), 'that goes for no other').toEqual([code(3)])
   })
 
   it('ask while there’s no connection, and come once there is', async () => {
@@ -1405,7 +1767,7 @@ describe('new versions in a conversation that needn’t ask', () => {
       return load(...given)
     })
     page.own.ofRooms.run(ROOM, [version(2)])
-    expect(state(page, 2), 'it doesn’t ask meanwhile').toBe('starting')
+    expect([state(page, 2), page.runs(ROOM)], 'it doesn’t ask meanwhile, and theirs goes on').toEqual(['starting', [code(1)]])
     await vi.waitFor(() => expect(asked).toHaveBeenCalled())
     page.own.ofRooms.taking.stop(ROOM, version(2))
     answer()
@@ -1639,13 +2001,13 @@ describe('new versions in a conversation that needn’t ask', () => {
     await agreeTo(page, 2)
     device.ran.clear()
     await enter(page, 3)
-    expect([page.runs(ROOM), state(page, 3), device.ran.has(code(1))]).toEqual([[], 'changed', false])
+    expect([page.runs(ROOM), state(page, 3), device.ran.has(code(1))]).toEqual([[code(2)], 'changed', false])
   })
 
   /** What an achat makes of the account's list that doesn't know what's only about one of a room, and changes something else. */
   const savedByOlder = () => {
     const {items, id, revision} = account.server.lists.at(-1)!
-    account.server.lists.push({id, revision: revision + 1, items: items.map(each => Object.fromEntries(Object.entries(each).filter(([part]) => !['version', 'takes', 'asks', 'came'].includes(part))) as unknown as typeof each)})
+    account.server.lists.push({id, revision: revision + 1, items: items.map(each => Object.fromEntries(Object.entries(each).filter(([part]) => !['version', 'takes', 'asks', 'came', 'kept'].includes(part))) as unknown as typeof each)})
   }
 
   it('ask again also if an older achat saves the list before another device hears of that', async () => {
@@ -1656,7 +2018,7 @@ describe('new versions in a conversation that needn’t ask', () => {
     savedByOlder()
     const page = await phone.open()
     await enter(page, 2)
-    expect([page.runs(ROOM), phone.ran.has(code(2)), people(page, 2)]).toEqual([[], false, null])
+    expect([page.runs(ROOM), phone.ran.has(code(2)), people(page, 2)]).toEqual([[code(1)], false, null])
   })
 
   it('wait on another device if an older achat dropped that they came', async () => {
@@ -1716,7 +2078,7 @@ describe('new versions in a conversation that needn’t ask', () => {
     await enter(there, 1)
     await agreeTo(there, 1)
     await enter(there, 2)
-    expect([there.own.asking() !== null, there.runs(ROOM), tablet.ran.has(code(2)), state(there, 2)]).toEqual([true, [], false, 'changed'])
+    expect([there.own.asking() !== null, there.runs(ROOM), tablet.ran.has(code(2)), state(there, 2)]).toEqual([true, [code(1)], false, 'changed'])
   })
 
   it('ask on a device that has the choice once the account has another list, until it’s answered', async () => {
@@ -1726,7 +2088,7 @@ describe('new versions in a conversation that needn’t ask', () => {
     account.server.shows = undefined
     await account.tell()
     await enter(page, 2)
-    expect([page.own.asking()?.id, page.runs(ROOM), device.ran.has(code(2)), state(page, 2)]).toEqual(['another', [], false, 'changed'])
+    expect([page.own.asking()?.id, page.runs(ROOM), device.ran.has(code(2)), state(page, 2)]).toEqual(['another', [code(1)], false, 'changed'])
     expect(people(page, 2), 'and nothing says that they needn’t').toBeNull()
   })
 
@@ -1789,7 +2151,7 @@ describe('new versions in a conversation that needn’t ask', () => {
     await agreeTo(page, 1)
     await allow(page)
     await enter(page, 2)
-    expect([page.runs(ROOM), state(page, 2)]).toEqual([[], 'changed'])
+    expect([page.runs(ROOM), state(page, 2)]).toEqual([[code(1)], 'changed'])
   })
 
   it('leads back to their own of that version, if that works there anyway', async () => {

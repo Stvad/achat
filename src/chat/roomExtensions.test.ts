@@ -134,16 +134,32 @@ describe('once a conversation tells of a change', () => {
   }
 
   it.each([['none', null, [], []], ['another', '$3', [pointer('a', '$3')], ['$3']]] as const)('leaves out that one at once, and no other, until the server has said what it is: %s', async (_, event, state, then) => {
-    const {conversationTells, events, changed, eventsRaw, listTells, answer} = await opened()
+    const {extensions, conversationTells, events, changed, eventsRaw, listTells, answer} = await opened()
     changed.mockClear()
     conversationTells('a', event)
     await vi.advanceTimersByTimeAsync(0)
-    expect(events()).toEqual(['$2'])
+    expect([events(), extensions.replaced(ROOM)]).toEqual([['$2'], event ? ['a'] : []])
     expect(changed).toHaveBeenCalledOnce()
     listTells()
     await answer(0, ...state, pointer('b', '$2'))
-    expect(events()).toEqual([...then, '$2'])
+    expect([events(), extensions.replaced(ROOM)]).toEqual([[...then, '$2'], []])
     expect(eventsRaw, 'the engine isn’t asked any more').toHaveBeenCalledOnce()
+  })
+
+  it('says at once that one is gone after all which seemed to have another version, and has nothing of a room that this person left', async () => {
+    const {extensions, conversationTells, changed, leave} = await opened()
+    conversationTells('a', '$3')
+    conversationTells('b', '$4')
+    await vi.advanceTimersByTimeAsync(0)
+    const list = extensions.list(ROOM)
+    expect([list, extensions.replaced(ROOM)]).toEqual([[], ['a', 'b']])
+    changed.mockClear()
+    conversationTells('a')
+    await vi.advanceTimersByTimeAsync(0)
+    expect([extensions.list(ROOM), extensions.replaced(ROOM), changed.mock.calls.length]).toEqual([[], ['b'], 1])
+    expect(extensions.list(ROOM), 'so that whoever follows the list hears of it').not.toBe(list)
+    leave()
+    expect(extensions.replaced(ROOM)).toEqual([])
   })
 
   it('leaves none out for what it has already, nor for older changes', async () => {

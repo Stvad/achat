@@ -64,14 +64,14 @@ it('asks the other one, shows the very code, and once it’s on it works there a
   expect(hasRunExtensions(), 'so that nobody signs in on this page (src/app/App.test.tsx)').toBe(true)
 })
 
-it('stops the old version at once and asks about the new one, and stops one that was removed while the phone slept', async () => {
+it('goes on with the old version and asks about the new one, and stops one that was removed while the phone slept', async () => {
   const {bob, room, phone, hers, his} = await workshop()
   const {id} = await his.chat.roomExtensions.put(room, cake(FIRST))
   await hers.untilIn(room, 'new')
   await hers.turnOn(room)
   const now = () => hers.nowIn(room, 'cake')
   const {eventId} = await his.chat.roomExtensions.put(room, cake(SECOND), id)
-  await soon(() => expect(now()).toEqual({state: 'changed', links: []}))
+  await soon(() => expect(now()).toEqual({state: 'changed', links: [FIRST]}))
   expect(hers.ran).toEqual([cake(FIRST).source])
   await hers.turnOn(room)
   expect(now()).toEqual({state: 'on', links: [SECOND]})

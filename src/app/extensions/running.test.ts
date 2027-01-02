@@ -112,12 +112,12 @@ it('doesn’t run what couldn’t be saved as approved', async () => {
   expect(kept.size).toBe(0)
 })
 
-it('stops the old version at once and asks about the new one', async () => {
+it('goes on with the old version, and asks about the new one', async () => {
   const {extensions, state, links} = await running()
   extensions.follow(ROOM, [one('$2')])
   await settle()
   expect(state(one('$2'))).toBe('changed')
-  expect(links()).toBe(0)
+  expect([links(), ...kept.values()]).toEqual([1, 'good'])
   expect(await extensions.approved(ROOM, one('$2'))).toBeNull()
   await extensions.turnOn(ROOM, one('$2'), 'better')
   await settle()

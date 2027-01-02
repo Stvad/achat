@@ -63,6 +63,8 @@ interface Carried {
   list: readonly RoomExtension[]
   /** Without those of which something else was told since. */
   shown: readonly RoomExtension[]
+  /** The ids of those for which that is another version, and not that it's gone. */
+  replaced: readonly string[]
   /** The message that an extension points to by what the conversation told as its `nth` news, and how many questions there had been by then. Until the server has
    *  answered a later one, no other version is shown. */
   told: Map<string, {event: string | null; asked: number; nth: number}>
@@ -90,7 +92,7 @@ interface Carried {
   isOut: boolean
 }
 const nothingYet = (): Carried => ({
-  list: NONE, shown: NONE, told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
+  list: NONE, shown: NONE, replaced: [], told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
 })
 
 export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
@@ -115,8 +117,9 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   const isIn = (roomId: string) => rooms().some(({room_id: id, state}) => id === roomId && state === 'joined')
   const show = async (carried: Carried) => {
     const shown = carried.list.filter(({id, eventId}) => !carried.told.has(id) || carried.told.get(id)!.event === eventId)
-    if (JSON.stringify(shown) === JSON.stringify(carried.shown)) return
-    carried.shown = shown
+    const replaced = carried.list.filter(one => !shown.includes(one) && carried.told.get(one.id)!.event !== null).map(({id}) => id)
+    if (JSON.stringify([shown, replaced]) === JSON.stringify([carried.shown, carried.replaced])) return
+    Object.assign(carried, {shown, replaced})
     await changed()
   }
   let news = 0
@@ -326,6 +329,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       return {events: {...fields(events), [POINTER]: level}}
     }, async () => isForEveryone(await members.powerLevels({room_id: roomId})) === isOn),
     list: roomId => (isIn(roomId) && known.get(roomId)?.shown) || NONE,
+    replaced: roomId => (isIn(roomId) && known.get(roomId)?.replaced) || [],
     open: roomId => {
       onScreen = roomId
       const carried = carriedIn(roomId)

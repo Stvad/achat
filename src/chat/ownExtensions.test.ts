@@ -83,7 +83,9 @@ it('reads what’s said of a conversation’s one, lets new versions ask if that
   expect(await read1({takes})).toEqual({...ofRoom, takes})
   for (const odd of [undefined, null, 'x', {...takes, people: []}, {...takes, people: [7]}, {...takes, offs: {phone: 'x'}}, {people: takes.people}, {...takes, asks: [1]}]) expect((await read1({takes: odd}))?.takes, JSON.stringify(odd)).toBeUndefined()
   for (const odd of [{asks: {phone: -1}}, {asks: 'x'}, {came: 'x'}, {came: [{hash: 'h'}]}, {came: [{...came[0], hash: ''}]}, {came: [{...came[0], told: 'yes'}]}]) expect(await read1({takes, ...odd}), JSON.stringify(odd)).toBeUndefined()
-  expect(await read1({takes, carried: null}), 'nothing of that is for one’s own').toEqual(extension({rooms: ['!a:x']}))
+  expect(await read1({kept: '$2'})).toEqual({...ofRoom, kept: '$2'})
+  for (const odd of [undefined, null, '', 7, ['$2']]) expect(await read1({kept: odd}), JSON.stringify(odd)).toEqual(ofRoom)
+  expect(await read1({takes, kept: '$2', carried: null}), 'nothing of that is for one’s own').toEqual(extension({rooms: ['!a:x']}))
 })
 
 it('keeps an extension whatever is said of whose it was, and that only if it makes sense', async () => {

@@ -50,8 +50,8 @@ export const wasSwitchedOffSince = (before: OwnExtension, after: OwnExtension) =
 
 /** `from` is last, and with one this comes first in `merge`: an achat that doesn't know of it yet gives the rest back without it.
  *  The same goes for `sentAt` in there, and for what's only about one of a room, after it. */
-export const contentOf = ({carried, name, from, hash, at, rooms, removed, version, takes}: OwnExtension) =>
-  JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure, ...(from.sentAt === undefined ? [] : [from.sentAt])] : null, ...(version || takes ? [[version ?? null, takes ? [takes.people, inOrder(takes.offs), inOrder(takes.asks)] : null]] : [])])
+export const contentOf = ({carried, name, from, hash, at, rooms, removed, version, takes, kept}: OwnExtension) =>
+  JSON.stringify([!removed, name, hash, at, rooms, carried?.eventId, from ? [from.id, from.name, from.isChanged, from.isSure, ...(from.sentAt === undefined ? [] : [from.sentAt])] : null, ...(version || takes ? [[version ?? null, takes ? [takes.people, inOrder(takes.offs), inOrder(takes.asks)] : null]] : []), ...(kept ? [kept] : [])])
 
 /** Two that say the same in other words, such as that a device switched it off no times, still have one that comes first. */
 const orderOf = (extension: OwnExtension) => contentOf(extension) + JSON.stringify(extension.takes ?? null)
@@ -68,10 +68,10 @@ const orderOf = (extension: OwnExtension) => contentOf(extension) + JSON.stringi
  * the person didn't agree to, or that came without asking because they chose that (`takes`).
  */
 export const merge = (a: OwnExtension, b: OwnExtension): OwnExtension => {
-  const {id, carried, name, from, hash, at, rooms, removed, changes, version, takes} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : orderOf(a) <= orderOf(b) ? a : b
+  const {id, carried, name, from, hash, at, rooms, removed, changes, version, takes, kept} = a.changes !== b.changes ? (a.changes > b.changes ? a : b) : orderOf(a) <= orderOf(b) ? a : b
   const asks = mergeCounts(a.asks, b.asks)
   const came = mergeCame(a.came, b.came)
-  return {id, carried, name, from, hash, at, rooms, removed, changes, offs: mergeOffs(a.offs, b.offs), ...(version && {version}), ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came})}
+  return {id, carried, name, from, hash, at, rooms, removed, changes, offs: mergeOffs(a.offs, b.offs), ...(version && {version}), ...(takes && {takes}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came}), ...(kept && {kept})}
 }
 
 const allOf = (extension: OwnExtension) => JSON.stringify([extension.id, extension.changes, contentOf(extension), Object.entries(extension.offs).sort(([a], [b]) => (a < b ? -1 : 1)), inOrder(extension.asks ?? {}), extension.came ?? []])
