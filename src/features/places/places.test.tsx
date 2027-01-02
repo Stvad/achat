@@ -215,14 +215,15 @@ it('can’t be sent twice, or called off, while it’s being sent', async () => 
 })
 
 it('says when the servers can read it too', async () => {
+  const warning = 'isn’t encrypted, so its servers can read'
   await render(<Sharing />)
   await press('Open')
-  expect(page.textContent).not.toContain('servers')
+  expect(page.textContent).not.toContain(warning)
   encrypted = false
   await act(async () => root.render(null))
   await render(<Sharing />)
   await press('Open')
-  expect(page.textContent).toContain('isn’t encrypted')
+  expect(page.textContent).toContain(warning)
 })
 
 it('stays open when sending fails', async () => {

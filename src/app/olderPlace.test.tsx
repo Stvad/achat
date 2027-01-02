@@ -13,6 +13,7 @@ import {GO_TO_NEWEST} from './shortcuts/focus'
 
 // The room's two lists: the newest messages, and those around an old one, with its address.
 
+const NOT_FOUND = 'Couldn’t find that message.'
 const ROOM = '!r'
 const line = (id: string, more: Partial<Message> = {}) => ({
   id, eventId: `$${id}`, roomId: ROOM, senderId: '@a', senderName: 'Ada', sentAt: 1, mine: false, kind: 'm.text', body: id,
@@ -163,14 +164,14 @@ it('shows the newest instead when its message is gone, and says so', async () =>
   await open(old('$gone'))
   expect(location.hash).toBe(roomHref(ROOM))
   expect(shown()).toEqual(['8', '9'])
-  expect(page.querySelector('.toast')?.textContent).toMatch(/Couldn’t find/)
+  expect(page.querySelector('.toast')?.textContent).toContain(NOT_FOUND)
 })
 
 it('stays when another message can’t be found from there', async () => {
   await open(old('$2'))
   await act(() => jump(ROOM, '$gone'))
   expect(location.hash).toBe(old('$2'))
-  expect(page.querySelector('.toast')?.textContent).toMatch(/Couldn’t find/)
+  expect(page.querySelector('.toast')?.textContent).toContain(NOT_FOUND)
 })
 
 it('keeps the thread open that’s beside it', async () => {
@@ -289,7 +290,7 @@ it('still looks for the first unread message when the one asked for turns out to
   await open('#/')
   await act(() => jump(ROOM, '$reply'))
   await vi.waitFor(() => act(async () => expect(location.hash).toBe(threadHref(ROOM, '$t'))))
-  expect(page.querySelector('.toast')?.textContent ?? '').not.toMatch(/Couldn’t find/)
+  expect(page.querySelector('.toast')?.textContent ?? '').not.toContain(NOT_FOUND)
   expect(page.querySelector('.unread-line')?.nextElementSibling?.getAttribute('data-event')).toBe('$8')
 })
 

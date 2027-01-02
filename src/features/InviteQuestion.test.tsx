@@ -9,6 +9,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Invite} from './people'
 
 const person = (name: string): Person => ({id: `@${name}:x`, name, me: false, picture: null})
+const READS_HISTORY = 'can also read what was written here before'
 const invite = vi.fn<(roomId: string, id: string) => Promise<void>>()
 const readHistory = vi.fn<() => Promise<boolean>>()
 let page: HTMLElement
@@ -90,14 +91,14 @@ it.each(['Cancel', 'Invite'])('doesn’t ask about whoever lies under “%s” a
 it('asks at once, however long the server takes to say who reads the history', async () => {
   readHistory.mockReturnValue(new Promise(() => {}))
   await pick('ann')
-  expect(question()!.textContent).toContain('can also read what was written here before')
+  expect(question()!.textContent).toContain(READS_HISTORY)
   await press('Cancel')
   readHistory.mockResolvedValueOnce(false)
   await pick('ann')
-  expect(question()!.textContent).not.toContain('can also read')
+  expect(question()!.textContent).not.toContain(READS_HISTORY)
   await press('Cancel')
   await pick('ann')
-  expect(question()!.textContent).toContain('can also read what was written here before')
+  expect(question()!.textContent).toContain(READS_HISTORY)
 })
 
 it('doesn’t offer somebody again while they’re being invited, however late it’s known who is there', async () => {
@@ -114,7 +115,7 @@ it('says that newcomers can read the history, also when that isn’t known', asy
     await pick('ann')
     const words = question()!.textContent
     await press('Cancel')
-    return words.includes('can also read what was written here before')
+    return words.includes(READS_HISTORY)
   }
   expect(await says()).toBe(false)
   readHistory.mockResolvedValue(true)
@@ -164,7 +165,7 @@ it('says nothing of a history when it’s about a space, where nobody writes', a
   await act(async () => root.render(<AppProvider key="space" chat={chat} runtime={resolveFacetRuntimeSync([])}><Invite roomId="!r" isSpace /></AppProvider>))
   await pick('ann')
   expect(question()!.textContent).toContain('@ann:x')
-  expect(question()!.textContent).not.toContain('written here')
+  expect(question()!.textContent).not.toContain(READS_HISTORY)
   await press('Invite')
   expect(invite).toHaveBeenCalledExactlyOnceWith('!r', '@ann:x')
 })

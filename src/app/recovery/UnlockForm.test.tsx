@@ -11,6 +11,7 @@ import {signingKeys} from '@/engine/status.testing'
 type CoreEvent = Parameters<Parameters<Engine['onEvent']>[0]>[0]
 
 vi.mock('../context', async original => ({...await original<object>(), useFacet: () => []}))
+const LATER = 'Later'
 let root: Root
 let page: HTMLElement
 beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
@@ -113,7 +114,7 @@ it('can be put off when only the backup is missing, also from the open form, unt
   const {say} = await askedAboutBackup()
   await say(false)
   await press('Not now')
-  await press('Later')
+  await press(LATER)
   expect(page.textContent).toBe('')
   await say(true)
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
@@ -122,7 +123,7 @@ it('can be put off when only the backup is missing, also from the open form, unt
   await act(async () => vi.advanceTimersByTime(5000))
   vi.useRealTimers()
   expect(page.textContent).toContain('This device is verified, but not connected to the backup')
-  await press('Later')
+  await press(LATER)
   expect(page.textContent).toBe('')
 })
 
@@ -134,7 +135,7 @@ it('can’t be put off on a device without any keys', async () => {
   root = createRoot(page)
   await act(async () => root.render(<RecoveryBanner me={me} />))
   await shows('Unlock your encrypted history on this device.')
-  expect(page.textContent).not.toContain('Later')
+  expect(page.textContent).not.toContain(LATER)
 })
 
 describe('during a tap', () => {

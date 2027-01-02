@@ -43,6 +43,7 @@ it('shows somebody’s name only after a tap that has begun, or “Send a messag
 })
 
 const NOBODY = '@nmae:example.org'
+const NOBODY_HAS = 'Nobody has the address'
 let close = async () => {}
 const open = async (id: string, given: SomeChat, argument: string | null = null) => {
   const chat: ChatApi = standIn({rooms: () => [], ...given})
@@ -79,7 +80,7 @@ it('says why a chat couldn’t be started, and keeps the address that was typed'
 
 it.each([NOBODY, `https://matrix.to/#/${NOBODY}`])('says that a link leads to nobody, and puts the address where it can be corrected: %s', async argument => {
   const {page, box, button} = await open('join', {joining: {addressIn}, people: {lookUp: async () => null}}, argument)
-  expect(page.textContent).toContain('Nobody has the address @nmae:example.org. Check the spelling.')
+  expect(page.textContent).toContain(`${NOBODY_HAS} @nmae:example.org. Check the spelling.`)
   expect(box()!.value).toBe(NOBODY)
   expect(button()!.textContent).toBe('Look')
 })
@@ -95,13 +96,13 @@ it.each([
   ['says nothing about', async () => { throw new Error('no answer') }],
 ])('leads to the chat you have with somebody whom the server %s, without a doubt', async (_, lookUp) => {
   const {page, button} = await open('join', {joining: {addressIn}, people: {lookUp}, rooms: () => [{personId: NOBODY}]}, NOBODY)
-  expect(page.textContent).not.toMatch(/Nobody|no answer/)
+  for (const words of [NOBODY_HAS, 'no answer']) expect(page.textContent).not.toContain(words)
   expect(button()!.textContent).toBe('Send a message')
 })
 
 it('doesn’t say that a link leads to nobody before it’s known with whom you have a chat', async () => {
   const {page, button} = await open('join', {ready: () => false, joining: {addressIn}, people: {lookUp: async () => null}}, NOBODY)
-  expect(page.textContent).not.toContain('Nobody')
+  expect(page.textContent).not.toContain(NOBODY_HAS)
   expect(button()!.textContent).toBe('Send a message')
 })
 
@@ -149,7 +150,7 @@ it('looks for the address as it was corrected, after a link that led to nobody',
   await type(box(), KIM.id)
   await act(async () => named(page, 'Look')!.click())
   expect([page.querySelector('h3')!.textContent, named(page, 'Send a message')]).toEqual(['Kim', expect.anything()])
-  expect(page.textContent).not.toContain('Nobody')
+  expect(page.textContent).not.toContain(NOBODY_HAS)
 })
 
 it('says why a group couldn’t be made, and keeps its name and who should be in it', async () => {

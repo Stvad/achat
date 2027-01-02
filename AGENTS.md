@@ -45,6 +45,7 @@ testing:
 - logic with many orders or reading what others wrote gets a random test in the same pull request (`*.fuzz.test.ts`, `docs/fuzzing.md`). `pnpm fuzz [files]` tries new cases. Never loosen a failing rule before knowing whether it or the code is wrong.
 - `pnpm test:coverage` shows what no test runs. It's a place to look, not a number to raise. The browser tests aren't in it.
 - what achat says about extensions has names in `src/features/extensions/texts.ts`. Tests and browser scenarios look for the name, never for the words, so that rewording breaks none and a text that's gone fails its test.
+- a test that one of achat's texts isn't there uses the same constant as a test in that file that it is (`NOT_FOUND` in `src/app/olderPlace.test.tsx`), or checks what stands in its place. With words of its own it passes for good once the text is reworded.
 - wait on outcomes, never on time. A test that fails at random has a cause: find it, don't run it again.
 
 git:

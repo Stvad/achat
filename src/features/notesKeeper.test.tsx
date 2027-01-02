@@ -129,10 +129,11 @@ it('goes by the last time it was opened, whichever answer comes last', async () 
     details.dispatchEvent(new Event('toggle'))
     await vi.advanceTimersByTimeAsync(10)
   })
-  expect(shown.textContent).toContain('didn’t answer')
+  const silent = 'didn’t answer'
+  expect(shown.textContent).toContain(silent)
   await toggle(false)
   await toggle(true)
-  expect(shown.textContent, 'nothing from the time before').not.toContain('didn’t answer')
+  expect(shown.textContent, 'nothing from the time before').not.toContain(silent)
   answers = true
   await toggle(false)
   await toggle(true)

@@ -28,6 +28,7 @@ afterEach(async () => {
 })
 const show = (now: Comparison, answers?: Pick<ChatApi['verification'], 'match' | 'differ'>, own = {match, differ}) => act(async () => root.render(
   <AppProvider chat={standIn({verification: own})} runtime={resolveFacetRuntimeSync([])}><Comparing now={now} answers={answers} again={again} close={close} waiting="" done="It’s yours" /></AppProvider>))
+const heading = () => page.querySelector('h3')?.textContent
 const buttons = () => [...page.querySelectorAll('button')].map(({textContent}) => textContent)
 
 it('says what may be the matter once the other device takes long, and offers to start again', async () => {
@@ -38,14 +39,14 @@ it('says what may be the matter once the other device takes long, and offers to 
   expect(buttons()).toEqual(['Start again', 'Cancel'])
   await show({step: 'matched', isSlow: true, isKeyless: true})
   expect(page.textContent).toContain('counts as verified now, but your keys didn’t arrive')
-  expect(page.textContent).not.toContain('Almost done')
+  expect(heading()).toBe('Not finished')
   expect(buttons()).toEqual(['Start again', 'Cancel'])
 })
 
 it('doesn’t say that nothing was verified when only the keys are missing', async () => {
   await show({step: 'ended', why: 'keyless'})
   expect(page.textContent).toContain('This device counts as verified now, but your keys didn’t arrive')
-  expect(page.textContent).not.toContain('Not verified')
+  expect(heading()).toBe('Not finished')
   expect(buttons()).toEqual(['Try again', 'Close'])
 })
 
@@ -84,7 +85,6 @@ it('shows what to compare, in its order, and says to look at the device itself',
 })
 
 it('says “Verified” only of what is, and warns when the emoji differ', async () => {
-  const heading = () => page.querySelector('h3')?.textContent
   for (const why of ['declined', 'stopped', 'different', 'failed'] as const) {
     await show({step: 'ended', why})
     expect(heading(), why).toBe('Not verified')

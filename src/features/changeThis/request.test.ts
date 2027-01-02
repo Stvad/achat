@@ -55,7 +55,7 @@ it('asks for an extension, unless it’s for everyone', () => {
   const wish = {words: ' hide these ', place: 'p', page: 'a thread'}
   expect(requestFor({...wish, whom: 'me'}, 'abc')).toBe('@Claude Please change this only for me. Answer with an extension.\n\nI pointed at `p` in a thread, in version abc of achat.\n\nhide these')
   expect(requestFor({...wish, whom: 'room'}, 'abc')).toContain('Answer with an extension.')
-  expect(requestFor({...wish, whom: 'everyone'}, 'abc')).not.toContain('extension')
+  expect(requestFor({...wish, whom: 'everyone'}, 'abc')).toBe('@Claude Please change this for everyone.\n\nI pointed at `p` in a thread, in version abc of achat.\n\nhide these')
 })
 
 it('sends the code of an extension along with what should be different', () => {

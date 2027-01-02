@@ -13,9 +13,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const [FIRST, AGAIN] = ['press “Verify” beside this one', 'press “Verify again” beside this one']
 it.each([
-  [false, ['press “Verify” beside this one'], ['Verify again']],
-  [true, ['press “Verify again” beside this one', 'It’s one that’s verified already'], ['press “Verify” ']],
+  [false, [FIRST], [AGAIN]],
+  [true, [AGAIN, 'It’s one that’s verified already'], [FIRST]],
 ])('names the button that the other device shows for this one (counts as verified: %s)', async (isKeyless, says, not) => {
   const page = document.createElement('div')
   const root = createRoot(page)

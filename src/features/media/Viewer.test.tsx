@@ -10,6 +10,7 @@ import {mediaFeature} from '.'
 import {pictureId, Viewer} from './Viewer'
 
 const picture = (id: string, body: string, over: Partial<Message>) => ({id, body, roomId: '!r:x', kind: 'm.image', senderName: 'Bea', sentAt: 0, caption: null, trustIssue: null, eventId: null, transactionId: null, attachment: {filename: body}, content: {}, ...over}) as Message
+const NOT_LOADED = 'This picture isn’t loaded'
 let shown: Message[]
 let changed: () => void
 let version = 0
@@ -54,7 +55,7 @@ it('never shows another picture in place of one that wasn’t sent yet, which ha
   const theirs = picture('7', 'theirs', {eventId: '$theirs'})
   shown = [theirs]
   await open(pictureId(mine))
-  expect(page.textContent).toContain('This picture isn’t loaded')
+  expect(page.textContent).toContain(NOT_LOADED)
   await change([theirs, {...mine, id: '12'}])
   expect(name()).toContain('You')
 })
@@ -78,12 +79,12 @@ it('shows a picture that was sent between the tap and the first look at it, and 
 it('doesn’t stay with the picture before when the address names one that isn’t loaded', async () => {
   shown = [picture('7', 'mine', {eventId: '$mine'})]
   await open('$mine')
-  expect(page.textContent).not.toContain('isn’t loaded')
+  expect(page.textContent).not.toContain(NOT_LOADED)
   await act(async () => {
     location.hash = '#/room/!r%3Ax/photo/%24another'
     dispatchEvent(new HashChangeEvent('hashchange'))
   })
-  expect(page.textContent).toContain('This picture isn’t loaded')
+  expect(page.textContent).toContain(NOT_LOADED)
 })
 
 it('shows no words of a picture that its sender hid', async () => {
