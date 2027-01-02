@@ -91,7 +91,7 @@ it('puts it in the place of that one, unless the conversation has something else
   expect(put).toHaveBeenCalledExactlyOnceWith(ROOM.id, code2, 'y', there.all, {})
   expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, {id: 'y', eventId: '$sent', addedBy: '@me:x'}, offered.source, {from: undefined, version: undefined, isNext: true})
   sources.z = code('Links', 'another')
-  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('The extensions in this chat just changed.')
+  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('The extensions in this chat just changed, so nothing was sent.')
   expect(put).toHaveBeenCalledOnce()
 })
 

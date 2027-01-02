@@ -699,6 +699,10 @@ it('leaves one alone that took the place of a chat’s, and has another name by 
   await yes(page, ROOM, FIRST)
   await put(page, THIRD, ['!c:x'])
   expect([page.runs(ROOM), page.own.list().flatMap(({id, rooms}) => (rooms?.includes(ROOM) ? [id] : []))]).toEqual([[THIRD, renamed].sort(), [insteadIdOf(INSTEAD), insteadIdOf(INSTEAD, 2)]])
+  await yes(page, ROOM, FIRST)
+  page.own.removeAll('poll')
+  await settle()
+  expect(page.runs(ROOM), 'nor is it meant by what’s said of the others').toEqual([renamed])
 })
 
 it('waits for no storage that hangs', async () => {

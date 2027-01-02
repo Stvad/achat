@@ -52,9 +52,12 @@ export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offere
   return {same, before: theirs.length === 1 ? theirs[0] : null, several: theirs.length > 1 ? theirs : [], unread: found.length - readable.length, all}
 }
 
+/** What the chat has isn't what the person was told. */
+export class JustChanged extends Error {}
+
 /** `there` is what the person was told. `follow` runs what can take long and be called off. */
 export const offer = async (chat: Chat, {own}: Pick<Extensions, 'own'>, room: Room, {name, source, from}: Offered, there: There, follow: <T>(act: (following: Following) => Promise<T>) => Promise<T> = act => act({})): Promise<void> => {
-  if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new Error('The extensions in this chat just changed. Go back, and look again.')
+  if (JSON.stringify(await inTime(chat.roomExtensions.current(room.id), ANSWER_MS)) !== JSON.stringify(there.all)) throw new JustChanged('The extensions in this chat just changed, so nothing was sent. Look at what happens now, and try again.')
   const {same} = there
   if (there.several.length && !there.before) throw new Error('Choose first which one this replaces.')
   const added = same ? {...same.extension, version: same.version} : await follow(following => chat.roomExtensions.put(room.id, {name, source}, there.before?.id, there.all, following))

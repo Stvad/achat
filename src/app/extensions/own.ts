@@ -851,12 +851,14 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       }
     },
     nameOf,
+    isSameVersion,
     /** Everywhere that they have one with this name: their own, and those of chats, as far as those aren't surely gone. What's off is there, too. */
     placesOf: (name: string | null): readonly Place[] => (name === null ? [] : named(name).map(each => ({id: each.id, carried: each.carried, rooms: each.rooms, hash: each.hash, isOn: isOn(each)}))),
     /** One for each version that they have with this name, if they've looked at it. Mostly that's one. With more, `agree` says which. */
     versionsOf: (name: string): readonly OwnExtension[] => named(name).filter(each => (isOwn(each) || isOn(each)) && isLookedAt(each))
       .filter((each, i, all) => all.findIndex(({hash}) => isSameVersion(hash, each.hash)) === i),
-    /** The version that this one has is the one for all places. It's on and off where it was. `hash` is what was on the screen. */
+    /** The version that this one has is the one for all places. It's on and off where it was. `hash` is what was on the screen. Of their own, those go that have only
+     *  places that another one has by then. */
     agree: async (id: string, hash: string) => {
       const now = () => {
         const one = copy.extensions.find(each => each.id === id)
@@ -865,6 +867,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       }
       if (!isOwn(now()) && !copy.code[hash]) throw new Error('This device doesn’t have its code yet.')
       await decideForAll(id, () => (now(), {}))
+      const isNeedless = (each: Kept) => copy.extensions.some(other => other !== each && isOwn(other) && isThere(other) && isSameVersion(other.hash, each.hash) && isSameName(other.name, each.name)
+        && (mayRunHere(other) || (!isOn(other) && !isOn(each))) && (other.rooms === null || !!each.rooms?.every(roomId => other.rooms!.includes(roomId))))
+      // The one that they chose goes last, and each one after the other, or two that are alike would both go.
+      const {name} = now()
+      const mine = copy.extensions.filter(each => isOwn(each) && isThere(each) && isSameName(each.name, name) && !answersIn(each.id).length)
+      for (const {id: its} of [...mine.filter(each => each.id !== id), ...mine.filter(each => each.id === id)]) if (isNeedless(copy.extensions.find(each => each.id === its)!)) decide(its, gone)
     },
     /** By the id of the person's own, or `ofRooms.idOf`. */
     answers: {

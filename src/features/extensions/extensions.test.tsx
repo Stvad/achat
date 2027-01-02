@@ -306,7 +306,7 @@ it('takes the place of what’s on there by then, also of another version, and o
   await press('Turn on')
   expect([extensions.state(ROOM, one('b', '$2')).kind, extensions.own.ofRooms.on().map(({id}) => id)]).toEqual(['off', ['c']])
   await showPanel()
-  expect(page.textContent).toContain('This is another version. You’re still using yours.')
+  expect(page.textContent, 'and not that it’s in use').toContain('This is another version. The one you have: On, but it didn’t start.')
   expect(page.textContent).toContain('This updates yours, wherever you have it.')
   await press('Use this version')
   expect([extensions.own.ofRooms.on().length, await extensions.own.code(extensions.own.list()[0].hash)]).toEqual([2, sources.$2])
@@ -380,9 +380,53 @@ it('isn’t an update when one of a chat becomes their own for everywhere, also 
   await settle()
   await press('Use it everywhere')
   await goToOwn()
-  expect(page.textContent).toContain('So far, achat gave “Links” only this chat. Now it gets all your chats.')
+  expect(page.textContent, 'which isn’t so').not.toContain('So far, achat gave')
   await press('Update')
   expect(extensions.own.list()).toMatchObject([{id: 'mine', rooms: null}])
+})
+
+it('says that it’s still on here after “Turn off” if they also have it as their own, and leads there', async () => {
+  works()
+  await showPanel()
+  await press('Turn on')
+  await act(async () => extensions.own.put({name: 'Links', source: sources.$1, rooms: null}, 'mine'))
+  await settle()
+  expect(page.textContent).not.toContain('It’s still on here')
+  await press('Turn off')
+  await vi.waitFor(() => expect(page.textContent).toContain('It’s still on here, because you have it in every chat.'))
+  expect([...page.querySelectorAll('a')].find(({textContent}) => textContent === 'Your extensions')!.getAttribute('href')).toContain('#/screen/extensions')
+  await act(async () => extensions.own.setRooms('mine', [ROOM]))
+  expect(page.textContent).toContain('It’s still on here, because you have it as your own.')
+  await act(async () => extensions.own.stop([extensions.own.keyOf('mine')]))
+  expect(page.textContent).not.toContain('It’s still on here')
+})
+
+it('warns and compares also if the one they have is from another chat', async () => {
+  const elsewhere = one('z', '$z')
+  ;[sources.$z, theirs['!else:x']] = [code('Links', '\none()\ntwo()\nthree()'), [elsewhere]]
+  sources.$1 = code('Links', '\none()\ntwo()\nthree()\nevil()')
+  await act(async () => extensions.turnOn('!else:x', elsewhere, sources.$z, {from: {id: '@bob:x', name: 'Bob', isChanged: false, isSure: true}}))
+  await act(async () => root.render(null))
+  await showPanel()
+  await settle()
+  expect(page.textContent).toContain('This version is from someone else. Yours is from Bob @bob:x')
+  expect([...page.querySelectorAll('ins')].map(({textContent}) => textContent!.replace('Added: ', ''))).toEqual(['evil()'])
+})
+
+it('says before it’s sent that the chat has another one with the name that a new version has', async () => {
+  mayChange = true
+  await roomHas(one('b', '$1'), one('c', '$3'))
+  const update = async (name: string) => {
+    await press('New version')
+    await type(code(name, 'better()'))
+    await press('Next')
+    await settle()
+    const says = page.textContent!.includes(`This chat has another one called “${name}”. If you go on, it has two with that name.`)
+    await press('Back')
+    await press('Cancel')
+    return says
+  }
+  expect([await update('OTHER'), await update('Links')]).toEqual([true, false])
 })
 
 it('says so if the chat has one twice, and whose each is', async () => {
@@ -403,7 +447,7 @@ it('makes what somebody adds in a chat a new version of the one with its name, a
   mayChange = true
   await roomHas(...list)
   await add()
-  expect(page.textContent).toContain('This replaces the version that’s there, sent by Ann.')
+  expect(page.textContent).toContain('This replaces the version that’s there, shared by Ann.')
   await press('Update')
   expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'LINKS', source: code('LINKS', 'better()')}, 'b', expect.anything(), expect.anything())
   sources.$1 = code('Links')
@@ -860,7 +904,7 @@ describe('a new version in a conversation', () => {
     list = [one('b', '$3')]
     await press('Update')
     expect(put).not.toHaveBeenCalled()
-    expect(page.textContent).toContain('Since you started, this chat got another version, sent by Ann.')
+    expect(page.textContent).toContain('Since you started, this chat got another version, shared by Ann.')
     expect([page.querySelector('del')!.textContent, page.querySelector('ins')!.textContent]).toEqual(['Removed:   \'theirs\',', 'Added:   \'mine\','])
     await press('Update')
     expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, 'b', [one('b', '$3')], FOLLOWING)

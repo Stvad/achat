@@ -6,8 +6,8 @@ import {plainName} from '@/app/TrustSign'
 import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
-import {lookIn, offer, type Offered, type There} from './offering'
-import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs} from './Shown'
+import {JustChanged, lookIn, offer, type Offered, type There} from './offering'
+import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs, UPDATES_YOURS} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useElsewhere} from './useCodes'
 
@@ -19,9 +19,12 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const room = useChatData(() => (roomId === null ? null : chat.room(roomId) ?? null), [chat, roomId])
   const about = {id: roomId ?? '', name: room ? plainName(room.name) : ''}
   const isAsking = roomId !== null && offered !== null
+  /** How often what the chat has was other than they were told. Then they're told anew. */
+  const [again, setAgain] = useState(0)
+  const [changed, setChanged] = useState('')
   /** Another one for each question. Not its text, because code can have many MB. */
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const asked = useMemo(() => (isAsking ? {} : null), [isAsking, nth, roomId, offered?.name, offered?.source])
+  const asked = useMemo(() => (isAsking ? {} : null), [isAsking, nth, again, roomId, offered?.name, offered?.source])
   const [found, setFound] = useState<{asked: object; there: There; offered: Offered} | null>(null)
   const {error, attempt} = useAttempt()
   const [isSending, setSending] = useState(false)
@@ -44,12 +47,19 @@ export const useOffer = (roomId: string | null, offered: Offered | null, nth = 0
   const known = asked !== null && found?.asked === asked && room ? found.there : null
   const there = known && known.several.length ? {...known, before: known.several.find(({id}) => id === chosen) ?? null} : known
   return {
-    room, there, choose: setChosen, isSending, transfer, error: asked === null ? '' : error,
+    room, there, choose: setChosen, isSending, transfer, error: asked === null ? '' : error || changed,
     send: async (onSent: () => void) => {
       const from = hrefNow()
       setSending(true)
+      setChanged('')
       await attempt(async () => {
-        await offer(chat, extensions, about, found!.offered, there!, transfer.follow) // as it was when they were told what happens
+        try {
+          await offer(chat, extensions, about, found!.offered, there!, transfer.follow) // as it was when they were told what happens
+        } catch (failure) {
+          if (!(failure instanceof JustChanged)) throw failure
+          setChanged(failure.message)
+          return setAgain(again + 1)
+        }
         onSent()
         if (!isThere && hrefNow() === from) location.hash = panelHref(about.id, PANEL)
       })
@@ -72,9 +82,9 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending}, 
         {several.map(({id, by}) => <label key={id}><input type="radio" name="replaces" checked={before?.id === id} onChange={() => choose(id)} /><span>{by === null ? 'The one you shared' : <>The one shared by <Theirs text={by} /></>}</span></label>)}
       </fieldset>}
       <p>{same ? 'This chat already has this version, so nothing is sent.'
-        : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, sent by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
-          : several.length ? 'The chat gets a message. Everyone who uses that one is asked.' : 'The chat gets a message. Each person decides whether to turn it on.'}</p>
-      <p>For you it’s on there right away.{elsewhere === 'stays' ? ' Yours stays as it is.' : elsewhere && ' This updates yours, wherever you have it.'}</p>
+        : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, shared by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
+          : `The chat gets a message.${several.length ? '' : ' Each person decides whether to turn it on.'}`}</p>
+      <p>For you it’s on there right away.{elsewhere === 'stays' ? ' Yours stays as it is.' : elsewhere && ` ${UPDATES_YOURS}`}</p>
       {unread > 0 && <p>achat can’t read {unread === 1 ? 'one of this chat’s extensions. If it’s' : `${unread} extensions in this chat. If one of them is`} “<Theirs text={name} />” too, the chat will have it twice.</p>}
       <p className="quiet">Some things work only in your own extensions. If this needs one of them, it won’t work in a chat. Its page there says what doesn’t work.</p>
       {!same && <>
