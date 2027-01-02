@@ -185,5 +185,6 @@ it('says before a yes that the chat will see it, and not to those who have it on
   expect(says()).toBe(false)
   list = [one('$4')]
   await hear()
+  await press('Show the new one')
   expect([says(), page.textContent.includes('Only this exact code will run.')], 'about an update').toEqual([false, true])
 })

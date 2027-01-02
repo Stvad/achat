@@ -73,6 +73,9 @@ describe('what’s on of a chat’s extensions', () => {
     expect([page.own.isFollowing(), inUse(page)]).toEqual([false, {}])
     await page.own.accept(page.own.asking()!, new Set())
     expect([page.own.isFollowing(), inUse(page)]).toEqual([true, {[ROOM]: null}])
+    account.server.lists.push({...account.server.lists.at(-1)!, id: 'another', revision: 9})
+    await account.tell()
+    expect(page.own.isFollowing(), 'once the account has another list').toBe(false)
   })
 })
 
