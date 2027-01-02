@@ -8,7 +8,7 @@ import type {CoreEvent, TimelineItemView} from '@/engine/generated/protocol'
 /** A text message as the engine reports it. */
 export const item = (id: string, over: object = {}) => ({
   id, row: 'message', event_id: `$${id}`, transaction_id: null, sender: '@b:x', sender_name: 'Bea', sender_name_ambiguous: false, is_own: false, timestamp: 5, reactions: [], shield: null, send_state: null, read_by: [],
-  in_reply_to: null, thread_root: null, thread_summary: null, mention: 'none',
+  in_reply_to: null, thread_root: null, thread_summary: null, mention: 'none', bundled_link_previews: [], link_previews_removed: null,
   content: {kind: 'message', msgtype: 'text', body: id, html: id, edited: false}, ...over,
 }) as unknown as TimelineItemView
 

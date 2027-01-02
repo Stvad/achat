@@ -11,6 +11,7 @@ import {chromium} from 'playwright'
 import {createPhone, decrypt, readVapid} from '../worker/decrypt.testing.ts'
 import {notify} from '../worker/matrixPush.ts'
 import {createVapidKey, vapidPublicKey} from '../worker/webpush.ts'
+import {headersFor} from './headers.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
 import {packedIn, packedName} from './packed.mjs'
@@ -160,17 +161,14 @@ const run = async () => {
     const {status, headers} = await fetch(url + path, {headers: {'sec-fetch-mode': 'navigate'}})
     assert.deepEqual([path, status, headers.get('cache-control')], [path, 404, 'no-store'])
   }
-  const speechWorkers = readdirSync('dist/assets').filter(name => /^(worker-entry|streaming-decoder)/.test(name))
-  assert.equal(speechWorkers.length, 2, 'the rules in public/_headers go by these names')
-  for (const name of speechWorkers) {
-    const policy = (await fetch(`${url}/assets/${name}`)).headers.get('content-security-policy')
-    assert.match(policy, /default-src 'none'.*, connect-src 'self'$/, `${name} must reach nothing but this address`)
+  const names = readdirSync('dist/assets')
+  for (const start of ['worker-entry-', 'streaming-decoder.worker-', 'smallerWorker-', 'colourWorker-', 'linkReader-'])
+    assert.equal(names.filter(name => name.startsWith(start)).length, 1, `a rule in public/_headers goes by ${start}`)
+  // Which policies those are is in scripts/headers.test.mjs. This is how Cloudflare's own software adds them up.
+  for (const path of ['/', '/sw.js', ...names.filter(name => /\.js$/.test(name)).map(name => `/assets/${name}`)]) {
+    assert.equal((await fetch(url + path)).headers.get('content-security-policy'), headersFor(path)['content-security-policy'], path)
   }
-  for (const start of ['smallerWorker-', 'colourWorker-']) {
-    const found = readdirSync('dist/assets').filter(name => name.startsWith(start))
-    assert.equal(found.length, 1, `and so does the one for ${start}`)
-    assert.match((await fetch(`${url}/assets/${found[0]}`)).headers.get('content-security-policy'), /, connect-src 'none'$/)
-  }
+  step('only the worker for links may ask other addresses')
   const [engine, ...others] = packedIn('dist')
   assert.deepEqual([/^sable_wasm_bg-/.test(engine), others], [true, []], 'the Worker goes by this name')
   const packed = {'accept-encoding': 'br'}

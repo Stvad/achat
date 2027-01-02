@@ -10,7 +10,7 @@ export const nameOf = (character: string): string => `U+${character.codePointAt(
 /** The mark that Claude puts before each line of what isn't its own (worker/claude/words.ts), and Markdown's. */
 const QUOTED = /^(?:│|>) ?/
 const FENCE = /^([ \t]*)(`{3,}|~{3,})/
-/** The language of a block, which Claude's messages have as its first line (`readable` in worker/claude/words.ts). */
+/** The language of a block, which Claude's messages have as its first line if it isn't beside the marks (`readable` in worker/claude/words.ts). */
 const LANGUAGE = /^[\w+#-]+$/
 /** A message can be cut off on its way without a sign of it. */
 const END = /^\s*\/\/ ?End\.?\s*$/i
@@ -21,7 +21,7 @@ const ENDS = /^((?:│|>)?\s*\/\/ ?End\.?)\s*$/gim
 export const extensionsIn = (text: string): string[] => {
   if (!text.includes('@name')) return []
   const found: string[] = []
-  let block: {quoted: string; indent: string; fence: string; lines: string[]} | null = null
+  let block: {quoted: string; indent: string; fence: string; isNamed: boolean; lines: string[]} | null = null
   for (const whole of text.split(/\r?\n/)) {
     if (block && !whole.startsWith(block.quoted.trimEnd())) block = null // the quotation has ended
     // Only the quoting that the block began in: the code can have such marks of its own.
@@ -29,9 +29,9 @@ export const extensionsIn = (text: string): string[] => {
     const line = whole.slice(whole.startsWith(quoted) ? quoted.length : quoted.trimEnd().length)
     const [, indent, fence] = FENCE.exec(line) ?? []
     if (!block) {
-      if (fence) block = {quoted, indent, fence, lines: []}
+      if (fence) block = {quoted, indent, fence, isNamed: line.trim() !== fence, lines: []}
     } else if (fence?.startsWith(block.fence) && line.trim() === fence) {
-      const code = block.lines.slice(LANGUAGE.test(block.lines[0] ?? '') ? 1 : 0).join('\n').trimEnd()
+      const code = block.lines.slice(!block.isNamed && LANGUAGE.test(block.lines[0] ?? '') ? 1 : 0).join('\n').trimEnd()
       if (END.test(code.slice(code.lastIndexOf('\n') + 1)) && readClaims(code).name !== null) found.push(`${code}\n`)
       block = null
     } else block.lines.push(line.startsWith(block.indent) ? line.slice(block.indent.length) : line.trimStart())

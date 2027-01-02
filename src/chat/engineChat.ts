@@ -48,6 +48,7 @@ import {createReactionRule} from './reactionRule'
 import {createReactions} from './reactions'
 import {createJoinedLate} from './joinedLate'
 import {createLastSaid} from './lastSaid'
+import {createLinkPreviews} from './linkPreviews'
 import {createLive} from './live'
 import {createModerating} from './moderating'
 import {createReached} from './reached'
@@ -59,6 +60,7 @@ import {createReplaced} from './replaced'
 import {createLoadedPictures} from './reminderPictures'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
+import {createOwnLinkPreviews, previewParams} from './ownLinkPreviews'
 import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
@@ -293,6 +295,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
+  const linkPreviews = createLinkPreviews(core)
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), isBefore: (eventId, other) => news.isBefore(eventId, other), missedIn: live.missedIn})
@@ -366,7 +369,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const messages = handOut(assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
-      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], read: reached.of(roomId, threadId, item), isChanging: edits.isWaiting(eventId)}} : []
+      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), linkPreviews: linkPreviews.of(roomId, item), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], read: reached.of(roomId, threadId, item), isChanging: edits.isWaiting(eventId)}} : []
     })))
     const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(around === null ? calls.in(roomId, items, timeline.reachedStart) : calls.in(roomId, items, timeline.reachedStart, false).map(item => ({...item, id: idAround(item.id, around)})), new Set(messages.map(({id}) => id)), ({event_id: id}) => encrypted && id !== null && confirms(roomId, id, 'm.room.encryption'))) : NOTHING}
     shown.set(place, now)
@@ -418,10 +421,11 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions), ...previewParams(text.linkPreview)})
     },
     media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
     attachments: createAttachments(core, uploads.handOver, loadedPictures),
+    linkPreviews: createOwnLinkPreviews(core),
     places: createPlaces(core),
     drafts,
     replies: replies.api,

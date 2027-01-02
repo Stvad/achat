@@ -1,5 +1,7 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
+import type {LinkPreview} from './linkPreviews'
+import type {OutgoingPreview, OwnLinkPreviews} from './ownLinkPreviews'
 import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
@@ -11,8 +13,10 @@ import type {UploadNote} from './uploadNotes'
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {MadePhotos, PhotoSize} from './smallerPhotos'
 export type {Fetching, Following} from './codeFiles'
+export type {LinkPreview} from './linkPreviews'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
+export type {OutgoingPreview} from './ownLinkPreviews'
 export type {Place, SharedPlace} from './places'
 export type {QuotedPicture} from './quotedPictures'
 export type {ReminderPicture} from './reminderPictures'
@@ -189,6 +193,8 @@ export interface OutgoingText {
   replyTo?: Message
   /** The thread it goes into. If `replyTo` is in one, it's that one. */
   threadId?: string | null
+  /** Of a link in it. Null if its sender wants none, which other apps are told. */
+  linkPreview?: OutgoingPreview | null
 }
 
 /** The thread that a message began. */
@@ -241,6 +247,8 @@ export interface Message {
   replyTo: Quote | null
   /** Messages of the same room that it links to, except the one it answers. Only the first few. */
   linked: readonly Quote[]
+  /** What it brought along to show of the pages it links to (src/chat/linkPreviews.ts). Empty for most, and where its sender wants none. */
+  linkPreviews: readonly LinkPreview[]
   /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
    *  which shows only that first message. */
   threadId: string | null
@@ -671,6 +679,8 @@ export interface ChatApi {
   media(message: FileOf, onNotYet?: () => void): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
+  /** src/chat/ownLinkPreviews.ts. Those that came with messages are in them (`Message.linkPreviews`). */
+  linkPreviews: OwnLinkPreviews
   /** The photos, files and links of a room, also those in messages that aren't loaded (src/chat/shared.ts). */
   shared: Shared
   /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */

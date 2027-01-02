@@ -1,7 +1,7 @@
 // A chat that's open while nobody can look at it, or while nothing arrives: it stops at the first message that was missed, and nothing moves for who was reading.
 // Every other order of that is in src/app (opening, unseen, steadyScroll.fuzz and keepPlace). What's here needs real heights, or the real engine together with the screen.
 import assert from 'node:assert/strict'
-import {assertStill, hold, inTens, inThread, onScreen, openRoom, plainText, receiptsIn, rowsInSight, until} from './fixture.mjs'
+import {assertStill, goOffline, goOnline, hold, inTens, inThread, onScreen, openRoom, plainText, receiptsIn, rowsInSight, until} from './fixture.mjs'
 
 /** More than one answer of the server brings, which is twenty, and more than fits on the screen. */
 const MANY = 30
@@ -50,23 +50,17 @@ export const missedIn = kind => async ({page, gate, app, context, alice, bob, si
   /** `isAsleep` as a phone is: nobody can look, and there's no connection either. */
   const missMany = async (what, {isAsleep = false} = {}) => {
     if (isAsleep) await look('hidden')
-    await context.setOffline(true)
+    await goOffline(context, gate)
     await say(what, MANY)
-    await context.setOffline(false)
+    await goOnline(context, gate)
     if (isAsleep) await look('visible')
     await text(`${what} ${MANY - 1}.`).waitFor({state: 'attached'})
   }
-  /** The first that was missed is near the top, with the line above it, and nothing below the screen counts as read. `heardOne`: the first one can have come by itself once
-   *  there was a connection again, on a request that was already waiting. Then somebody has seen it, and it's the next one. */
-  const isAtFirst = async (what, {heardOne = false} = {}) => {
+  /** The first that was missed is near the top, with the line above it, and nothing below the screen counts as read. */
+  const isAtFirst = async what => {
     const at = async () => (await line.boundingBox()).y - (await timeline.boundingBox()).y
     await until('the first one that was missed', async () => await line.count() && Math.abs(await at() - 60) < 3)
-    const [above, first] = await line.evaluate(element => {
-      const rows = [...element.parentElement.querySelectorAll('.message')]
-      const at = rows.findIndex(row => row.previousElementSibling === element)
-      return [rows[at - 1], rows[at]].map(row => row?.querySelector('.text').textContent)
-    })
-    assert.ok(first === `${what} 0.` || (heardOne && above === `${what} 0.`), `the line is between “${above}” and “${first}”`)
+    assert.equal(await line.evaluate(element => element.nextElementSibling.querySelector('.text').textContent), `${what} 0.`, 'the line goes there at once, not above a later one first')
     await new Promise(resolve => setTimeout(resolve, 1500)) // eslint-disable-line tests/no-waiting -- longer than it takes to say that something was read
     assert.ok(Math.abs(await at() - 60) < 3 && await below() > 200, 'it stays there')
     assert.ok(!await isRead(), 'only the first of them were on the screen')
@@ -97,7 +91,7 @@ export const missedIn = kind => async ({page, gate, app, context, alice, bob, si
 
   await box.fill('I was just about')
   await missMany('asleep', {isAsleep: true})
-  await isAtFirst('asleep', {heardOne: true})
+  await isAtFirst('asleep')
   assert.equal(await box.inputValue(), 'I was just about')
   await shot(`asleep-${kind}`)
   await box.fill('')

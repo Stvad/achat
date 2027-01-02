@@ -29,7 +29,7 @@ const BREAKS = `/** @name Breaks */
 export default ({messageRenderersFacet}) => messageRenderersFacet.of({id: 'breaks', matches: () => true, Component: () => { throw new Error('no') }})`
 
 const runtime = resolveFacetRuntimeSync(features)
-const say = (body: string) => ({id: body, eventId: `$${body}`, roomId: ROOM, senderId: '@bob:x', senderName: 'Bob', kind: 'm.text', body, mine: false, linked: [], content: {}}) as unknown as Message
+const say = (body: string) => ({id: body, eventId: `$${body}`, roomId: ROOM, senderId: '@bob:x', senderName: 'Bob', kind: 'm.text', body, mine: false, linked: [], linkPreviews: [], content: {}}) as unknown as Message
 let messages: Message[]
 let values: PersonValue[] | null
 const sendText = vi.fn(async () => {})
