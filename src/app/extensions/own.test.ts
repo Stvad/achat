@@ -2589,6 +2589,22 @@ describe('pictures of one’s own', () => {
     expect(await own.pictures(shownIn({own}))).toEqual(pictures)
   })
 
+  it('come along when a yes in a chat updates their own one, and those of the one before stay as earlier ones if it has none', async () => {
+    const pictures = [await seeds()]
+    const codeOf = (n: number) => `/** @name Seeds */ // ${n}`
+    const {own, extensions} = await account.createDevice().open()
+    await own.put({...put(codeOf(1)), name: 'Seeds'}, 'one')
+    const say = async (n: number, those?: typeof pictures) => {
+      const now = {id: 'x', eventId: `$${n}`, addedBy: '@bob:x'}
+      extensions.follow('!a:x', [now])
+      await extensions.turnOn('!a:x', now, codeOf(n), {version: `${n}`, pictures: those})
+      await account.settle()
+      return own.pictures(shownIn({own}))
+    }
+    expect(await say(2, pictures)).toEqual(pictures)
+    expect(await say(3)).toEqual([{...pictures[0], ...earlier}])
+  })
+
   it('don’t keep a new version waiting while the account doesn’t answer', async () => {
     const {tablet} = await sharing()
     const {own} = await tablet.open()
