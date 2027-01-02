@@ -126,8 +126,10 @@ const ToRead = ({one, source}: {one: OwnExtension; source: string}) => {
     <>
       <p><b>You haven’t looked at this version yet.</b></p>
       <Whose from={one.from} isAdded />
-      {before === undefined ? <p className="quiet" role="status">One moment…</p> : before === null ? <Code source={source} />
-        : <Changes before={before} now={source} since="the version you last looked at" otherwise={<Code source={source} />} />}
+      {before === undefined ? <p className="quiet" role="status">One moment…</p> : <>
+        {before !== null && <Changes before={before} now={source} since="the version you last looked at" />}
+        <Code source={source} isFolded={before !== null} />
+      </>}
       <Danger />
     </>
   )
@@ -156,7 +158,7 @@ const WithCode = ({roomId, mine: {name, one, isLookedAt, says}, forWhom, onBack,
     <p className="quiet"><Theirs text={says} /></p>
     {source === null ? <>{loading}<OnlyBack onBack={onBack} /></> : <>
       {!isLookedAt && <ToRead one={one} source={source} />}
-      {forWhom === 'all' ? <Ready roomId={roomId} isThere back="Back" about={{name, from: one.from, writer: one.from?.name ?? null, pictures, load: async () => source}} onOther={onBack} onSent={close} /> : <>
+      {forWhom === 'all' ? <Ready roomId={roomId} isThere back="Back" isRead={!isLookedAt} source={source} about={{name, from: one.from, writer: one.from?.name ?? null, pictures}} onOther={onBack} onSent={close} /> : <>
         {isUpdate && <p>{UPDATES_YOURS}</p>}
         <div className="sheet-end">
           {error && <p className="error" role="alert">{error}</p>}

@@ -97,27 +97,30 @@ export const OfferButton = ({offering: {isSending, there, send}, onSent}: {offer
   }}>{isSending ? 'One moment…' : 'Share'}</button>
 )
 
-type About = Omit<Offered, 'source'> & {writer: string | null; load: () => Promise<string | null>}
-/** `back` is what the way back is called, and with `isThere` they're on the chat's page already. */
-export const Ready = ({roomId, about: {load, writer, pictures, ...about}, back = 'Another chat', isThere, onOther, onSent}: {roomId: string; about: About; back?: string; isThere?: boolean; onOther: () => void; onSent: () => void}) => {
-  const [offered, setOffered] = useState<Offered | null>(null)
-  const loading = useAttempt()
-  const prepare = async () => {
-    const source = await load()
-    if (source === null) throw new Error(NO_CODE)
-    setOffered({...about, source})
-  }
-  // Once: what's shown is what will be offered.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => void loading.attempt(prepare), [])
-  const withPictures = offered && {...offered, pictures}
-  const offering = useOffer(roomId, withPictures, 0, isThere)
-  const error = loading.error || offering.error
+type About = Omit<Offered, 'source'> & {writer: string | null}
+interface ReadyFor {
+  roomId: string
+  about: About
+  /** What the way back is called. */
+  back?: string
+  /** They're on the chat's page already. */
+  isThere?: boolean
+  /** All of the code is on the page above this. */
+  isRead?: boolean
+  onOther: () => void
+  onSent: () => void
+}
+/** What everyone in a chat gets, before they do. What's shown is what's offered, so `source` stays as it is. Null until it's there, and `error` says why it isn't. */
+export const Ready = ({roomId, about: {writer, ...about}, source, error: why = '', back = 'Another chat', isThere, isRead, onOther, onSent}: ReadyFor & {source: string | null; error?: string}) => {
+  const {pictures} = about
+  const offered = source === null ? null : {...about, source}
+  const offering = useOffer(roomId, offered, 0, isThere)
+  const error = why || offering.error
   return (
     <>
       {pictures && <Pictures pictures={pictures} />}
-      {withPictures && <WhatHappens offering={offering} offered={withPictures} writer={writer} />}
-      {offered && offering.there && <Code source={offered.source} isFolded />}
+      {offered && <WhatHappens offering={offering} offered={offered} writer={writer} />}
+      {offered && !isRead && offering.there && <Code source={offered.source} isFolded />}
       <div className="sheet-end">
         {error && <p className="error" role="alert">{error}</p>}
         <Progress transfer={offering.transfer} />
@@ -130,7 +133,21 @@ export const Ready = ({roomId, about: {load, writer, pictures, ...about}, back =
   )
 }
 
+const Loaded = ({load, ...ready}: ReadyFor & {load: () => Promise<string | null>}) => {
+  const [source, setSource] = useState<string | null>(null)
+  const {error, attempt} = useAttempt()
+  const prepare = async () => {
+    const found = await load()
+    if (found === null) throw new Error(NO_CODE)
+    setSource(found)
+  }
+  // Once: what's shown is what will be offered.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void attempt(prepare), [])
+  return <Ready source={source} error={error} {...ready} />
+}
+
 /** Shares an extension of one's own with a chat, where each person decides about it. Theirs stays where it is. */
-export const Offer = ({onClose, ...about}: About & {onClose: () => void}) => (
-  <InSteps title="Share with a chat" onClose={onClose}>{(roomId, onOther, close) => <Ready roomId={roomId} about={about} onOther={onOther} onSent={close} />}</InSteps>
+export const Offer = ({onClose, load, ...about}: About & {load: () => Promise<string | null>; onClose: () => void}) => (
+  <InSteps title="Share with a chat" onClose={onClose}>{(roomId, onOther, close) => <Loaded roomId={roomId} about={about} load={load} onOther={onOther} onSent={close} />}</InSteps>
 )

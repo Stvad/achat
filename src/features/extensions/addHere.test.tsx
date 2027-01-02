@@ -355,6 +355,8 @@ it('shows that code before it goes to everyone, too', async () => {
   await press(EVERYONE)
   await until(() => expect(sheet()!.querySelector('.danger')).not.toBeNull())
   expect(sheet()!.textContent).toContain('You haven’t looked at this version yet.')
+  await until(() => expect(button('Share')!.disabled).toBe(false))
+  expect([...sheet()!.querySelectorAll('figcaption')].filter(({textContent}) => textContent.startsWith('Code,')), 'once').toHaveLength(1)
 })
 
 it('says that it updates theirs where they have another version, in the list and before the yes', async () => {
