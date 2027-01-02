@@ -105,6 +105,37 @@ it('doesn’t take the place of one that they’ve given another name meanwhile'
   expect(page.own.list().map(({name, rooms}) => [name, rooms])).toEqual([['Poll', [OTHER]], ['Vote', [THIRD]], ['Poll', [ROOM]]])
 })
 
+it('leaves one that they’ve put elsewhere meanwhile where it is', async () => {
+  await put([OTHER])
+  await addIn(ROOM)
+  await page.own.setRooms(page.own.list().find(({rooms}) => rooms?.[0] === ROOM)!.id, [THIRD])
+  await addIn(ROOM)
+  expect([places(), runs()]).toEqual([[[[OTHER], true], [[THIRD], true], [[ROOM], true]], [1, 1, 1]])
+})
+
+it('leaves one that’s on everywhere, in another version, on everywhere', async () => {
+  const [phone, tablet] = [account.createDevice(), account.createDevice()]
+  page = await phone.open()
+  await put([OTHER])
+  await addIn(ROOM)
+  page = await tablet.open()
+  await page.own.accept(page.own.asking()!, new Set(['mine', page.own.list()[1]?.id ?? '']))
+  const added = page.own.list().find(({rooms}) => rooms?.[0] === ROOM)!
+  account.server.online = false
+  await put(null, added.id, SECOND)
+  account.server.online = true
+  page = await phone.open()
+  await put([OTHER])
+  await put([OTHER])
+  page = await tablet.open()
+  await settle()
+  const versions = () => [ROOM, OTHER, THIRD].map(roomId => page.runs(roomId))
+  expect(versions(), 'two versions').toEqual([[SECOND], [FIRST, SECOND], [SECOND]])
+  await addIn(ROOM)
+  expect(versions()).toEqual([[FIRST], [FIRST], [FIRST]])
+  expect(page.own.list(), 'and makes no other one').toHaveLength(2)
+})
+
 it('gets a new version with the others', async () => {
   await put([OTHER])
   await addIn(ROOM)

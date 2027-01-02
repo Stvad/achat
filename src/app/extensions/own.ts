@@ -6,7 +6,7 @@ import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
 import {beginningOf, isFromSame, isSameName, readClaims, asBeforeSending, asEarlier} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
-import {freeInsteadId, inAllPlaces, justInId, withOffsOfChats, type Posted, type There, type Yes} from './agree'
+import {freeInsteadId, inAllPlaces, isOnlyIn, justInId, withOffsOfChats, type Posted, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
 import {BY_HAND, hasAgreedCode, hasNews, hasPlace, idOf, isKnown, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, MOST_UNTOLD, NOWHERE, plain, previousFor, read, shownAsEarlier, stillAnswering, toStore, UNKNOWN, untold, waitsHere, type Copy, type Kept, type Known, type PicturesAt, type Previous, type Shown} from './kept'
 import {createLooks} from './looks'
@@ -937,8 +937,9 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const mine = named(name).filter(isOwn)
       const isHere = mine.find(each => mayRunHere(each) && isSameVersion(each.hash, hash) && (each.rooms?.includes(roomId) ?? true))
       if (isHere) return decideForAll(isHere.id, () => ({}))
-      const wasHere = mine.find(({rooms}) => rooms?.length === 1 && rooms[0] === roomId)
-      await put({name, source, rooms: [roomId], from: one.from, pictures: copy.pictures[hash] ?? (hasPlace(one) ? {at: one.at, hash} : undefined)}, wasHere?.id ?? justInId(copy.extensions, roomId, name), wasHere)
+      /** One that's on here and elsewhere, in another version after two devices decided differently, stays where it is. */
+      const wasHere = mine.find(each => isOn(each) && (each.rooms?.includes(roomId) ?? true)) ?? mine.find(each => isOnlyIn(each, roomId))
+      await put({name, source, rooms: wasHere && isOn(wasHere) ? wasHere.rooms : [roomId], from: one.from, pictures: copy.pictures[hash] ?? (hasPlace(one) ? {at: one.at, hash} : undefined)}, wasHere?.id ?? justInId(copy.extensions, roomId, name), wasHere)
     },
     /** Takes what they have with this name, only for themselves, out of one chat. One that's on everywhere stays. */
     leave: (roomId: string, name: string) => decideAll(() => copy.extensions.map(each => {
