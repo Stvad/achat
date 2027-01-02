@@ -54,8 +54,11 @@ const step = fc.oneof(
 )
 type Step = typeof step extends fc.Arbitrary<infer T> ? T : never
 
-const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown = true, isLiveAtFirst = true}: {before: Kind[]; readAtFirst: number; steps: Step[]; gap: [number, number]; isKnown?: boolean; isLiveAtFirst?: boolean}) => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']})
+/** Somebody does something outside of the conversation, and so is there (`attendance.ts`). */
+const beThere = () => dispatchEvent(new Event('click'))
+
+const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown = true, isLiveAtFirst = true, isThereAtFirst = true}: {before: Kind[]; readAtFirst: number; steps: Step[]; gap: [number, number]; isKnown?: boolean; isLiveAtFirst?: boolean; isThereAtFirst?: boolean}) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'requestAnimationFrame', 'cancelAnimationFrame']})
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   for (const name of ['IntersectionObserver', 'ResizeObserver']) vi.stubGlobal(name, class { observe() {} disconnect() {} })
   const {later, answer, answerAll} = createAnswers()
@@ -213,6 +216,11 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
     })
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible)
     Element.prototype.animate = vi.fn()
+    // Whether somebody is there is kept for the whole page, so it would be left from the case before.
+    visible = 'hidden'
+    document.dispatchEvent(new Event('visibilitychange'))
+    visible = 'visible'
+    if (isThereAtFirst) beThere()
     location.hash = '#/room/!r'
     const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
     const settle = () => wait(0)
@@ -339,9 +347,11 @@ const play = async ({before, readAtFirst, steps, gap: [gapAt, gapSize], isKnown 
         // It says that they're done with all of it, and achat may tell the server at once.
         owed = []
         jumpedOver.clear()
+        said.forEach((_, n) => scrolledPast.add(n)) // also for what they jump to later
         await press(/newest|jumped over/)
       } else if (now.act === 'leaveUpThere') {
         if (visible !== 'visible' || isCovered || !isLive || isBehind || hidden.size) continue
+        await act(async () => void beThere()) // or what was missed before is still to be found once they're back
         await draw()
         await answerAll(settle)
         await wait(2000) // also for a finger
@@ -538,7 +548,16 @@ it.each<[string, Story]>([
     before: Array.from({length: 15}, () => other), readAtFirst: 0, gap: [0, 0],
     steps: [...Array.from({length: 6}, () => ({act: 'answer', pick: 0, ok: true} as const)), {act: 'jump', to: .8}, {act: 'wait', ms: 600}, {act: 'scroll', to: 1}, {act: 'wait', ms: 600}],
   }],
+  ['somebody finds on coming back what came while nobody was there, and leaves again at once', {
+    before: [both], readAtFirst: 0, gap: [0, 0], isThereAtFirst: false,
+    steps: [{act: 'arriveBetween', answers: 1, kinds: [both]}, {act: 'arrive', kinds: [both, mention, both, both], isDrawn: false}, {act: 'leaveUpThere', to: 0, waits: false, kinds: [both]}],
+  }],
+  ['somebody goes to the newest, which says that they’re done with all of it, and jumps back and forth after that', {
+    before: [both, both, both, both, mention], readAtFirst: 0, gap: [.0007, 0], isKnown: false, isThereAtFirst: false,
+    steps: [{act: 'answer', pick: 0, ok: false}, {act: 'missAgain', answers: 1, missing: [both, both, both, both, other, both], kinds: [both, own, other], finds: 1, isFilled: false}, {act: 'fill', isDrawn: false}, {act: 'startOver', keeps: 3}, {act: 'cover', isCovered: false}, {act: 'arrived'}, {act: 'readElsewhere', upTo: .0284, isDrawn: false},
+      {act: 'newest'}, {act: 'draw'}, {act: 'jump', to: .4905}, {act: 'cutOff', isDrawn: false}, {act: 'answer', pick: 0, ok: true}, {act: 'jump', to: .9908}, {act: 'answer', pick: 0, ok: true}, {act: 'letGo', how: 'click'}, {act: 'draw'}],
+  }],
 ])('nothing is lost when %s', (_, story) => play(story))
 
 fuzz('nothing new counts as read without being seen, whenever achat hears how far was read', 150, fc.asyncProperty(
-  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.oneof(fc.constant(0), fc.nat(10))), isKnown: fc.boolean(), isLiveAtFirst: fc.boolean()}), play))
+  fc.record({before: fc.array(kind, {minLength: 1, maxLength: 15}), readAtFirst: share, steps: fc.array(step, {maxLength: 25}), gap: fc.tuple(share, fc.oneof(fc.constant(0), fc.nat(10))), isKnown: fc.boolean(), isLiveAtFirst: fc.boolean(), isThereAtFirst: fc.boolean()}), play))

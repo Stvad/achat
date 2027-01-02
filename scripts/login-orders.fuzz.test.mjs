@@ -903,9 +903,18 @@ describe('where the service worker sees no locks of achat, as on an iPad', () =>
       await pass(160_000)
       check()
       expect(achat.state).toBe('works')
-      server.expireAll()
-      const last = wakeWorker()
-      await pass(20_000)
+      const push = async () => {
+        server.expireAll()
+        const worker = wakeWorker()
+        await pass(20_000)
+        return worker
+      }
+      let last = await push()
+      // achat can have renewed it in the same moment each time. Then this one push gives up, and the next one works.
+      if (last.hasTriedAll) {
+        expect(achat.state).toBe('works')
+        last = await push()
+      }
       expect([last.hasRead, last.why], 'the service worker isn’t stuck').toEqual([true, undefined])
     },
   ))
