@@ -1,0 +1,26 @@
+name: Shots
+on:
+  push:
+    branches: [claude/answer-colours-shots]
+permissions:
+  contents: write
+jobs:
+  shots:
+    if: ${{ !startsWith(github.event.head_commit.message, 'Shots from') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          browser: chromium
+      - run: pnpm build
+      - run: mkdir -p out && node scripts/browser-test.mjs chromium --only answer-shots --shots out 2>&1 | tee out/log.txt
+      - if: always()
+        run: |
+          mkdir -p shots && cp -r out/* shots/ || true
+          git config user.name shots && git config user.email shots@localhost
+          git add -f shots && git commit -m "Shots from answer" -- shots
+          git push origin "HEAD:$GITHUB_REF_NAME"
