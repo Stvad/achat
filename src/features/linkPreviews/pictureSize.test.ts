@@ -28,6 +28,16 @@ it('knows nothing of other files, or of a part that’s too short', () => {
   for (const beginning of Object.values(MADE)) expect(pictureSize(bytesIn(beginning).subarray(0, 20))).toBeNull()
 })
 
+it.each([0x00, 0x01, 0xD0, 0xD8, 0xD9, 0xC3, 0xC8, 0xCC])('goes by no size in a JPEG after a mark that browsers may read in another way (%i)', mark => {
+  const start = (side: number) => [0xFF, 0xC0, 0, 11, 8, side >> 8, side & 255, side >> 8, side & 255, 1]
+  const jpeg = (...before: number[]) => Uint8Array.from([0xFF, 0xD8, ...before, ...start(40_000), ...start(7)])
+  expect(pictureSize(jpeg())).toEqual({width: 40_000, height: 40_000})
+  // As a length it would lead past the first size to the second.
+  expect(pictureSize(jpeg(0xFF, mark, 0, 12))).toBeNull()
+  expect(pictureSize(jpeg(0xFF, mark))).toBeNull()
+  expect(pictureSize(jpeg(0xFF, 0xE0, 0, 1))).toBeNull()
+})
+
 fuzz('comes to an end with any bytes', 300, fc.property(fc.constantFrom(...Object.values(MADE), ''), fc.array(fc.oneof(fc.constant(0xFF), fc.nat(255)), {maxLength: 60}), fc.nat(60), (beginning, others, at) => {
   const bytes = [...bytesIn(beginning)]
   bytes.splice(at, others.length, ...others)

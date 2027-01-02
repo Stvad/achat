@@ -1,3 +1,8 @@
+/** How the picture itself begins in a JPEG, in the ways that browsers know. */
+const STARTS = new Set([0xC0, 0xC1, 0xC2])
+/** What may come before that, each with its length. With anything else, a browser could go on at another place than this, and find another size. */
+const BEFORE = new Set([0xC4, 0xDB, 0xDD, 0xFE, ...Array.from({length: 16}, (_, i) => 0xE0 + i)])
+
 /** How large a picture would be once it's unpacked, from the beginning of its file. Null for what isn't PNG, JPEG or WebP, or is damaged.
  *  Not for GIF: a picture in one can be larger than it says at the beginning. */
 export const pictureSize = (bytes: Uint8Array): {width: number; height: number} | null => {
@@ -16,9 +21,9 @@ export const pictureSize = (bytes: Uint8Array): {width: number; height: number} 
     for (let at = 2; bytes[at] === 0xFF;) {
       const kind = bytes[at + 1]
       if (kind === 0xFF) at++ // filling
-      // The beginning of the picture itself, in one of several ways. C4, C8 and CC are something else.
-      else if (kind >= 0xC0 && kind <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(kind)) return found(view.getUint16(at + 7), view.getUint16(at + 5))
-      else at += 2 + view.getUint16(at + 2)
+      else if (STARTS.has(kind)) return found(view.getUint16(at + 7), view.getUint16(at + 5))
+      else if (BEFORE.has(kind) && view.getUint16(at + 2) >= 2) at += 2 + view.getUint16(at + 2)
+      else return null
     }
   } catch { /* it ends too soon */ }
   return null
