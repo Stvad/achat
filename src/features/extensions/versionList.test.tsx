@@ -41,31 +41,39 @@ let files: Record<string, number>
 /** What was fetched as a file. */
 let fetched: string[]
 let list: RoomExtension[]
+let isSettled: boolean
+let isEncrypted: boolean
 let version: number
 const listeners = new Set<() => void>()
-const look = async (_: string, {eventId}: {eventId: string}) => {
+const load = async (_: string, {eventId}: {eventId: string}) => {
   const message = messages[eventId]
   if (!message) throw new Error('achat can’t read its code.')
   const source = message.source!
   return {name: readClaims(source).name, hash: await hashOf(source), size: source.length, writtenBy: 'June', writer: {id: '@june:x', mine: false}, encrypted: true, addedBy: null, mayStillChange: true, trustIssue: null, isAsWritten: true, after: null, afterId: null, version: '', ...message} as ExtensionCode
 }
+const look = vi.fn(async (roomId: string, extension: RoomExtension) => {
+  const {source, ...about} = await load(roomId, extension)
+  return extension.eventId in files ? about : {...about, source}
+})
+/** What the server says that the chats have which aren't open. */
+const ask = vi.fn(async () => [one('$1')])
 const putBy = vi.fn(async ({eventId}: Pick<Message, 'eventId'>) => (eventId === '$other' ? null : 'seeds'))
 const chat = standIn({
   subscribe: (listener: () => void) => {
     listeners.add(listener)
     return () => listeners.delete(listener)
   },
-  version: () => version, room: (id: string) => ({id, name: 'Garden club', encrypted: true}),
+  version: () => version, room: (id: string) => ({id, name: 'Garden club', encrypted: isEncrypted}),
   rooms: () => [{id: GARDEN, name: 'Garden club', invited: false}, {id: BALCONY, name: 'Balcony', invited: false}],
   drafts: createDevice().reopen(), identities: {of: () => null, look: async () => ({trust: 'none', unconfirmed: []})}, people: {inRoom: async () => []},
   ownExtensions: {list: () => undefined},
   roomExtensions: {
-    list: (roomId: string) => (roomId === GARDEN ? list : []), mayChange: async () => false, forEveryone: async () => ({isOn: false, mayDecide: false}), ask: async () => [one('$1')], putBy, look,
-    load: async (roomId: string, extension: RoomExtension, {most}: Fetching = {}) => {
+    list: (roomId: string) => (roomId === GARDEN ? list : []), mayChange: async () => false, forEveryone: async () => ({isOn: false, mayDecide: false}), ask, putBy, look,
+    isSettled: () => isSettled, load: async (roomId: string, extension: RoomExtension, {most}: Fetching = {}) => {
       const size = files[extension.eventId]
       if (size !== undefined && most !== undefined && size > most) throw new Larger(size)
       if (size !== undefined) fetched.push(extension.eventId)
-      return look(roomId, extension)
+      return load(roomId, extension)
     },
   },
 })
@@ -109,8 +117,8 @@ beforeEach(() => {
   localStorage.clear()
   version = 0
   messages = Object.fromEntries([1, 2, 3].map(n => [`$${n}`, made(n)]))
-  ;[files, fetched, list] = [{}, [], [one('$3')]]
-  putBy.mockClear()
+  ;[files, fetched, list, isSettled, isEncrypted] = [{}, [], [one('$3')], true, true]
+  for (const each of [putBy, ask, look]) each.mockClear()
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: () => []})})
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
@@ -128,7 +136,7 @@ describe('the list of versions', () => {
     await open('$3')
     expect(days()).toEqual([3, 2, 1].map(dayOf))
     expect(said()).toEqual(await Promise.all([3, 2, 1].map(async n => `Sent by June @june:x. Code ID ${shortOf(await codeIdOf(code(n)))}`)))
-    expect(page.textContent).toContain('That’s the first one.')
+    expect(page.textContent).toContain('Its message says that it’s the first one.')
     await press('Versions')
     expect(said()).toEqual([])
   })
@@ -144,13 +152,13 @@ describe('the list of versions', () => {
     await open('$12')
     expect([said().length, page.textContent!.includes('the first one')]).toEqual([10, false])
     await press('Show more')
-    expect([said().length, button('Show more'), page.textContent!.includes('That’s the first one.')]).toEqual([12, undefined, true])
+    expect([said().length, button('Show more'), page.textContent!.includes('Its message says that it’s the first one.')]).toEqual([12, undefined, true])
   })
 
   it('knows that the tenth is the first without being asked', async () => {
     messages = Object.fromEntries(Array.from({length: 10}, (_, i) => [`$${i + 1}`, made(i + 1)]))
     await open('$10')
-    expect([said().length, button('Show more'), page.textContent!.includes('That’s the first one.')]).toEqual([10, undefined, true])
+    expect([said().length, button('Show more'), page.textContent!.includes('Its message says that it’s the first one.')]).toEqual([10, undefined, true])
   })
 
   it.each<[string, () => void, number]>([
@@ -162,7 +170,7 @@ describe('the list of versions', () => {
     await open('$3')
     expect(said()).toHaveLength(shown)
     expect(page.textContent).toContain('achat can’t find the ones before.')
-    expect(page.textContent).not.toContain('That’s the first one.')
+    expect(page.textContent).not.toContain('Its message says that it’s the first one.')
     expect(button('Try again')).toBeUndefined()
   })
 
@@ -172,7 +180,7 @@ describe('the list of versions', () => {
     expect([said().length, page.textContent!.includes('achat can’t find the ones before.')]).toEqual([1, true])
     messages.$2 = made(2)
     await press('Try again')
-    expect([said().length, page.textContent!.includes('That’s the first one.')]).toEqual([3, true])
+    expect([said().length, page.textContent!.includes('Its message says that it’s the first one.')]).toEqual([3, true])
     delete messages.$3
     await open('$3')
     expect(page.textContent).toContain('achat can’t read the version that this chat has.')
@@ -197,6 +205,71 @@ describe('the list of versions', () => {
     await act(async () => extensions.own.put({name: 'Seeds', source: `${code(3)}\n// End\n`, rooms: null}, 'mine'))
     await settle()
     expect(have(), 'the last line is only from sending').toEqual(['You have this one.', 'You have this one. It’s off.', 'You had this one before.'])
+  })
+
+  it('doesn’t pass on that one is the first if they have or had one here that it doesn’t lead to', async () => {
+    const end = () => page.querySelector('.versions ~ p')!.textContent
+    const [first, other] = ['Its message says that it’s the first one.', 'You have or had a version here that isn’t in this list.']
+    await turnOn(1)
+    await open('$3')
+    expect(end()).toBe(first)
+    messages.$3 = made(3, {after: null, afterId: null, isFirst: true})
+    await open('$3')
+    expect(end()).toBe(other)
+    await turnOn(3)
+    await open('$3')
+    expect(end()).toBe(first)
+    const [now] = extensions.own.whole()
+    const whole = vi.spyOn(extensions.own, 'whole').mockReturnValue([{...now, came: [{version: 'v2', eventId: '', nth: 1, told: true, hash: '', by: '', name: ''}]}])
+    await open('$3')
+    expect(end(), 'one came without asking').toBe(other)
+    whole.mockRestore()
+    vi.spyOn(extensions.own, 'previous').mockReturnValue({hash: await hashOf(code(1)), from: null, wasOff: false})
+    await open('$3')
+    expect(end(), 'they had one before').toBe(other)
+  })
+
+  it('knows one that was removed and added again by its name', async () => {
+    messages.$3 = made(3, {after: null, afterId: null, isFirst: true})
+    await act(async () => extensions.turnOn(GARDEN, {...one('$2'), id: 'before'}, code(2)))
+    await open('$3')
+    expect(page.textContent).toContain('You have or had a version here that isn’t in this list.')
+    expect(page.textContent).not.toContain('the first one')
+  })
+
+  it('says on the line what’s in doubt about who sent it, and above it that the server could have made all of them', async () => {
+    messages.$3 = made(3, {trustIssue: {text: 'This wasn’t encrypted', level: 'warning'}})
+    messages.$2 = made(2, {writtenBy: '@june:x'})
+    await open('$3')
+    expect(said()[0]).toMatch(/^Sent by June @june:x\. This wasn’t encrypted\. Code ID/)
+    expect(said()[1], 'somebody without a name').toMatch(/^Sent by @june:x\. Code ID/)
+    expect(page.textContent).not.toContain('isn’t encrypted')
+    ;[isEncrypted, version] = [false, 1]
+    await open('$3')
+    expect(page.querySelector('.choices + p')!.textContent).toBe('This chat isn’t encrypted, so its server could have changed who these are from, and the code.')
+  })
+
+  it('takes a time that no calendar has for none', async () => {
+    messages.$3 = made(3, {sentAt: 1e20})
+    await open('$3')
+    expect(days()).toEqual(['On an unknown day', dayOf(2), dayOf(1)])
+  })
+
+  it('asks once for each message, also if the code is a file, and for no more once it’s closed', async () => {
+    files = {$2: 300_000}
+    await open('$3')
+    expect(look.mock.calls.map(([, {eventId}]) => eventId)).toEqual(['$3', '$2', '$1'])
+    look.mockClear()
+    let answer = () => {}
+    look.mockImplementationOnce(async (...asked) => {
+      await new Promise<void>(resolve => { answer = resolve })
+      return load(...asked)
+    })
+    await open('$3')
+    await press('Versions')
+    answer()
+    await settle()
+    expect(look).toHaveBeenCalledOnce()
   })
 
   it('says that they had one that came without asking', async () => {
@@ -244,6 +317,7 @@ describe('one of them', () => {
   })
 
   it('isn’t shown with other code than the one in the list', async () => {
+    files = {$3: 300_000}
     await open('$3')
     messages.$3 = made(3, {version: 'swapped', source: code('bad')})
     await press(dayOf(3))
@@ -298,20 +372,25 @@ describe('the code ID', () => {
     expect(page.querySelector('code')!.textContent).toBe(shortOf(id))
   })
 
-  it('says where else the same code is, as long as that chat still has it, and if theirs here is other code', async () => {
+  const shown = async (n: number) => {
+    await draw(<CodeId source={code(n)} here={{roomId: GARDEN, extension: one('$3')}} />)
+    return [...page.querySelectorAll('.code-id > p')].slice(2).map(({textContent}) => textContent)
+  }
+  it('says where else the same code is, once the server has said that this chat still has it, and if theirs here is other code', async () => {
     await turnOn(1, BALCONY)
+    await turnOn(1, '!left:x') // a chat that they aren't in any more
     await turnOn(2)
-    const here = {roomId: GARDEN, extension: one('$3')}
-    const shown = async (n: number) => {
-      await draw(<CodeId source={code(n)} here={here} />)
-      return [...page.querySelectorAll('.code-id > p')].slice(2).map(({textContent}) => textContent)
-    }
+    expect(await shown(1), 'nobody knows yet').toEqual(['Different code from yours.'])
+    onTestFinished(extensions.connect(chat))
+    await settle()
     expect([await shown(1), await shown(2), await shown(3)]).toEqual([['The same code as in Balcony.', 'Different code from yours.'], [], ['Different code from yours.']])
-    const now = vi.spyOn(extensions.own.ofRooms, 'now').mockImplementation(({id}) => ({id, eventId: '$9', addedBy: ''}))
-    expect(await shown(1)).toEqual(['Different code from yours.'])
-    now.mockRestore()
-    await turnOn(1, '!left:x')
-    expect(await shown(1), 'a chat that they aren’t in any more').toEqual(['The same code as in Balcony.', 'Different code from yours.'])
+  })
+
+  it('doesn’t name a chat that has another version by now', async () => {
+    ask.mockResolvedValueOnce([one('$9')])
+    await turnOn(1, BALCONY)
+    onTestFinished(extensions.connect(chat))
+    expect([await shown(1), ask.mock.calls.length]).toEqual([[], 1])
   })
 
   it('reads the person’s own code only once for that, which can be long', async () => {
@@ -340,14 +419,55 @@ describe('below the message of a version', () => {
 
   it('says that the chat has another one now, and leads there', async () => {
     extensions.follow(GARDEN, list)
-    expect(await below('$1')).toBe('This chat has another version now.Take a look')
+    expect(await below('$1')).toBe('This chat uses another version.Take a look')
     expect(page.querySelector('a')!.getAttribute('href')).toBe(panelHref(GARDEN, 'extensions'))
     await turnOn(3)
     await settle()
-    expect(page.textContent).toBe('This chat has another version now. You have that one.Open')
+    expect(page.textContent).toBe('This chat uses another version. You have that one.Open')
     await act(async () => extensions.turnOff(GARDEN, one('$3')))
     await settle()
-    expect(page.textContent).toBe('This chat has another version now.Open')
+    expect(page.textContent).toBe('This chat uses another version.Open')
+  })
+
+  const tell = () => act(async () => {
+    version++
+    listeners.forEach(listener => listener())
+  })
+  it('says nothing until it’s settled what the chat has, and then leaves what it said while that’s in doubt again', async () => {
+    ;[isSettled, list] = [false, [one('$2')]]
+    expect(await below('$3')).toBe('')
+    ;[isSettled, list] = [true, [one('$3')]]
+    await tell()
+    await settle()
+    expect(page.textContent).toBe('')
+    expect(await below('$2')).toContain('This chat uses another version.')
+    ;[isSettled, list] = [false, []]
+    await tell()
+    await settle()
+    expect(page.textContent).toContain('This chat uses another version.')
+    isSettled = true
+    await tell()
+    await settle()
+    expect(page.textContent).toBe('')
+  })
+
+  it('asks which extension it’s about only if the chat has any, and another message', async () => {
+    await below('$3')
+    list = []
+    await below('$1')
+    expect(putBy).not.toHaveBeenCalled()
+  })
+
+  it('moves nothing during a tap', async () => {
+    isSettled = false
+    await below('$1')
+    await act(async () => window.dispatchEvent(new Event('pointerdown')))
+    isSettled = true
+    await tell()
+    await settle()
+    expect(page.textContent).toBe('')
+    await act(async () => window.dispatchEvent(new Event('pointercancel')))
+    expect(page.textContent).toContain('This chat uses another version.')
   })
 
   it('says nothing below the one that the chat has, other messages, and once the chat has none', async () => {
@@ -367,6 +487,9 @@ describe('below the message of a version', () => {
     await act(() => vi.advanceTimersByTimeAsync(4000))
     expect(page.textContent).toBe('')
     await act(() => vi.advanceTimersByTimeAsync(2000))
-    expect(page.textContent).toContain('This chat has another version now.')
+    expect(page.textContent).toContain('This chat uses another version.')
+    await act(() => vi.advanceTimersByTimeAsync(60_000))
+    await tell()
+    expect(page.textContent, 'it doesn’t go and come back once the message is older').toContain('This chat uses another version.')
   })
 })

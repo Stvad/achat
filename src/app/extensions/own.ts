@@ -895,6 +895,8 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         // Where new versions needn't ask, one that wasn't opened yet says nothing: it may come by itself.
         return inOpened(carried) ?? (decision && isTaking(decision) ? undefined : inHeard(carried)) ?? {...carried, addedBy: ''}
       },
+      /** The same, but undefined as long as nobody knows. */
+      knownNow: (carried: Carried): RoomExtension | undefined => inOpened(carried) ?? inHeard(carried),
       /** Asks what the rooms still have where something is on, and nothing starts for that. With `rooms` only these, and only if nobody knows yet: that's for
        *  what's drawn again and again. */
       look: async (rooms?: readonly string[]): Promise<void> => {

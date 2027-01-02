@@ -43,7 +43,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | That’s the one you had before. | Reads like a remark, not like something that just happened | You’re back on the version from 29 December. |  |
 | (One in a chat that isn’t on for you) Look at this extension | Doesn’t say that a chat of yours has it | It’s in Garden club, but not on for you. [Take a look] | 4 |
 | (The message isn’t decrypted yet, or the file isn’t there yet) | No text today | achat can’t tell yet whether you have this. | 4 |
-| (Under an older version, in a chat that has another one now) | Says nothing of it | This chat has another version now. You have that one. [Open] / You don’t have that one yet. [Take a look] | 7 |
+| (Under a version that the chat doesn’t use, an older one or one that it never had) | Says nothing of it | This chat uses another version. You have that one. [Open] / You don’t have that one yet. [Take a look] | 7 |
 | 12 MB of 48 MB [Cancel] |  | 12 of 48 MB [Cancel] |  |
 | It has 0.1 MB and takes about 25,000 rows on a phone |  | The code is 0.1 MB, about 25,000 lines on a phone |  |
 
@@ -188,7 +188,8 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (One of them) |  | Where you have it: Every chat, just for you / Garden club, shared with everyone there | 3 |
 | (A chat has one you haven’t agreed to) |  | Balcony has another version, from Tom. Until you decide, yours goes on there. [See what changed] | 3 |
 | (The code ID) | No way to see whether two people have the same code | Code ID 3F9A C271 [Show all]. If somebody else’s is different, their code is different. / The same code as in Garden club. / Different code from yours. | 7 |
-| (Versions) |  | Versions: 1 January, from Claude. You have this one. / 29 December, from Claude. You had this one before. | 7 |
+| (Versions) |  | Versions: 1 January, from Claude. You have this one. / 29 December, from Claude. You had this one before. / This chat isn’t encrypted, so its server could have changed who these are from, and the code. | 7 |
+| (Below the last of them) |  | Its message says that it’s the first one. / You have or had a version here that isn’t in this list. / achat can’t find the ones before. | 7 |
 
 ## A chat’s extensions
 

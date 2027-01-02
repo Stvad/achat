@@ -468,7 +468,7 @@ export type ExtensionPicture = CodeFile & {
   isEarlier?: true
 }
 
-/** What's known of a version without its code. */
+/** What's known of a version without fetching a file. */
 export interface ExtensionAbout {
   /** As its author calls it. Null if it has none. */
   name: string | null
@@ -499,6 +499,8 @@ export interface ExtensionAbout {
   isFirst?: boolean
   /** When it was sent, as the server says. Missing if it doesn't. */
   sentAt?: number
+  /** Its code, if the message itself has it. Missing if that's a file. */
+  source?: string
 }
 export interface ExtensionCode extends ExtensionAbout {
   source: string
@@ -1068,6 +1070,9 @@ export interface ChatApi {
     /** The ids of those that have another version by now, while the server hasn't said yet which. `list` is without them meanwhile, and another one
      *  once this changes. One that was removed is in neither. */
     replaced(roomId: string): readonly string[]
+    /** Whether `list` is what the room has now, as far as achat can know. Not after a change or a gap in syncing, until the server has answered. `list` can be what
+     *  it was before, and goes on counting for what runs. */
+    isSettled(roomId: string): boolean
     /** Call when the room comes on the screen. From then on the list follows changes. */
     open(roomId: string): void
     /** Whether this person may add, replace and remove them. Not the same as `roomSettings.allowed`, which goes by the name and picture. */
@@ -1085,7 +1090,7 @@ export interface ChatApi {
     ask(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension, following?: Fetching): Promise<ExtensionCode>
-    /** What its message says of it, without the code, which can be a large file. */
+    /** What its message says of it. Code that's a file isn't fetched for that. */
     look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
     /** The id of the extension that a message put into the room, as achat does that. Null if it didn't, or not with these words. */
     putBy(message: Pick<Message, 'kind' | 'roomId' | 'eventId' | 'body'>): Promise<string | null>

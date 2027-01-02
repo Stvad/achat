@@ -7,6 +7,7 @@ import {createRoomExtensions} from './roomExtensions'
 
 // Someone who presses Add again after an error has added one extension, not two. And whatever fails and
 // whichever answer comes first, the list ends as the server's. On the way it never has one that the conversation told is gone, also while the engine still answers from before.
+// And while it says that it's settled, it has all that there was when achat was last told of something.
 
 const ROOM = '!a:x'
 const TYPE = 'dev.achat.room.extension'
@@ -29,8 +30,11 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   const untold: [string, string | null][] = []
   /** What each pointed to since the last news of it, that one first. */
   const since = new Map<string, (string | null)[]>()
+  /** What there was at the last news or gap, without what changed after that. */
+  let atLeast = new Map<string, string | null>()
   const point = (id: string, event: string | null) => {
     changes++
+    atLeast.delete(id)
     server.set(id, event)
     untold.push([id, event])
     since.set(id, [...since.get(id) ?? [], event])
@@ -83,6 +87,7 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   /** The conversation tells of everything since. The engine's copy can still be from before (`copy`). */
   const sync = () => {
     told = changes
+    atLeast = new Map(server)
     for (const [id, event] of untold.splice(0)) {
       since.set(id, [event])
       tell(ROOM, [{kind: 'state_event', event_type: TYPE, state_key: id, content: event ? {event} : {}, prev_content: null, change: null, event_id: '$change'}], true)
@@ -99,6 +104,7 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
     else if (act === 'copy') engineHas = state()
     else if (act === 'gap') {
       told = changes // it asks for all of it then
+      atLeast = new Map(server)
       gap(ROOM)
     }
     else if (act === 'offline' || act === 'online') online = act === 'online'
@@ -107,6 +113,7 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
     // It can know more than it was told, as it asks the server, but nothing that's from before the last news.
     for (const {id, eventId} of extensions.list(ROOM)) expect(since.get(id), `step ${i}: ${id}`).toContain(eventId)
     for (const id of extensions.replaced(ROOM)) expect(since.get(id)!.some(event => event !== null), `step ${i}: ${id} was removed`).toBe(true)
+    if (extensions.isSettled(ROOM)) for (const [id, event] of atLeast) expect(extensions.list(ROOM).find(each => each.id === id)?.eventId ?? null, `step ${i}: ${id} is settled`).toBe(event)
   }
   // Only what it wasn't told of yet, or this would put right whatever went wrong before.
   const catchUp = () => { if (told !== changes) sync() }
@@ -131,7 +138,7 @@ fuzz('adds one extension, however often that’s tried, and shows what the serve
   expect(missing, 'added, and not in the list').toEqual([])
   const there = [...server].filter(([, event]) => event).toSorted(([a], [b]) => (a < b ? -1 : 1))
   expect(extensions.list(ROOM).map(({id, eventId}) => [id, eventId])).toEqual(there)
-  expect(extensions.replaced(ROOM)).toEqual([])
+  expect([extensions.replaced(ROOM), extensions.isSettled(ROOM)]).toEqual([[], true])
   expect(there.flatMap(([, event]) => codes.get(event!) ?? []).toSorted()).toEqual(added.toSorted())
   endings.forEach(act => act())
   vi.useRealTimers()

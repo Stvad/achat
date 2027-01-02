@@ -6,6 +6,7 @@ import {addressOf, createCodeFiles, fitsInEvent, goOut, parseCodeFile, type Code
 import {contentOf, fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
 import {inDiffs} from './diffs'
 import {parsePictures, withPictures} from './extensionPictures'
+import {fewAtOnce} from './fewAtOnce'
 import {hashOf} from './hash'
 import {changeLevels, levelFor} from './levels'
 import {isOfState} from './ofState'
@@ -25,6 +26,8 @@ const [APART_MS, LONGEST_APART_MS] = [1000, 30_000]
 const ANSWERED_WITHIN_MS = 30_000
 /** How many times the wait doubles while answers take longer than that. */
 const MOST_DOUBLINGS = 4
+/** Each message that achat wrote about an extension is looked up once it's on the screen, which can have many. */
+const LOOKED_UP_AT_ONCE = 3
 /** Goes on evenly, also when somebody sets the clock. */
 const now = () => performance.now()
 
@@ -86,6 +89,8 @@ interface Carried {
   /** The last one that the server answered, and the one that it has to, or a later one, before no look is needed. */
   settled: number
   needed: number
+  /** How many questions there had been when something last said that the list can be old. Only the server's answer to a later one settles that. */
+  doubted: number
   /** How many times in a row the server took too long. */
   late: number
   /** When a look last asked the server, and how long after that the next one may. */
@@ -99,8 +104,10 @@ interface Carried {
   isOut: boolean
 }
 const nothingYet = (): Carried => ({
-  list: NONE, shown: NONE, replaced: [], told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
+  list: NONE, shown: NONE, replaced: [], told: new Map(), behind: false, gapsSeen: 0, asked: 0, answered: 0, settled: 0, needed: 0, doubted: -1, late: 0, lookedAt: -Infinity, apart: APART_MS, looking: null, again: false, isOut: false,
 })
+
+const isSettled = ({answered, settled, doubted}: Carried) => answered > 0 && settled > doubted
 
 export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] => {
   const {engine, changed, rooms, onDispose} = core
@@ -122,12 +129,14 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     return carried
   }
   const isIn = (roomId: string) => rooms().some(({room_id: id, state}) => id === roomId && state === 'joined')
-  const show = async (carried: Carried) => {
+  /** Whether that told of a change. */
+  const show = async (carried: Carried): Promise<boolean> => {
     const shown = carried.list.filter(({id, eventId}) => !carried.told.has(id) || carried.told.get(id)!.event === eventId)
     const replaced = carried.list.filter(one => !shown.includes(one) && carried.told.get(one.id)!.event !== null).map(({id}) => id)
-    if (JSON.stringify([shown, replaced]) === JSON.stringify([carried.shown, carried.replaced])) return
+    if (JSON.stringify([shown, replaced]) === JSON.stringify([carried.shown, carried.replaced])) return false
     Object.assign(carried, {shown, replaced})
     await changed()
+    return true
   }
   let news = 0
   const hearOf = (carried: Carried, id: string, event: string | null, asked = carried.asked, nth = ++news) => {
@@ -143,12 +152,13 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     return within(ANSWERED_WITHIN_MS, answer.then(async state => {
       if (nth < carried.answered) return
       const found = toExtensions(state)
+      const wasSettled = isSettled(carried)
       Object.assign(carried, {list: found, answered: nth, gapsSeen: gapsNow})
       if (isOfServer) {
         carried.settled = nth
         carried.told.forEach(({asked}, id) => { if (nth > asked) carried.told.delete(id) })
       } else if (found.length) plan(roomId, NOW_AND_THEN_MS)
-      await show(carried)
+      if (!await show(carried) && !wasSettled && isSettled(carried)) await changed()
     }), LATE)
   }
   /** One that carries something goes on running it, also when it isn't on the screen. The others are read when they open. */
@@ -197,16 +207,21 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     unplan(roomId)
     planned.set(roomId, {at, timer: setTimeout(() => {
       unplan(roomId)
-      if (carried.settled < carried.needed) catchUp(roomId)
+      if (carried.settled < carried.needed) askAgain(roomId)
     }, ms)})
   }
   const askServer = (roomId: string) => {
     carriedIn(roomId).behind = true
     return read(roomId)
   }
-  const catchUp = (roomId: string) => {
+  const askAgain = (roomId: string) => {
     carriedIn(roomId).behind = true
     if (matters(roomId)) refresh(roomId)
+  }
+  const doubt = (carried: Carried) => Object.assign(carried, {behind: true, doubted: carried.asked})
+  const catchUp = (roomId: string) => {
+    doubt(carriedIn(roomId))
+    askAgain(roomId)
   }
 
   core.onState((roomId, changes, isNewest) => {
@@ -310,12 +325,13 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
       trustIssue: trustIssueIn(core, roomId, found, {strict: true}), ...(pictures.length && {pictures}),
-      ...(isFirst && {isFirst}), ...(typeof at === 'number' && {sentAt: at}),
+      ...(code.source !== undefined && {source: code.source}), ...(isFirst && {isFirst}), ...(typeof at === 'number' && {sentAt: at}),
     }
     return {about, content: content!, code}
   }
   /** By message. */
   const idsPut = new Map<string, Promise<string | null>>()
+  const inTurn = fewAtOnce(LOOKED_UP_AT_ONCE, ANSWERED_WITHIN_MS)
   const look: ChatApi['roomExtensions']['look'] = async (roomId, extension) => (await messageOf(roomId, extension)).about
 
   return {
@@ -342,11 +358,12 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       return {events: {...fields(events), [POINTER]: level}}
     }, async () => isForEveryone(await members.powerLevels({room_id: roomId})) === isOn),
     list: roomId => (isIn(roomId) && known.get(roomId)?.shown) || NONE,
+    isSettled: roomId => isIn(roomId) && known.has(roomId) && isSettled(known.get(roomId)!),
     replaced: roomId => (isIn(roomId) && known.get(roomId)?.replaced) || [],
     open: roomId => {
       onScreen = roomId
       const carried = carriedIn(roomId)
-      if (carried.gapsSeen !== gaps) carried.behind = true
+      if (carried.gapsSeen !== gaps) doubt(carried)
       refresh(roomId)
     },
     current,
@@ -354,7 +371,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     look,
     putBy: ({kind, roomId, eventId, body}) => {
       if (kind !== 'm.notice' || eventId === null || !isBody(body)) return Promise.resolve(null)
-      const found = idsPut.get(eventId) ?? contentOf(engine, roomId, eventId).then(content => {
+      const found = idsPut.get(eventId) ?? inTurn(() => contentOf(engine, roomId, eventId)).then(content => {
         const {id} = fields(content[FIELD])
         return isId(id) ? id : null
       })
