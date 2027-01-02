@@ -475,9 +475,10 @@ describe('of two answers at once, one starts a session', () => {
 
   it('and none does if somebody says “stop” in that moment', async () => {
     await endWith(QUESTION)
+    const said = world.sent.length
     await both([OWNER, 'short'], [OWNER, 'stop'])
     expect(world.briefs).toHaveLength(1)
-    expect(world.bodies().join()).not.toMatch(/On it, in a new session that|That’s all for today/)
+    expect(world.bodies().slice(said), 'only the answer to “stop”').toEqual([expect.stringMatching(/^The session has ended already/)])
   })
 
   it('and if that one can’t start, the next answer can', async () => {

@@ -52,10 +52,10 @@ describe('asking', () => {
     expect(world.bodies()).toEqual([expect.stringContaining(SESSION)])
   })
 
-  it.each(['https://matrix.to/#/@claude:x', 'https://matrix.to/#/%40claude%3Ax'])('says nothing about links when only Claude is mentioned (%s)', async href => {
+  it.each(['https://matrix.to/#/@claude:x', 'https://matrix.to/#/%40claude%3Ax'])('takes no mention of Claude for a link (%s)', async href => {
     await world.write(OWNER, 'Claude can we have it', {format: 'org.matrix.custom.html', formatted_body: `<a href="${href}">@Claude</a> can we have it`})
     expect(world.briefs[0].request).toBe('@Claude can we have it')
-    expect(world.last().body).not.toContain('links')
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}])
   })
 
   it('isn’t held up by a message made to confuse it', async () => {
@@ -807,7 +807,7 @@ describe('merging by itself', () => {
     await world.write(OWNER, '@Claude show the weekday')
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/merges') ? new Response(null, {status: 204}) : world.fakeFetch(url, init)))
     await goThrough(PLAIN)
-    expect(world.bodies().join()).not.toContain('files')
+    expect(world.sent, 'only the answer to the request').toHaveLength(1)
     expect(world.merges).toEqual([])
   })
 
