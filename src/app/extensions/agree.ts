@@ -1,5 +1,5 @@
 import type {OwnExtension, RoomExtension} from '@/chat/api'
-import {hasAgreedCode, hasNews, idOf, isOwn, isThere, previousFor, UNKNOWN, type Kept} from './kept'
+import {BY_HAND, hasAgreedCode, hasNews, idOf, isOwn, isThere, previousFor, UNKNOWN, type Kept} from './kept'
 import {askedAgain, isOn, switchedOff, switchedOn} from './merge'
 
 // What a yes to one version does everywhere else that the person has one with its name. `own.ts` says it.
@@ -84,7 +84,7 @@ export const inAllPlaces = (all: readonly Kept[], yes: Yes, id: string | null): 
   const isMeant = (each: Kept) => each.id !== id && !isSame(each.hash) && isNamed(each)
   const moved = withPosted(all, yes).map((each): Kept => {
     if (!isMeant(each)) return each
-    const next = {...each, name, from, hash, changes: each.changes + 1, stuck: each.stuckIn === hash}
+    const next = {...each, name, from, hash, changes: each.changes + (each.carried ? BY_HAND : 1), stuck: each.stuckIn === hash}
     if (!each.carried) return isThere(each) ? {...next, at, previous: previousFor(each, {hash, carried: null})} : each
     const now = isOnThere(each) ? there(each.carried) : null
     return now?.is !== 'same' ? each

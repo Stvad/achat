@@ -350,7 +350,7 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
     ...list.map(each => ({kind: own.state(each.id).kind, rooms: each.rooms, isShared: false})),
     ...rooms.map(({carried}) => ({kind: stateOfTheirs(own.ofRooms.state(carried.roomId, own.ofRooms.now(carried))).kind, rooms: [carried.roomId], isShared: true})),
   ])
-  const [isAsking] = useState(() => places.some(({kind}) => kind === 'new' || kind === 'stuck'))
+  const [isAsking] = useState(() => places.some(({kind}) => ['new', 'waiting', 'stuck'].includes(kind)))
   const [pressed, setOpen] = useState<boolean | null>(null)
   const isOpen = pressed ?? (isNext || isAsking)
   const on = places.filter(({kind}) => WORKING.includes(kind))

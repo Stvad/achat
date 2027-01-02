@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import type {RoomExtension} from '@/chat/api'
 import {pictureOf} from '@/chat/extensionPictures.testing'
+import {hashOf} from '@/chat/hash'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {textLinksFacet} from '../extensionPoints'
 import {insteadIdOf} from './agree'
@@ -355,7 +356,7 @@ it('leaves one alone that only an older list brought, until the person has looke
   await yes(other, ROOM, SECOND, 2)
   expect([other.runs(ROOM), other.runs(), other.own.state('mine').kind]).toEqual([[SECOND], [], 'new'])
   await enter(other, OTHER)
-  expect([other.runs(OTHER), kind(other, OTHER)]).toEqual([[], 'new'])
+  expect([other.runs(OTHER), kind(other, OTHER)]).toEqual([[], 'waiting'])
   const third = await account.createDevice().open()
   await third.own.accept(third.own.asking()!, new Set([`${OTHER} x`]))
   await enter(third, ROOM, OTHER)
@@ -915,4 +916,78 @@ describe('pictures of a version', () => {
     expect(page.runs('!c:x')).toEqual([SECOND])
     expect(await shownIn(page, 'mine')).toHaveLength(n)
   })
+})
+
+describe('a “Keep mine” in a chat without a connection', () => {
+  /** On in one chat on both devices, and then the phone keeps it while the chat has the next version. */
+  const keeping = async (kept: string, next: string) => {
+    post(ROOM, kept)
+    const [phone, tablet] = [account.createDevice(), account.createDevice()]
+    const first = await phone.open()
+    await enter(first, ROOM)
+    await yes(first, ROOM, kept)
+    await follow(await tablet.open())
+    post(ROOM, next, 2)
+    const page = await phone.open()
+    await enter(page, ROOM)
+    account.server.online = false
+    page.own.ofRooms.keep(ROOM, inRoom(ROOM, 2))
+    await settle()
+    account.close()
+    account.server.online = true
+    const there = await tablet.open()
+    await enter(there, ROOM)
+    const runs = async () => {
+      const both = []
+      for (const device of [phone, tablet, phone]) {
+        const each = await device.open()
+        await enter(each, ROOM)
+        both.push(each.runs(ROOM))
+      }
+      return both
+    }
+    return {there, runs}
+  }
+
+  it('counts for no more than what’s said there for all places', async () => {
+    const {there, runs} = await keeping(FIRST, SECOND)
+    await put(there, SECOND, ['!c:x'])
+    post(ROOM, THIRD, 3)
+    await enter(there, ROOM)
+    await put(there, THIRD, ['!c:x'])
+    expect(there.own.placesOf('poll').map(({id, isOn}) => [id, isOn]), 'the chat’s own').toEqual([[`${ROOM} x`, true], ['mine', true]])
+    expect(await runs()).toEqual([[THIRD], [THIRD], [THIRD]])
+  })
+
+  it('counts for less than the version that they then chose of two', async () => {
+    const {there, runs} = await keeping(SECOND, FIRST) // with as many changes, the one that the phone kept would come first
+    await yes(there, ROOM, FIRST, 2)
+    const list = account.server.lists.at(-1)!
+    account.server.code.set('place', THIRD)
+    account.server.lists.push({...list, revision: list.revision + 1, items: [...list.items, {id: 'mine', carried: null, name: 'Poll', from: null, hash: await hashOf(THIRD), at: 'place', rooms: ['!c:x'], removed: false, changes: 1, offs: {}}]})
+    await account.tell()
+    const [chosen] = there.own.versionsOf('poll').filter(({carried}) => carried)
+    expect(there.own.versionsOf('poll')).toHaveLength(2)
+    await there.own.agree(chosen.id, chosen.hash)
+    await settle()
+    expect(await runs()).toEqual([[FIRST], [FIRST], [FIRST]])
+  })
+})
+
+it('runs the one that may reply by itself where a chat has the same code twice, and else the first', async () => {
+  const page = await account.createDevice().open()
+  const twin = {id: 'twin', eventId: '$twin', addedBy: '@eve:x'}
+  account.server.inRoom.set('$twin', FIRST)
+  page.extensions.follow(ROOM, [twin])
+  await page.extensions.turnOn(ROOM, twin, FIRST)
+  const id = `${ROOM} twin`
+  page.own.answers.allow(id, ROOM, {hash: await hashOf(FIRST), name: 'Poll', isOpen: false})
+  page.extensions.follow(ROOM, [post(ROOM, FIRST), twin])
+  await yes(page, ROOM, FIRST)
+  const now = () => [page.runs(ROOM), page.own.answers.as(page.own.keyOf(id), ROOM), page.extensions.state(ROOM, twin).kind, kind(page, ROOM)]
+  expect(now()).toEqual([[FIRST], 'Poll', 'on', 'own'])
+  expect(page.own.answers.as(page.own.keyOf(`${ROOM} x`), ROOM), 'they’ve allowed it for no other').toBeNull()
+  page.own.answers.stop(id, ROOM)
+  await settle()
+  expect(now()).toEqual([[FIRST], null, 'own', 'on'])
 })

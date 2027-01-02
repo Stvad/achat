@@ -38,7 +38,7 @@ const useCard = ({name, isSame, inChat}: Brought, message: Message): Card | unde
   })
 }
 
-const IS = {on: '.', off: '. It’s off.', 'not working': ', but it isn’t working.'}
+const IS = {on: '.', off: '. It’s off.', waiting: '. It’s waiting for you to look at it.', 'not working': ', but it isn’t working.'}
 /** The same for everybody, whoever sent it. `look` is where somebody reads it. */
 const Shown = ({brought, message, message: {roomId, eventId}, pictures, look}: {brought: Brought; message: Message; pictures: ReactNode; look: string | null}) => {
   const {own} = useExtensions()

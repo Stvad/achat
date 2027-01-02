@@ -14,7 +14,7 @@ export type Card =
   | {kind: 'unknown' | 'none' | 'changed'}
   | {kind: 'there'; roomId: string}
   | {kind: 'another'; isOlder: boolean}
-  | {kind: 'same'; place: Place; is: 'on' | 'off' | 'not working'}
+  | {kind: 'same'; place: Place; is: 'on' | 'off' | 'waiting' | 'not working'}
 const NOT_WORKING: readonly StateOfOne['kind'][] = ['slow', 'broken', 'failed', 'missing', 'lost']
 /** Whether they have one that's on, and nobody knows its name yet. */
 export const hasNameless = (own: Extensions['own']): boolean => own.ofRooms.on().some(({roomId, id}) => own.nameOf(own.whole().find(each => each.id === own.ofRooms.idOf(roomId, {id}))!) === '')
@@ -31,7 +31,7 @@ export const cardOf = (places: readonly Place[], {senderId, mine, sentAt, edited
   const theirs = places.filter(({carried, isOn}) => !carried || isOn) // a chat's that's off is the chat's, and not theirs
   const same = theirs.filter(each => isSame(each) === true)
   const place = same.find(each => !OFF.includes(stateOf(each))) ?? same.at(0)
-  if (place) return {kind: 'same', place, is: OFF.includes(stateOf(place)) ? 'off' : NOT_WORKING.includes(stateOf(place)) ? 'not working' : 'on'}
+  if (place) return {kind: 'same', place, is: stateOf(place) === 'waiting' ? 'waiting' : OFF.includes(stateOf(place)) ? 'off' : NOT_WORKING.includes(stateOf(place)) ? 'not working' : 'on'}
   if (isNameless || theirs.some(each => isSame(each) === null)) return {kind: 'unknown'}
   const froms = theirs.map(fromOf)
   if (froms.some(from => from?.isChanged && !edited && from.sentAt === sentAt && (mine || from.id === senderId))) return {kind: 'changed'}

@@ -29,6 +29,7 @@ it.each<[string, readonly Place[], World, Card]>([
   ['theirs was sent later, by whomever', [own], {whose: {...from, id: '@bob:x', sentAt: 11}}, {kind: 'another', isOlder: true}],
   ['the chat’s one that’s on is another', [garden], {}, {kind: 'another', isOlder: false}],
   ['theirs is the same', [own], {same: ['mine']}, {kind: 'same', place: own, is: 'on'}],
+  ['theirs is the same, and waits for them on this device', [own], {same: ['mine'], kind: 'waiting'}, {kind: 'same', place: own, is: 'waiting'}],
   ['theirs is the same, and off', [{...own, isOn: false}], {same: ['mine'], kind: 'off'}, {kind: 'same', place: {...own, isOn: false}, is: 'off'}],
   ['theirs is the same, and broke', [own], {same: ['mine'], kind: 'broken'}, {kind: 'same', place: own, is: 'not working'}],
   ['theirs is the same, and its code isn’t on this device', [own], {same: ['mine'], kind: 'missing'}, {kind: 'same', place: own, is: 'not working'}],
