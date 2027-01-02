@@ -44,7 +44,7 @@ export interface Copy {
   /** Where there's code in the account that the list named no more. It goes at the next start, unless it's used again by
    *  then: at once, it could be what another device is just starting to use. */
   leftOver: readonly string[]
-  /** What this device has read in code, by its hash: what it calls itself, and the hash of it without what sending adds (`withoutEnd`). Older entries of chats'
+  /** What this device has read in code, by its hash: what it calls itself, and the hash of it without what sending adds (`asBeforeSending`). Older entries of chats'
    *  extensions don't have their name, and one that an older achat changed can have that of another version. Not told to other devices: it would count as a
    *  change, and weigh as much as a decision. */
   known: Readonly<Record<string, Known>>
