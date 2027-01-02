@@ -495,6 +495,10 @@ export interface ExtensionAbout {
   afterId: string | null
   /** Those that its message names, if there are any. */
   pictures?: readonly ExtensionPicture[]
+  /** Whether its message says that it's the first. Without that and without an `after`, there may have been others. */
+  isFirst?: boolean
+  /** When it was sent, as the server says. Missing if it doesn't. */
+  sentAt?: number
 }
 export interface ExtensionCode extends ExtensionAbout {
   source: string
@@ -1083,6 +1087,8 @@ export interface ChatApi {
     load(roomId: string, extension: RoomExtension, following?: Fetching): Promise<ExtensionCode>
     /** What its message says of it, without the code, which can be a large file. */
     look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
+    /** The id of the extension that a message put into the room, as achat does that. Null if it didn't, or not with these words. */
+    putBy(message: Pick<Message, 'kind' | 'roomId' | 'eventId' | 'body'>): Promise<string | null>
     /** Whether the server says that it doesn't have its file any more. */
     isLost(roomId: string, extension: RoomExtension): Promise<boolean>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.

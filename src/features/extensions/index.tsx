@@ -21,6 +21,7 @@ import {fromOf, isNextOf} from './versions'
 import {useOrder} from './useOrder'
 import {Pictures} from './Pictures'
 import {useRoomPictures} from './usePictures'
+import {CodeId, Versions} from './VersionList'
 import {ForEveryone} from './ForEveryone'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
@@ -172,6 +173,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
       {!hasNewer && <Taking key={extension.eventId} roomId={roomId} extension={extension} offered={isOn && !extensions.own.ofRooms.taking.isElsewhere(roomId, extension, name ?? '') && !extensions.own.asking() && isCopy && name && encrypted && source === shown.code.source ? {name, source, version: shown.code.version} : null} />}
       {problem && <p className={problem instanceof Larger ? 'quiet' : 'error'} role="alert">{problem.message} <button className="chip" onClick={() => void load(problem instanceof Larger ? problem.size : LARGE)}>{problem instanceof Larger ? 'Download' : 'Try again'}</button></p>}
       {source === null ? !problem && <><p className="quiet" role="status">Loading…</p><Progress transfer={transfer} /></> : before && isOneStep ? <ChangesOrAll before={before.source} now={source} /> : <>{before && <Changes before={before.source} now={source} since={before.isLast ? undefined : 'the version you last looked at'} />}<Code source={source} isFolded /></>}
+      {source !== null && <CodeId source={source} here={{roomId, extension}} />}
       {hasNewer ? (
         <div className="newer" role="status">
           <p>The chat got another version while you were reading. What you see is the one before.{isUsed && ` ${aboutTheirs(stateOfTheirs(state), 'theirs' in state ? undefined : 'it')}`}</p>
@@ -198,6 +200,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         <button className="chip" onClick={() => onReplace()}>New version</button>
         <button className="chip" disabled={busy} onClick={() => void remove()}>Remove for everyone</button>
       </div>}
+      <Versions roomId={roomId} extension={extension} />
       {isUsed && <OnlyHere />}
     </section>
   )

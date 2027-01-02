@@ -14,6 +14,7 @@ import {InMessagePictures} from './Pictures'
 import {Progress, useTransfer} from './transfer'
 import {useCodes, useKnownRooms, useMayChange} from './useCodes'
 import {standingOf} from './versions'
+import {AnotherNow} from './VersionList'
 
 /** What a message brings. */
 interface Brought {
@@ -130,4 +131,4 @@ const InText = ({message, message: {body}}: {message: Message}) => {
 }
 
 /** In a message that has the code of an extension, such as Claude's answer to a request. With several, there's no telling which one is meant. */
-export const InMessage = ({message}: {message: Message}) => (message.kind === 'm.file' ? <InFile message={message} /> : <InText message={message} />)
+export const InMessage = ({message}: {message: Message}) => (message.kind === 'm.file' ? <InFile message={message} /> : <><InText message={message} />{message.kind === 'm.notice' && <AnotherNow message={message} />}</>)

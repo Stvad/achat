@@ -4,7 +4,7 @@ import {Another, Gone, Refused} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
 import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
-import {beginningOf, isSameName, readClaims, withoutEnd} from '../../../shared/extension'
+import {beginningOf, isSameName, readClaims, asBeforeSending} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {inAllPlaces, insteadIdOf, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
@@ -14,7 +14,7 @@ import {askedAgain, asTold, isOn, isSame, isTaking, merge, switchedOff, switched
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
 import type {Runner, Wanted} from './runner'
 import type {ExtensionState, StateOfOne} from './running'
-import {readTaken, type Asked} from './taking'
+import {readTaken, versionBefore, type Asked} from './taking'
 
 /** One of the person's extensions in one place. `carried` is null for their own, and `rooms` where that's for, null for everywhere. */
 export type Place = Pick<OwnExtension, 'id' | 'carried' | 'rooms' | 'hash'> & {isOn: boolean}
@@ -64,7 +64,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   const known = new Map(Object.entries(copy.known))
   const learn = async (hash: string, source: string) => {
-    const bare = withoutEnd(source)
+    const bare = asBeforeSending(source)
     known.set(hash, {name: readClaims(source).name ?? '', bare: bare === source ? hash : await hashOf(bare)} satisfies Known)
   }
   /** What the code that they have of it calls itself. Empty as long as nobody knows. */
@@ -886,6 +886,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Those that a room carries, by what the person decided about them. */
     ofRooms: {
       idOf,
+      versionBefore,
       /** Those that are on, in which room, without what a room surely doesn't have any more. */
       on: (): readonly Carried[] => onInRooms().filter(carried => !isGone(carried)),
       /** What the room has in its place by now, if that's known: it can be a newer version. */

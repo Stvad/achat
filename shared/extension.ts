@@ -56,9 +56,9 @@ export const messageWith = (source: string, before = ''): string | null => {
   return `${closed(before)}An extension for achat:\n\n${fence}\n${whole}\n${fence}`
 }
 
-/** Without the last line that it may have got only when it was sent (`messageWith`). Two that are the same like this are the same code. */
-export const withoutEnd = (source: string): string => source.trimEnd().replace(/\n[^\n]*$/, last => (END.test(last) ? '' : last)).trimEnd()
-export const isSameCode = (one: string, other: string): boolean => withoutEnd(one) === withoutEnd(other)
+/** Code without what sending may add to it: one that was sent may have got its last line only then (`messageWith`). */
+export const asBeforeSending = (source: string): string => source.trimEnd().replace(/\n[^\n]*$/, last => (END.test(last) ? '' : last)).trimEnd()
+export const isSameCode = (one: string, other: string): boolean => asBeforeSending(one) === asBeforeSending(other)
 
 /** The same text, but whatever is in it, achat offers nobody to turn it on. For code that isn't an answer to them. */
 export const notToTurnOn = (text: string): string => (extensionsIn(text).length ? text.replace(ENDS, '$1 of what’s only shown here') : text)

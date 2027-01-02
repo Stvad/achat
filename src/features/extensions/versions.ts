@@ -27,7 +27,7 @@ export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name:
 export const isFromSame = (before: From, now: From): boolean => !!before && !!now && before.isSure && now.isSure && before.id === now.id
 
 /** A server can give a message any time, also one that no calendar has. */
-const isPlausible = (at: number | undefined): at is number => !!at && !Number.isNaN(Number(new Date(at)))
+export const isPlausible = (at: number | undefined): at is number => !!at && !Number.isNaN(Number(new Date(at)))
 /** The day of its message, unless that says nothing. */
 export const dayOfMessage = (from: From, at = Date.now()): string | null => (isPlausible(from?.sentAt) ? formatDate(from!.sentAt!, at) : null)
 /** What to call the version before: by the day of its message, unless that says nothing. The person's own changes have no day, and the one they have can be from the
