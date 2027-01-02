@@ -68,7 +68,7 @@ const withPosted = (all: readonly Kept[], {name, from, hash, isNamed, isSame, de
   if (!before && !isOwnThere) return all
   const now = before ?? {id: itsId, ...UNKNOWN}
   const after: Kept = {
-    ...now, name, from, hash, at: '', carried: {roomId, id, eventId}, rooms: [roomId], version, kept: undefined, unseen: false, waits: null, changes: now.changes + 1,
+    ...now, name, from, hash, at: '', carried: {roomId, id, eventId}, rooms: [roomId], version, kept: undefined, unseen: false, waits: null, changes: now.changes + 2 * BY_HAND,
     offs: before && !isOnThere(before) ? switchedOff(before, device) : switchedOn(now), stuck: now.stuckIn === hash, previous: hasNews(now) ? now.previous : null,
   }
   return before ? all.map(each => (each === before ? after : each)) : [...all, after]

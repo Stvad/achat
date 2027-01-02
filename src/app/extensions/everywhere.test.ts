@@ -48,6 +48,8 @@ const put = async (page: Page, source: string, rooms: readonly string[] | null =
   await page.own.put(own(source, rooms), id)
   await settle()
 }
+/** Somebody's own yes put it there. */
+const sent = (roomId: string, source: string, n: number) => ({roomId, extension: post(roomId, source, n), version: `version ${inRoom(roomId, n).eventId}`})
 const kind = (page: Page, roomId: string, n = 1) => page.extensions.state(roomId, inRoom(roomId, n)).kind
 const follow = async (page: Page) => {
   const asked = page.own.asking()!
@@ -125,7 +127,6 @@ it('keeps what’s off at the same version, and off', async () => {
 
 describe('a version that they’ve sent to chats themselves', () => {
   /** The chat has it, and this page hasn't heard of that yet. */
-  const sent = (roomId: string, source: string, n: number) => ({roomId, extension: post(roomId, source, n), version: `version ${inRoom(roomId, n).eventId}`})
   const offs = (page: Page) => page.own.whole().map(each => [each.id, page.own.isOn(each), each.carried?.eventId])
 
   it('is the chats’ own one for them, in one step, also where the chat hasn’t told of it', async () => {
@@ -956,6 +957,13 @@ describe('a “Keep mine” in a chat without a connection', () => {
     await enter(there, ROOM)
     await put(there, THIRD, ['!c:x'])
     expect(there.own.placesOf('poll').map(({id, isOn}) => [id, isOn]), 'the chat’s own').toEqual([[`${ROOM} x`, true], ['mine', true]])
+    expect(await runs()).toEqual([[THIRD], [THIRD], [THIRD]])
+  })
+
+  it('counts for less than the version that they then send to the chat from elsewhere', async () => {
+    const {there, runs} = await keeping(FIRST, SECOND)
+    await there.own.putInAll({name: 'Poll', source: THIRD, from: null, posted: [sent(ROOM, THIRD, 3)]})
+    await settle()
     expect(await runs()).toEqual([[THIRD], [THIRD], [THIRD]])
   })
 
