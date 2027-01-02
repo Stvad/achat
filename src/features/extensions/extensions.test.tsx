@@ -1140,6 +1140,7 @@ describe('new versions that needn’t ask', () => {
       await showPanel()
       expect([extensions.state(ROOM, list[0]), status()]).toEqual([{kind, theirs: {kind: 'waiting'}}, `${says} Yours is waiting for you to look at it.`])
       expect(box()!.textContent).toContain('Only turn on code by someone you’d trust')
+      expect(page.textContent, 'it’s right below').not.toContain('achat can’t show what changed')
       passTime(SECOND_TAP_MS)
       await act(async () => box()!.querySelector<HTMLButtonElement>('[aria-expanded]')!.click())
       await settle()

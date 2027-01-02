@@ -61,7 +61,7 @@ const WaitingHere = ({roomId, theirs}: {roomId: string; theirs: OwnExtension}) =
         <Danger />
         <button className="chip" disabled={busy} onClick={event => {
           dropSecondTap(event) // what's below comes up
-          void attempt(() => extensions.turnOn(roomId, {...theirs.carried!, addedBy: ''}, source))
+          void attempt(() => extensions.turnOn(roomId, {...theirs.carried!, addedBy: ''}, source, {isWaitingOne: true}))
         }}>Use this version</button>
       </>}
     </div>
