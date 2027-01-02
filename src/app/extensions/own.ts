@@ -979,10 +979,10 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           if (isWaitingOne && !(isSame && isOn(now))) throw new Error(CHANGED) // they've decided about it on another device meanwhile
           if (isSame && version && now.version && version !== now.version) throw new Error('The server now calls this message a different version than before. So achat can’t tell which one it is.')
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
-          const kept = isSame && waitsHere(now) ? now.kept : undefined
+          const kept = isSame && (isWaitingOne || waitsHere(now)) ? now.kept : undefined
           // More than one “Keep mine” that didn't know of it. But once more to the same, or to what waits here, says little about what they decided elsewhere
           // meanwhile, however often they switch it off and on.
-          const weight = isSame && (waitsHere(now) || !isUntold(now)) ? 1 : 2 * BY_HAND
+          const weight = isSame && (isWaitingOne || waitsHere(now) || !isUntold(now)) ? 1 : 2 * BY_HAND
           return {...about, kept, at: isSame ? now.at : '', stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...next, name, changes: now.changes + weight}
         }, {[hash]: address}, {keepFirst: true, yes})
       }, sinceNow(idOf(roomId, {id}))),

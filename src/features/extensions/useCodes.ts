@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import type {OwnExtension, RoomExtension} from '@/chat/api'
 import {hashOf} from '@/chat/hash'
@@ -23,7 +23,10 @@ const useEach = <Read,>(wanted: readonly string[], read: (one: string) => Promis
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, version])
-  return wanted.every(one => found.has(one)) ? found : undefined
+  return useMemo(() => {
+    const each = JSON.parse(all) as string[]
+    return each.every(one => found.has(one)) ? new Map(each.map(one => [one, found.get(one)!])) : undefined // without those of before
+  }, [found, all])
 }
 
 /** The person's own code by its hash, without what isn't on this device yet. */

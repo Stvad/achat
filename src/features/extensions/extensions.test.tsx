@@ -435,6 +435,10 @@ it('says so if the chat has one twice, and whose each is', async () => {
   expect(page.textContent).toContain('This chat has “Links” twice, shared by Ann and by you.')
   await roomHas(one('b', '$1'), one('d', '$3'))
   expect(page.textContent).not.toContain('twice')
+  await roomHas(one('b', '$1'), one('c', '$2'))
+  expect(page.textContent).toContain('twice')
+  await roomHas(one('b', '$1'))
+  expect(page.textContent, 'with nothing left to ask about').not.toContain('twice')
 })
 
 it('makes what somebody adds in a chat a new version of the one with its name, and asks which one if there are two', async () => {
