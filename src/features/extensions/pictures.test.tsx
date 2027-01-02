@@ -168,6 +168,18 @@ describe('pictures from the author', () => {
     expect(load).not.toHaveBeenCalled()
   })
 
+  it('don’t take anybody back who has gone elsewhere while they were asked for', async () => {
+    let answer = (_: readonly ExtensionPicture[]) => {} // eslint-disable-line @typescript-eslint/no-unused-vars
+    vi.spyOn(chat.extensionPictures, 'in').mockReturnValue(new Promise(resolve => { answer = resolve }))
+    await draw(<InMessage message={message()} />)
+    passTime(SECOND_TAP_MS)
+    await act(async () => button('Look at this extension').click())
+    location.hash = '#/elsewhere'
+    await act(async () => answer(inMessage))
+    await settle()
+    expect(location.hash).toBe('#/elsewhere')
+  })
+
   it('are nobody’s loss if the server doesn’t say which there are', async () => {
     vi.spyOn(chat.extensionPictures, 'in').mockRejectedValue(new Error('offline'))
     await addFrom(CODE, 'Look at this extension')

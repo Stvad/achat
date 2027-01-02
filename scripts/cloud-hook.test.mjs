@@ -966,6 +966,8 @@ describe('an extension', () => {
       await two()
       answers = [{follow_ups: [followUp(1, 'wait, in blue')], stop: false}]
       expect((await hook('PostToolUse')).answer.hookSpecificOutput.additionalContext).toContain('pictures of your extension no longer go along')
+      await end(`In blue.\n\`\`\`\n${SHORT}// End\n\`\`\``)
+      expect([handed(), said().at(-1).pictures]).toEqual([[], undefined])
       await two()
       expect((await showing('none')).code).toBe(0)
       await end(`Here it is.\n\`\`\`\n${SHORT}// End\n\`\`\``)

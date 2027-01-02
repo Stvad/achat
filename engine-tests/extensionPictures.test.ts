@@ -24,8 +24,8 @@ it('come with a text in an encrypted conversation, stay with the code in the acc
   achat.chat.messages(room)
 
   const url = (await bob.uploadContent(new Blob([PICTURE]))).content_uri
-  const his1: ExtensionPicture = {url, hash: createHash('sha256').update(PICTURE).digest('hex'), size: PICTURE.length, w: 390, h: 844, mimetype: 'image/png', caption: 'A cake'}
-  await his.chat.extensionPictures.send(room, WORDS, await his.chat.extensionPictures.copy([his1], room))
+  const cake: ExtensionPicture = {url, hash: createHash('sha256').update(PICTURE).digest('hex'), size: PICTURE.length, w: 390, h: 844, mimetype: 'image/png', caption: 'A cake'}
+  await his.chat.extensionPictures.send(room, WORDS, await his.chat.extensionPictures.copy([cake], room))
   const shown = await soon(() => achat.chat.messages(room).find(({body}) => body.includes('@name')) ?? Promise.reject(new Error('It hasn’t arrived')))
   const pictures = await achat.chat.extensionPictures.in(shown)
   expect(pictures).toMatchObject([{caption: 'A cake', w: 390, file: {v: 'v2'}}])
