@@ -4,7 +4,7 @@ import {Another, Gone, Refused} from '@/chat/codeFiles'
 import {checkLength, isLong} from '@/chat/ownExtensions'
 import {within} from '@/chat/until'
 import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
-import {beginningOf, isSameName, readClaims, withoutEnd} from '../../../shared/extension'
+import {beginningOf, isSameName, readClaims, asBeforeSending} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {inAllPlaces, insteadIdOf, type There, type Yes} from './agree'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
@@ -61,7 +61,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   const known = new Map(Object.entries(copy.known))
   const learn = async (hash: string, source: string) => {
-    const bare = withoutEnd(source)
+    const bare = asBeforeSending(source)
     known.set(hash, {name: readClaims(source).name ?? '', bare: bare === source ? hash : await hashOf(bare)} satisfies Known)
   }
   /** What the code that they have of it calls itself. Empty as long as nobody knows. */
