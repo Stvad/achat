@@ -47,7 +47,8 @@ it('asks the other one and leaves him his until he takes it, comes without askin
 
   const {taking} = robin.own.ofRooms
   await soon(async () => expect((await robins.chat.identities.look(alice.getUserId()!)).trust).toBe('verified'))
-  await taking.allow(garden, robin.only(garden), {source: cake('2').source, version, people: [alice.getUserId()!]})
+  // What runs can hear of a version a moment after the chat shows it, and refuses what's said about that one until then.
+  await soon(() => taking.allow(garden, robin.only(garden), {source: cake('2').source, version, people: [alice.getUserId()!]}))
   await update('3')
   await soon(() => expect(links()).toEqual([[`${HREF}3`], [`${HREF}3`]]))
   const news = taking.news()
@@ -59,7 +60,6 @@ it('asks the other one and leaves him his until he takes it, comes without askin
   await update('4')
   await robin.untilIn(garden, 'changed')
   await soon(() => expect(links()).toEqual([[`${HREF}4`], [`${HREF}3`]]))
-  // What runs hears of the new version a moment after the chat shows it, and refuses a “Keep mine” until then.
   await soon(() => robin.own.ofRooms.keep(garden, robin.only(garden)))
   expect([robin.stateIn(garden), links()[1]]).toEqual(['kept', [`${HREF}3`]])
   expect(robin.ran).not.toContain(cake('4').source)
