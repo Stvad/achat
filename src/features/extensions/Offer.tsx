@@ -11,6 +11,7 @@ import {Pictures, SendPictures, useLeftOut} from './Pictures'
 import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs, timesInWords, UPDATES_YOURS} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useElsewhere} from './useCodes'
+import {momentOf} from './versions'
 
 /** Finds out what offering this in that conversation will do, once for each `nth`: what's said is what will be done. Nothing while either is null. Afterwards it leads
  *  to the chat's page, if that's not where they are (`isThere`). */
@@ -78,11 +79,16 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending, s
   const elsewhere = useElsewhere(name, source, there?.before && room ? own.ofRooms.idOf(room.id, there.before) : undefined)
   if (!there || !room) return !error && <p className="quiet" role="status">Checking what this chat has…</p>
   const {same, before, several, unread} = there
+  /** Only where the name doesn't tell them apart. */
+  const dayOf = ({id, by, sentAt}: typeof several[number]) => {
+    const moment = several.some(other => other.id !== id && other.by === by) ? momentOf(sentAt) : null
+    return moment && ` on ${moment}`
+  }
   return (
     <>
       {several.length > 0 && <fieldset disabled={isSending}>
         <legend>This chat has “<Theirs text={name} />” {timesInWords(several.length)}. Which one should this replace?</legend>
-        {several.map(({id, by}) => <label key={id}><input type="radio" name="replaces" checked={before?.id === id} onChange={() => choose(id)} /><span>{by === null ? 'The one you shared' : <>The one shared by <Theirs text={by} /></>}</span></label>)}
+        {several.map(({id, by, sentAt}) => <label key={id}><input type="radio" name="replaces" checked={before?.id === id} onChange={() => choose(id)} /><span>{by === null ? 'The one you shared' : <>The one shared by <Theirs text={by} /></>}{dayOf({id, by, sentAt})}</span></label>)}
       </fieldset>}
       <p>{same ? 'This chat already has this version, so nothing is sent.'
         : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, shared by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>

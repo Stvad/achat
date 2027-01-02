@@ -1,4 +1,4 @@
-import {dayOf, formatDate} from '@/app/dates'
+import {dayOf, formatDate, formatTime} from '@/app/dates'
 import type {ExtensionAbout, ExtensionCode, Message, OwnExtension, TrustIssue} from '@/chat/api'
 import {beginningOf, isFromSame} from '../../../shared/extension'
 
@@ -26,9 +26,11 @@ export const fromOf = ({id, name, isChanged = false, sentAt}: {id: string; name:
   ({id, name: beginningOf(name, MOST_OF_NAME), isChanged, isSure: encrypted && !trustIssue && !isUnverified, ...(sentAt !== undefined && {sentAt})})
 
 /** A server can give a message any time, also one that no calendar has. */
-export const isPlausible = (at: number | undefined): at is number => !!at && !Number.isNaN(Number(new Date(at)))
+const isPlausible = (at: number | undefined): at is number => !!at && !Number.isNaN(Number(new Date(at)))
 /** The day of its message, unless that says nothing. */
 export const dayOfMessage = (from: From, at = Date.now()): string | null => (isPlausible(from?.sentAt) ? formatDate(from!.sentAt!, at) : null)
+/** With the time, for telling two apart. */
+export const momentOf = (sentAt: number | undefined, at = Date.now()): string | null => (isPlausible(sentAt) ? `${formatDate(sentAt, at)}, ${formatTime(sentAt)}` : null)
 /** What to call the version before: by the day of its message, unless that says nothing. The person's own changes have no day, and the one they have can be from the
  *  same. */
 export const nameOfBefore = (before: From, now: From | undefined, at = Date.now()): string => {

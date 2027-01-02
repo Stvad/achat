@@ -2,6 +2,7 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, type Extensions} from '@/app/context'
+import {formatDate, formatTime} from '@/app/dates'
 import {createLayers} from '@/app/extensions/layers'
 import type {Place} from '@/app/extensions/own'
 import {startTapping} from '@/app/settled.testing'
@@ -22,6 +23,8 @@ const turnOn = vi.fn(async () => {})
 let current: readonly RoomExtension[] | null
 /** Where they have it. */
 let mine: readonly Partial<Place>[]
+/** Who shared which one there, and when, if that's not just Bob. */
+let about: Record<string, {writtenBy?: string; sentAt?: number}>
 const runtime = resolveFacetRuntimeSync([])
 const closed = vi.fn()
 const rooms = [{id: '!a:x', name: 'Lunch', encrypted: true, lastActivity: 1, unread: 0, preview: '', picture: null}] as unknown as RoomSummary[]
@@ -43,11 +46,12 @@ beforeEach(async () => {
   vi.clearAllMocks()
   clock = startTapping()
   current = null
+  about = {}
   mine = [{id: 'mine', carried: null, hash: 'hash', isOn: true}]
   let known: Promise<readonly RoomExtension[]> | undefined
   const inMessage = async (_: string, {id}: RoomExtension) => {
     if (id === 'lost') throw new Error('achat can’t read its code.')
-    return {source: `${CODE}\n// older`, name: 'Quiet', writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
+    return {source: `${CODE}\n// older`, name: 'Quiet', writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, ...about[id]}
   }
   const chat = standIn({
     rooms: () => rooms, room: () => rooms[0], 
@@ -100,6 +104,14 @@ it('asks which one it replaces if the chat has several with its name', async () 
   expect(page.textContent).toContain('This replaces the version that’s there, shared by Bob.')
   await press('Share')
   expect(put.mock.calls[0][2 as never]).toBe('r')
+})
+
+it('says when each was sent where the same person shared two, unless that’s no day', async () => {
+  const [first, second] = [3, 4].map(day => Number(new Date(2026, 10, day, 14, 5)))
+  about = {q: {sentAt: first}, r: {sentAt: second}, s: {sentAt: 1e20}, t: {writtenBy: 'Ann', sentAt: first}}
+  await there(Object.keys(about).map(id => ({id, eventId: `$${id}`, addedBy: '@bob:x'})))
+  const on = (at: number) => ` on ${formatDate(at, Date.now())}, ${formatTime(at)}`
+  expect([...page.querySelectorAll('label')].map(({textContent}) => textContent)).toEqual([`The one shared by Bob${on(first)}`, `The one shared by Bob${on(second)}`, 'The one shared by Bob', 'The one shared by Ann'])
 })
 
 it('tells anew what happens if the chat has other ones by the time they press', async () => {

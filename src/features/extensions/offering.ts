@@ -20,6 +20,7 @@ export interface Offered {
 interface Before {
   id: string
   by: string | null
+  sentAt?: number
 }
 /** What a conversation has that matters for offering one there. */
 export interface There {
@@ -52,7 +53,7 @@ export const lookIn = async (chat: Chat, room: Room, {name, source}: Pick<Offere
   const codes = await Promise.all(sameName.map(async each => ({extension: each.extension, version: each.version, source: await sourceOf(each)})))
   const same = codes.find((code): code is typeof code & {source: string} => code.source?.trim() === source.trim()) ?? null
   if (!same && !await inTime(roomExtensions.mayChange(room.id), ANSWER_MS)) throw new Error(`You can’t change extensions in “${room.name}”. An admin can allow it for everyone there, on the chat’s page “Extensions”.`)
-  const theirs = same ? [] : sameName.map(({extension: {id}, writer, writtenBy}) => ({id, by: writer.mine ? null : writtenBy}))
+  const theirs = same ? [] : sameName.map(({extension: {id}, writer, writtenBy, sentAt}) => ({id, by: writer.mine ? null : writtenBy, sentAt}))
   return {same, before: theirs.length === 1 ? theirs[0] : null, several: theirs.length > 1 ? theirs : [], unread: found.length - readable.length, all}
 }
 

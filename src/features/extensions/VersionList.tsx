@@ -1,6 +1,5 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
-import {formatDate, formatTime} from '@/app/dates'
 import type {ExtensionAbout, RoomExtension} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
 import {isSameCode, isSameName, readClaims, versionBefore} from '../../../shared/extension'
@@ -12,7 +11,7 @@ import {inTime, SOON_MS} from './inTime'
 import {Claim, Code, OFF, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useCodeIds} from './useCodes'
-import {isPlausible} from './versions'
+import {momentOf} from './versions'
 
 interface Version extends ExtensionAbout {
   eventId: string
@@ -151,7 +150,7 @@ const One = ({isNow, yours, ...inList}: InList & {isNow: boolean; yours: string}
   const {sentAt, writtenBy, writer, addedBy, codeId, trustIssue} = inList.version
   return (
     <li>
-      <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isPlausible(sentAt) ? `${formatDate(sentAt, Date.now())}, ${formatTime(sentAt)}` : 'On an unknown day'}</button></div>
+      <div className="choices"><button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{momentOf(sentAt) ?? 'On an unknown day'}</button></div>
       <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{codeId !== null && <> Code ID <code>{shortOf(codeId)}</code></>}</p>
       {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>
