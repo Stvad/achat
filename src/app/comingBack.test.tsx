@@ -10,14 +10,15 @@ import {ask, callOffQuestions, useAsk} from './ask'
 import {asked} from './ask.testing'
 import {Composer} from './Composer'
 import {AppProvider, composersOf, useChat} from './context'
-import {panelsFacet} from './extensionPoints'
+import {actionsFacet, panelsFacet, type AppAction, type Place} from './extensionPoints'
 import type {Layers} from './extensions/layers'
 import type {Extensions} from './extensions/running'
-import {leaveScreen} from './leave'
+import {leaveScreen, wayBack} from './leave'
 import {keepBeside} from './leftBeside'
 import {RoomView} from './RoomView'
-import {hasComeBack, panelHref, readRoute, roomHref, roomListHref, screenHref, threadHref, THREADS, useRoute, writeHref} from './route'
-import {conversationAt, focusAt, noteUse, takeFocus} from './shortcuts/focus'
+import {changedHref, hasComeBack, panelHref, readRoute, roomHref, roomListHref, screenHref, threadHref, THREADS, useRoute, writeHref} from './route'
+import {conversationAt, focusAt, goTo, noteUse, takeFocus} from './shortcuts/focus'
+import {shellShortcuts} from './shortcuts/shell'
 
 // Where the cursor is, and what's drawn, when a conversation opens with what was beside it. What comes back and when is in leftBeside.test.ts.
 
@@ -32,6 +33,8 @@ const resize = (isWide: boolean) => {
   // The page can be drawn between two of them.
   window_.listeners.forEach(listener => flushSync(listener))
 }
+const device = vi.hoisted(() => ({isOnlyTouched: false}))
+vi.mock('./shortcuts/keyboards', async original => ({...await original<typeof import('./shortcuts/keyboards')>(), isOnlyTouched: () => device.isOnlyTouched}))
 vi.mock('./Conversation', () => ({Conversation: ({roomId, covered, textBox = true}: {roomId: string; covered: boolean; textBox?: boolean}) => <>{textBox && mayWrite && <Composer roomId={roomId} covered={covered} />}<Asks roomId={roomId} /></>}))
 let askHere: ReturnType<typeof useAsk>
 /** As what's in a conversation does it. */
@@ -51,22 +54,24 @@ const chatOf = (here: string | null): ChatApi => standIn({
   subscribe: listener => (changes.add(listener), () => changes.delete(listener)),
   room: id => ({id, name: id, topic: '', picture: null, personId: null, invited: false, encrypted: true}), messages: () => (here === null ? [] : inTheThread),
   identities: {watch: () => () => {}, isAloneWith: () => false}, roomExtensions: {open: () => () => {}, list: () => []},
-  threads: {here, in: () => inThread, of: async () => null},
+  threads: {here, in: (_: string, threadId: string) => (threadId === '$u' ? inOther : inThread), of: async () => null},
 })
 const inThread: ChatApi = chatOf('$t')
+const inOther: ChatApi = chatOf('$u')
 const extensions = {subscribe: () => () => {}, version: () => 0, follow: () => () => {}} as unknown as Extensions
-const PAGES = [{id: 'search', title: 'Search', beside: true, Component: () => <input autoFocus />}, {id: THREADS, title: 'Threads', beside: true, Component: () => <button>A thread</button>}]
+const PAGES = [{id: 'search', title: 'Search', beside: true, Component: () => <input autoFocus />}, {id: THREADS, title: 'Threads', beside: true, Component: () => <button>A thread</button>}, {id: 'about', title: 'About', beside: true, Component: () => <button>Leave</button>},
+  {id: 'photo', title: 'Photo', Component: () => <button>Next</button>}, {id: 'sharedPhoto', title: 'Photo', under: 'about', Component: () => <button>Next</button>}]
 const runtime = resolveFacetRuntimeSync(PAGES.map(page => panelsFacet.of(page)))
 const layers = {read: () => PAGES} as unknown as Layers
 
 /** What was drawn, each time: the conversation, and what's beside it. */
 let drawn: string[]
 const App = ({chat}: {chat: ChatApi}) => {
-  const {roomId, around, threadId, panel, argument} = useRoute()
-  if (roomId !== null) drawn.push([roomId, threadId ?? panel ?? 'nothing'].join(' '))
+  const {roomId, ...place} = useRoute()
+  if (roomId !== null) drawn.push([roomId, place.threadId ?? place.panel ?? 'nothing'].join(' '))
   return <AppProvider chat={chat} runtime={runtime} extensions={extensions}>
     <nav><a href={lake}>Lake house</a></nav>
-    {roomId !== null && <RoomView key={roomId} roomId={roomId} around={around} threadId={threadId} panel={panel} argument={argument} />}
+    {roomId !== null && <RoomView key={roomId} roomId={roomId} {...place} />}
   </AppProvider>
 }
 
@@ -76,6 +81,7 @@ let root: Root
 let end: () => void
 let chat: ChatApi
 beforeEach(() => {
+  device.isOnlyTouched = false
   localStorage.clear()
   drawn = []
   mayWrite = true
@@ -163,6 +169,71 @@ it('whoever opens a thread or a search has the cursor there, as before', async (
   await vi.waitFor(() => expect(placeOf(document.activeElement)).toBe('thread'))
   ;(document.activeElement as HTMLElement).blur()
   expect(placeOf(conversationAt(null))).toBe('thread')
+})
+
+it('a thread that a result of the search opens doesn’t take the cursor from that', () => {
+  const search = panelHref(LAKE, 'search')
+  open(lake)
+  open(search)
+  expect(placeOf(document.activeElement)).toBe('page')
+  open(changedHref(search, {threadId: '$t', at: '$m', isThreadInstead: true}))
+  expect([page.querySelector('.thread.instead textarea') !== null, placeOf(document.activeElement)]).toEqual([true, 'page'])
+})
+
+/** As Escape does. */
+const closeByKeys = () => flushSync(() => void (resolveFacetRuntimeSync(shellShortcuts).read(actionsFacet).find(({id}) => id === 'close') as AppAction).run({} as Place<'app'>))
+const write = (where: 'conversation' | 'thread') => page.querySelector<HTMLElement>(`.${where} textarea`)!.focus()
+
+describe('once Escape has closed what was open, the cursor is where it was', () => {
+  it.each(['search', 'about', 'photo'].flatMap(id => (['conversation', 'thread'] as const).map(where => [id, where] as const)))('%s, opened from the %s', async (id, where) => {
+    open(thread)
+    write(where)
+    open(panelHref(LAKE, id, undefined, where === 'thread' ? '$t' : null))
+    ;(document.activeElement as HTMLElement).blur()
+    closeByKeys()
+    expect(location.hash).toBe(thread)
+    await vi.waitFor(() => expect(placeOf(document.activeElement)).toBe(where))
+  })
+
+  it('a photo over a page, opened from the conversation or from that page', async () => {
+    for (const [id, where] of [['photo', 'conversation'], ['sharedPhoto', 'page']] as const) {
+      open(thread)
+      write('conversation')
+      open(panelHref(LAKE, 'about'))
+      open(panelHref(LAKE, id))
+      ;(document.activeElement as HTMLElement).blur()
+      closeByKeys()
+      expect(readRoute(location.hash).panel).toBe('about')
+      await vi.waitFor(() => expect(placeOf(document.activeElement)).toBe(where))
+    }
+  })
+})
+
+it('a page that keys open over a thread has the focus, for the next keys', async () => {
+  open(thread)
+  write('conversation')
+  flushSync(() => goTo(panelHref(LAKE, 'about')))
+  await vi.waitFor(() => expect(placeOf(document.activeElement)).toBe('page'))
+})
+
+it('letters typed without a cursor go to the thread with the result, also once the search beside it is closed', () => {
+  open(lake)
+  write('conversation')
+  open(panelHref(LAKE, 'search'))
+  open(changedHref(panelHref(LAKE, 'search'), {threadId: '$t', at: '$m', isThreadInstead: true}))
+  ;(document.activeElement as HTMLElement).blur()
+  expect(placeOf(conversationAt(null))).toBe('thread')
+  flushSync(() => void wayBack(LAKE, '$t', null).fromPanel())
+  expect([location.hash, placeOf(conversationAt(null))]).toEqual([thread, 'thread'])
+})
+
+it.each([['with a mouse or a keyboard', false], ['on a tablet', true]])('“Reply” in a notification for another thread has the cursor in that, not in the one that was there, %s', async (_, isOnlyTouched) => {
+  device.isOnlyTouched = isOnlyTouched
+  open(thread)
+  write('thread')
+  open(writeHref(LAKE, '$u', '$m'))
+  await vi.waitFor(() => expect(page.querySelector('.room')!.getAttribute('data-thread')).toBe('$u'))
+  expect(placeOf(document.activeElement)).toBe('thread')
 })
 
 it.each([['a click', 'thread'], ['nothing', 'conversation']])('after Settings the cursor is where somebody was: with %s in the thread that came back, in the %s', async (used, where) => {

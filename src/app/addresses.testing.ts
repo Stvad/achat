@@ -42,5 +42,17 @@ export const createAddresses = () => {
   /** Whether what the entry before this one shows came back by itself. */
   const isBackUnder = () => (entries[at - 1]?.state as {cameBack?: boolean} | undefined)?.cameBack === true
   vi.spyOn(history, 'back').mockImplementation(back)
+  // happy-dom would keep the state of the entry before. A browser tells of it a moment later.
+  vi.spyOn(location, 'hash', 'set').mockImplementation(href => {
+    const before = location.hash
+    open(href, true)
+    if (location.hash !== before) queueMicrotask(tell)
+  })
+  vi.spyOn(history, 'pushState').mockImplementation((state, _, href) => {
+    note()
+    entries = [...entries.slice(0, at + 1), {href: String(href), state}]
+    at++
+    show()
+  })
   return {start, open, back, all, isBackUnder}
 }

@@ -76,12 +76,12 @@ const extensions = {subscribe: () => () => {}, version: () => 0, follow: () => (
 let change = () => {}
 const runtime = resolveFacetRuntimeSync([threadsFeature, repliesFeature])
 const App = () => {
-  const {roomId, around, threadId, panel, argument} = useRoute()
+  const {roomId, ...place} = useRoute()
   const [changes, setChanges] = useState(0)
   change = () => setChanges(changes + 1)
   if (roomId === null) return <p>All rooms</p>
   return <AppProvider chat={roomId === LAKE ? ROOM_CHATS.lake! : ROOM_CHATS.work!} runtime={runtime} extensions={extensions}>
-    <RoomView key={roomId} roomId={roomId} around={around} threadId={threadId} panel={panel} argument={argument} />
+    <RoomView key={roomId} roomId={roomId} {...place} />
   </AppProvider>
 }
 

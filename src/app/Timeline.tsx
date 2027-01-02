@@ -151,11 +151,11 @@ const flash = (row: Element) => row.animate({backgroundColor: ['var(--mine)', 't
 const isWayBack = ({top}: Jump) => top !== undefined
 
 /** Goes to the message someone asked to see. If that isn't in this list, the room changes to the one where it is. */
-const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], {atBottom, here: rowsHere, goTo, goToBottom}: Steady, leaveFor: (row: HTMLElement) => void, drawBackTo: (id: string) => void) => {
+const useJumping = (roomId: string, scroller: Scroller, messages: readonly Message[], {atBottom, here: rowsHere, goTo, goToBottom}: Steady, leaveFor: (row: HTMLElement, goesOn?: boolean) => void, drawBackTo: (id: string) => void) => {
   const chat = useChat()
   const {here} = chat.around
   const move = useMove()
-  const {jump, done, ask} = useJumpTarget(roomId)
+  const {jump, done, ask, origins} = useJumpTarget(roomId)
   /** Only in an older place. The jump can lead out of it again. */
   const [cameFrom] = useState(here === null ? undefined : jump?.cameFrom)
   const goElsewhere = useJump()
@@ -164,6 +164,14 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
   // Only once the failure is known here, or the view would count as read for a moment.
   useEffect(() => { if (failed) done(failed.jump) }, [failed, done])
   useEffect(() => () => { if (jump) done(jump) }, [jump, done]) // left before it was found
+  /** The one of many that it began with was before this one. */
+  const goesOn = useRef(false)
+  useLayoutEffect(() => {
+    if (!jump?.isOfMany || here !== null) return
+    goesOn.current = origins.has(roomId)
+    const place = placeIn(rowsHere())
+    if (!goesOn.current && place) origins.set(roomId, place)
+  }, [jump, here, origins, roomId, rowsHere])
   useEffect(() => {
     if (!jump) return
     const {eventId} = jump
@@ -179,7 +187,7 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
       if (stale) return
       if (around !== here) {
         // From one older place to another, the way back stays the first one's.
-        const place = here === null ? placeIn(rowsHere()) : cameFrom
+        const place = here !== null ? cameFrom : jump.isOfMany ? origins.get(roomId) : placeIn(rowsHere())
         return move(roomId, around, {...jump, cameFrom: jump.fromHere ? place : undefined})
       }
       drawBackTo(id)
@@ -195,13 +203,13 @@ const useJumping = (roomId: string, scroller: Scroller, messages: readonly Messa
       void goElsewhere(roomId, eventId, {replace: true})
     })
     return () => { stale = true }
-  }, [chat, here, roomId, jump, done, goElsewhere, move, drawBackTo, goToBottom, rowsHere, cameFrom])
+  }, [chat, here, roomId, jump, done, goElsewhere, move, drawBackTo, goToBottom, rowsHere, cameFrom, origins])
   const landing = target?.jump === jump ? target : null
   useLayoutEffect(() => {
     const row = landing && rowOf(scroller, landing.id)
     if (!row) return
-    const {fromHere, top} = landing.jump
-    if (fromHere) leaveFor(row)
+    const {fromHere, isOfMany, top} = landing.jump
+    if (fromHere) leaveFor(row, isOfMany && goesOn.current)
     else goTo(row, top ?? 'middle')
     if (!isWayBack(landing.jump)) flash(row)
     else if (atBottom.current) goToBottom() // what came meanwhile may be just below the edge

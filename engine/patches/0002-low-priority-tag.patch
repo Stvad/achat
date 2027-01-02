@@ -1,32 +1,32 @@
 diff --git a/crates/sable-core/src/api/rooms.rs b/crates/sable-core/src/api/rooms.rs
-index a402b5e..788acae 100644
+index ba26f557c5cebfe67ddd927cd32ad2b3c777017f..15236e03e9adee78e956851c55f9fbb1c4909fc1 100644
 --- a/crates/sable-core/src/api/rooms.rs
 +++ b/crates/sable-core/src/api/rooms.rs
-@@ -1047,6 +1047,7 @@ impl SessionHandler for SetTagParams {
-         let room = session.room(&self.room_id)?;
-         let name = match self.tag {
-             RoomTag::Favourite => TagName::Favorite,
-+            RoomTag::LowPriority => TagName::LowPriority,
-         };
+@@ -785,6 +785,7 @@
+     let room = session.room(&room_id)?;
+     let name = match tag {
+         RoomTag::Favourite => TagName::Favorite,
++        RoomTag::LowPriority => TagName::LowPriority,
+     };
  
-         if self.set {
+     if set {
 diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
-index 010e86d..47e5ea9 100644
+index 99dd501bc1aa0697fb214ab402916a913be18b07..0f2ae386d4a7022f1e38411b47f4eba6f8c42c9e 100644
 --- a/crates/sable-core/src/protocol.rs
 +++ b/crates/sable-core/src/protocol.rs
-@@ -1510,6 +1510,7 @@ pub enum JoinRuleView {
+@@ -1426,6 +1426,7 @@
  #[serde(rename_all = "snake_case")]
  pub enum RoomTag {
      Favourite,
 +    LowPriority,
  }
  
- #[derive(Debug, Clone, Copy, Serialize)]
-diff --git a/crates/sable-core/src/view/room.rs b/crates/sable-core/src/view/room.rs
-index 5529265..56e2073 100644
---- a/crates/sable-core/src/view/room.rs
-+++ b/crates/sable-core/src/view/room.rs
-@@ -897,6 +897,9 @@ fn room_tags(room: &Room) -> Vec<RoomTag> {
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+diff --git a/crates/sable-core/src/room_view.rs b/crates/sable-core/src/room_view.rs
+index 3b53c9ebb022bff8c97221f5598d4daf693db0ed..8ab8d4811b3faf54b1a83352806d53b6c612883d 100644
+--- a/crates/sable-core/src/room_view.rs
++++ b/crates/sable-core/src/room_view.rs
+@@ -878,6 +878,9 @@
      if room.is_favourite() {
          tags.push(RoomTag::Favourite);
      }
@@ -37,10 +37,10 @@ index 5529265..56e2073 100644
  }
  
 diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
-index 4d47d3a..37b9489 100644
+index 58c577143e9c2f5cd1851b290bd01d0d06aa882c..0a5b84e655eb97ba3325856b04c7c8aad7e6a9df 100644
 --- a/src/generated/protocol.ts
 +++ b/src/generated/protocol.ts
-@@ -1674,7 +1674,7 @@ export type RoomStateEventView = {
+@@ -1737,7 +1737,7 @@
  
  export type RoomStateView = "joined" | "invited" | "knocked" | "left" | "banned";
  

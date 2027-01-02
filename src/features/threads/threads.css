@@ -24,10 +24,10 @@
 .to-threads { flex: none; min-height: 44px; margin: 0 -.5rem 0 auto; padding: 0 .5rem; border: 0; background: none; color: var(--accent); font-size: .9rem; white-space: nowrap; }
 .to-threads > .arrow { display: none; }
 /* Beside the button that closes the thread, before its title. */
-.room[data-beside] > .thread > .bar > .back { order: -2; margin-right: -.6rem; }
-.room[data-beside] .to-threads { order: -1; width: 44px; margin: 0; padding: 0; font-size: 1.5rem; }
-.room[data-beside] .to-threads > .arrow { display: inline; }
-.room[data-beside] .to-threads > .words { display: none; }
+.room[data-beside] > .thread:not(.instead) > .bar > .back { order: -2; margin-right: -.6rem; }
+.room[data-beside] > .thread:not(.instead) .to-threads { order: -1; width: 44px; margin: 0; padding: 0; font-size: 1.5rem; }
+.room[data-beside] > .thread:not(.instead) .to-threads > .arrow { display: inline; }
+.room[data-beside] > .thread:not(.instead) .to-threads > .words { display: none; }
 /* On a narrow phone, a warning beside the title leaves no space for the button. */
 .thread > .bar { flex-wrap: wrap; }
 .thread > .bar h2 { min-width: 4.5rem; }

@@ -19,6 +19,8 @@ export class EngineError extends Error {
   /** Nothing came back, or a refusal that isn't the Matrix server's. A failure on the way to it (502, 504) is none of these:
    *  the server may only be slow with this one. */
   readonly isUnreachable: boolean
+  /** Whether the engine says what went wrong. If not, the code is all there is to know. */
+  readonly isExplained: boolean
 
   constructor(method: string, reason: string) {
     let detail: Partial<RpcError> = {}
@@ -39,6 +41,7 @@ export class EngineError extends Error {
     this.errcode = http?.errcode ?? null
     this.status = http?.status ?? null
     this.isUnreachable = hasNoAnswer || isFromElsewhere
+    this.isExplained = !!detail.report
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }
@@ -108,8 +111,9 @@ export interface Engine {
 /** For a message that the engine was to send again or let go of: it has sent it, or let go of it before. */
 export const isNotWaiting = (error: unknown) => error instanceof EngineError && error.code === 'unknown_local_echo'
 
-/** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
- *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
+/** The engine first ends its tasks (up to 5 seconds), waits for its search index without a limit, and ends its syncing (up to 10). Cutting that off costs
+ *  no login (engine-tests/endedWithLogin.test.ts): a newer one is on the device before the engine gets it, and signing in fails if it can't be
+ *  saved. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
 const STOP_MS = 20_000
 
 /** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's

@@ -91,8 +91,8 @@ const extensions = {subscribe: () => () => {}, version: () => 0, follow: () => (
 const runtime = resolveFacetRuntimeSync([repliesFeature, mediaFeature, placesFeature, remindersFeature, threadsFeature, unsentFeature, voiceFeature])
 const Reminders = runtime.read(screensFacet).find(({id}) => id === 'reminders')!.Component
 const App = () => {
-  const {roomId, around, threadId, panel, argument, screen} = useRoute()
-  return roomId !== null ? <RoomView roomId={roomId} around={around} threadId={threadId} panel={panel} argument={argument} /> : screen === 'reminders' ? <Reminders argument={null} /> : null
+  const {roomId, screen, ...place} = useRoute()
+  return roomId !== null ? <RoomView roomId={roomId} {...place} /> : screen === 'reminders' ? <Reminders argument={null} /> : null
 }
 
 let page: HTMLElement

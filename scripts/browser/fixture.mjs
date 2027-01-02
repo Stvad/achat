@@ -7,6 +7,7 @@ import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
 import {freePort} from '../homeserver.mjs'
+import {packedName} from '../packed.mjs'
 import {lateHere, lateRequests} from './lateness.mjs'
 import {notePageErrors} from './problems.mjs'
 import {noteHere, noteRequest, notingRequests, unnoted, watchContext} from './timeline.mjs'
@@ -140,10 +141,11 @@ export const serveApp = async homeserver => {
     if (typeof answer === 'function') return answer(response)
     const file = join(folder, pathname === '/' ? 'index.html' : pathname)
     const isThere = existsSync(file) && statSync(file).isFile()
-    if (answer === null || (!isThere && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
-    response.writeHead(200, {'content-type': types[isThere ? extname(file) : '.html'] ?? 'application/octet-stream', 'content-security-policy': csp, 'permissions-policy': permissions})
+    const isPacked = !isThere && existsSync(packedName(file)) // worker/packed.ts
+    if (answer === null || (!isThere && !isPacked && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
+    response.writeHead(200, {'content-type': types[isThere || isPacked ? extname(file) : '.html'] ?? 'application/octet-stream', ...(isPacked && typeof answer !== 'string' && {'content-encoding': 'br', 'content-length': statSync(packedName(file)).size}), 'content-security-policy': csp, 'permissions-policy': permissions})
     if (typeof answer === 'string') return response.end(answer)
-    createReadStream(file).pipe(response)
+    createReadStream(isPacked ? packedName(file) : file).pipe(response)
   }).listen(port, '127.0.0.1')
   return {url: `http://localhost:${port}`,
     /** Where achat behaves as on its own address: only on `localhost` can the name of a server be typed (src/engine/servers.ts). */
