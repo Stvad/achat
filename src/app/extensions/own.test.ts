@@ -1880,6 +1880,79 @@ describe('new versions in a conversation that needn’t ask', () => {
     expect(phone.ran.has(code(3))).toBe(false)
   })
 
+  it('make way for a later one that the person took elsewhere, however often they switch one that came off and on without hearing of that', async () => {
+    const {phone, tablet} = await both()
+    const first = await phone.open()
+    await enter(first, 2)
+    told(first)
+    await settle()
+    await enter(await tablet.open(), 2)
+    await offline(async () => {
+      const page = await phone.open()
+      await enter(page, 2)
+      for (let i = 0; i < 2; i++) {
+        page.own.ofRooms.turnOff(ROOM, version(2))
+        await agreeTo(page, 2)
+      }
+    })
+    account.close()
+    const there = await tablet.open()
+    await enter(there, 3)
+    there.own.ofRooms.turnOff(ROOM, version(3))
+    await agreeTo(there, 3)
+    await settle()
+    for (const device of [phone, tablet]) {
+      const page = await device.open()
+      await enter(page, 3)
+      expect(page.runs(ROOM)).toEqual([code(3)])
+    }
+  })
+
+  describe('if the one that the person kept on another device waits on this one', () => {
+    /** Theirs is the second, which came on the tablet. The phone has the first one's code, and the chat has the third. */
+    const waiting = async () => {
+      const {phone, tablet} = await both()
+      const there = await tablet.open()
+      await enter(there, 2)
+      account.server.about.set('$3', {after: 'version of something else', afterId: '$2'})
+      await enter(there, 3)
+      there.own.ofRooms.keep(ROOM, version(3))
+      await settle()
+      return {phone, tablet}
+    }
+    const use = (page: Page) => page.own.ofRooms.turnOn(ROOM, version(2), code(2), {isWaitingOne: true})
+
+    it('takes back no “Keep mine” that they say elsewhere meanwhile with a yes to it', async () => {
+      const {phone, tablet} = await waiting()
+      await enter(await phone.open(), 3)
+      await offline(async () => {
+        const page = await phone.open()
+        await enter(page, 3)
+        await use(page)
+      })
+      account.close()
+      const there = await tablet.open()
+      await enter(there, 4)
+      there.own.ofRooms.keep(ROOM, version(4))
+      await settle()
+      for (const device of [phone, tablet]) {
+        const page = await device.open()
+        await enter(page, 4)
+        expect(page.own.ofRooms.state(ROOM, version(4))).toEqual({kind: 'kept', theirs: {kind: 'on', problems: []}})
+      }
+    })
+
+    it('doesn’t take the place of what they decide about it while they press', async () => {
+      const {phone} = await waiting()
+      const page = await phone.open()
+      await enter(page, 3)
+      const pressed = use(page)
+      page.own.ofRooms.turnOff(ROOM, version(3))
+      await expect(pressed).rejects.toThrow('changed while you were looking')
+      expect(page.runs(ROOM)).toEqual([])
+    })
+  })
+
   it('go by the last choice of whom, whatever came to another device meanwhile', async () => {
     const {phone, tablet} = await both()
     await offline(async () => {
