@@ -128,7 +128,8 @@ export const RoomView = ({roomId, ...address}: {roomId: string} & Omit<Route, 'r
   return (
     <div className="room" data-room={roomId} data-thread={shown.threadId ?? undefined} style={theme} data-themed={hasColours(theme) || undefined} data-beside={(beside && shown.threadId !== null) || sidePage !== null || undefined}>
       <section className="conversation" inert={isInstead}>
-        <header className="bar">
+        {/* The × of what a link opens beside it can come right under the tap. */}
+        <header className="bar" onClick={tap => { if (hasRoomBeside() && (tap.target as Element).closest('a')) dropSecondTap(tap) }}>
           <BackToRooms roomId={roomId} />
           <h2><a href={aboutFrom(null)}><span className="name">{plainName(room.name)}</span><NotEncrypted room={room} /></a></h2>
           {room.personId && isWithPerson && <TrustSign personId={room.personId} link />}
