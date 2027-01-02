@@ -258,7 +258,8 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | (The sheet “Add an extension”) |  | Add an extension to “X” / One of yours / Something new: Ask Claude to make one. Paste code or choose a file | 5 |
 | (After picking one of yours) |  | Who should have “Y” in “X”? Just me: on right away. Nobody else is told. / Everyone here: the chat gets a message, and each person decides for themselves. | 5 |
 | (Just me, and it’s on or was on) |  | You’ve said yes to this code before, so there’s nothing new to read. (Not if it came without asking and you haven’t looked at it: then the code is shown first.) | 5 |
-| (Headings) |  | Share “Y” with “X”? / Turn on “Y” in “X”? | 4 |
+| (Headings) |  | Share “Y” with “X”? / Add “Y” to “X”? | 4 |
+| (Yours that are on in a chat, on its page) | Nothing there says so | “Y”. Just for you. [Open] | 5 |
 | (No role) | Found out only after choosing | Everyone here (off): Only people whose role allows it can share extensions here. | 5 |
 
 ## Sending a copy

@@ -63,7 +63,7 @@ const until = (isSo: () => void) => vi.waitFor(async () => {
   isSo()
 })
 const sheet = () => page.querySelector('dialog')
-const button = (name: string) => [...page.querySelectorAll<HTMLButtonElement>('button')].find(({textContent}) => textContent?.startsWith(name))
+const button = (name: string) => [...(sheet() ?? page).querySelectorAll<HTMLButtonElement>('button')].find(({textContent}) => textContent?.startsWith(name))
 const press = async (name: string) => {
   await until(() => expect(button(name)?.disabled, name).toBe(false))
   passTime(SECOND_TAP_MS)
@@ -85,6 +85,7 @@ const open = async () => {
   await until(() => expect(sheet()!.textContent).toContain('Something new'))
 }
 const rows = () => [...sheet()!.querySelectorAll('.actions')].at(0)!.querySelectorAll('button')
+const justMine = () => [...page.querySelectorAll('section')].map(({textContent}) => textContent!).filter(text => text.includes('Just for you.'))
 /** Where each of theirs is, and whether it's on. */
 const places = (name = 'Tea timer') => extensions.own.placesOf(name).map(({rooms, isOn}) => [rooms, isOn])
 
@@ -144,6 +145,54 @@ it('has only something new for whoever has none', async () => {
   expect([sheet(), page.querySelector('textarea') !== null]).toEqual([null, true])
 })
 
+it('lists their own that are on here, once each, and none that the chat has too', async () => {
+  await mine('Tea timer', [THERE, HERE], 'tea')
+  await mine('Colours', null, 'colours')
+  await mine('Colours', [HERE], 'colours again', code('COLOURS'))
+  await mine('Elsewhere', [THERE], 'elsewhere')
+  await mine('Big photos', null, 'big')
+  extensions.own.turnOff('big')
+  await mine('Cake', null, 'cake')
+  post(HERE, 'cake', code('CAKE', ' // theirs'))
+  await open()
+  await until(() => expect(justMine()).toEqual(['“Tea timer”Just for you.Open', '“Colours”Just for you.Open']))
+  expect(page.querySelector('.where a')!.getAttribute('href')).toBe('#/screen/extensions')
+})
+
+const paste = async (source: string) => {
+  await press('Paste code or choose a file')
+  await act(async () => {
+    const field = page.querySelector('textarea')!
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, source)
+    field.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  await press('Next')
+}
+const heading = () => page.querySelector('h3')!.textContent
+it('begins with everyone here for pasted code that they don’t have, and they can keep it to themselves', async () => {
+  await open()
+  await paste(TEA)
+  expect(heading()).toBe('Add “Tea timer”?')
+  await until(() => expect(page.textContent).toContain('The chat gets a message. Each person decides whether to turn it on.'))
+  expect(page.textContent).toContain('Everyone in Garden club')
+  passTime(SECOND_TAP_MS)
+  await act(async () => page.querySelectorAll<HTMLInputElement>('input[name=for-whom]')[1].click())
+  await press('Add')
+  await until(() => expect(justMine()).toEqual(['“Tea timer”Just for you.Open']))
+  expect([places(), put.mock.calls]).toEqual([[[[HERE], true]], []])
+})
+
+it('shares pasted code with this chat, also if they have one with its name only elsewhere', async () => {
+  await mine('Tea timer', [THERE], 'tea')
+  await open()
+  await paste(code('Tea timer', ' // better'))
+  expect(heading()).toBe('Share “Tea timer” with “Garden club”?')
+  await until(() => expect(page.textContent).toContain('This updates yours, wherever you have it.'))
+  await press('Share')
+  await until(() => expect(page.querySelector('.danger')).toBeNull())
+  expect(put.mock.calls.map(each => each.slice(0, 2))).toEqual([[HERE, {name: 'Tea timer', source: code('Tea timer', ' // better')}]])
+})
+
 it('adds it here just for them in one press, and nobody is told', async () => {
   await mine('Tea timer', [THERE], 'tea')
   await open()
@@ -152,7 +201,7 @@ it('adds it here just for them in one press, and nobody is told', async () => {
   expect(sheet()!.textContent).toContain('You’ve said yes to this code before, so there’s nothing new to read.')
   await press('Just me')
   await until(() => expect(places()).toEqual([[[THERE, HERE], true]]))
-  await until(() => expect(page.textContent).toContain('“Tea timer” is on in this chat now, just for you.'))
+  await until(() => expect(justMine()).toEqual(['“Tea timer”Just for you.Open']))
   expect([sheet(), put.mock.calls]).toEqual([null, []])
 })
 
@@ -172,10 +221,10 @@ it('shows the code before a yes if it came without asking and they haven’t loo
   expect(sheet()!.textContent).not.toContain('You’ve said yes')
   await press('Just me')
   expect(places(), 'not yet').toEqual([[[THERE], true]])
-  expect(sheet()!.textContent).toContain('Turn on “Tea timer” in “Garden club”?')
+  expect(sheet()!.textContent).toContain('Add “Tea timer” to “Garden club”?')
   await until(() => expect(sheet()!.querySelector('pre, .changes')).not.toBeNull())
   expect(sheet()!.querySelector('.danger')).not.toBeNull()
-  await press('Turn on')
+  await press('Add')
   await until(() => expect(places()).toEqual([[[THERE], true], [[HERE], true]]))
 })
 

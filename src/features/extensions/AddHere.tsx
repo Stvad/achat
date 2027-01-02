@@ -4,7 +4,7 @@ import {dropSecondTap, useSettled} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
 import type {OwnExtension, RoomExtension} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
-import {isSameName, readClaims} from '../../../shared/extension'
+import {readClaims} from '../../../shared/extension'
 import {pointing} from '../changeThis/pointing'
 import {workshop} from '../changeThis/workshop'
 import {useRoomNames} from '../roomNames'
@@ -17,7 +17,7 @@ import {inGroups, inWords, WhichVersion} from './Own'
 import {Pictures} from './Pictures'
 import {Code, Danger, Heading, OFF, stateOfTheirs, Theirs, Whose, WORDS} from './Shown'
 import {Progress, useTransfer} from './transfer'
-import {useAgreed, useCodes, useElsewhere, useKnownRooms, useNamesIn} from './useCodes'
+import {useAgreed, useCodes, useElsewhere, useIsIn, useKnownRooms} from './useCodes'
 import {useOwnPictures} from './usePictures'
 import './AddHere.css'
 
@@ -41,9 +41,8 @@ const useMine = (roomId: string, carried: readonly RoomExtension[]): readonly Mi
   const {nameOf} = useRoomNames()
   const inRooms = own.ofRooms.on().filter(each => each.roomId !== roomId)
   useKnownRooms(inRooms)
-  const names = useNamesIn(roomId, carried)
-  const isInChat = (name: string) => names!.some(its => isSameName(its, name)) || own.placesOf(name).some(({carried: its}) => its?.roomId === roomId && own.ofRooms.has(roomId, its))
-  const found = names && inGroups(own.list(), inRooms, own).filter(({name}) => name && !isInChat(name)).map(({key, name, own: mine, rooms}): Mine => {
+  const isIn = useIsIn(roomId, carried)
+  const found = isIn && inGroups(own.list(), inRooms, own).filter(({name}) => name && !isIn(name)).map(({key, name, own: mine, rooms}): Mine => {
     const places = [
       ...mine.map(extension => ({extension, kind: own.state(extension.id).kind, rooms: extension.rooms})),
       ...rooms.map(({id, carried: its}) => ({extension: own.whole().find(each => each.id === id)!, kind: stateOfTheirs(own.ofRooms.state(its.roomId, own.ofRooms.now(its))).kind, rooms: [its.roomId]})),
@@ -111,7 +110,7 @@ const ToRead = ({one, source}: {one: OwnExtension; source: string}) => {
 
 type Step = 'who' | 'me' | 'all'
 /** About one of theirs. Nothing happens before its code is here, or they would say yes to something that nobody can show them. */
-const Picked = ({roomId, room, mine: {name, one, isLookedAt, isHere}, mayShare, onBack, onAdded, close}: {roomId: string; room: string; mine: Mine; mayShare: boolean; onBack: () => void; onAdded: (name: string) => void; close: () => void}) => {
+const Picked = ({roomId, room, mine: {name, one, isLookedAt, isHere}, mayShare, onBack, close}: {roomId: string; room: string; mine: Mine; mayShare: boolean; onBack: () => void; close: () => void}) => {
   const {own} = useExtensions()
   const [step, setStep] = useState<Step>(isHere ? 'all' : 'who')
   const {source, loading} = useSource(one)
@@ -121,7 +120,6 @@ const Picked = ({roomId, room, mine: {name, one, isLookedAt, isHere}, mayShare, 
   const [what, where] = [`“${plainly(name)}”`, `“${room}”`]
   const addForMe = () => attempt(async () => {
     await own.addIn(roomId, one, source!)
-    onAdded(name)
     close()
   })
   const failed = error && <p className="error" role="alert">{error}</p>
@@ -144,7 +142,7 @@ const Picked = ({roomId, room, mine: {name, one, isLookedAt, isHere}, mayShare, 
         <div className="send-extension"><div className="answers"><button className="secondary" disabled={busy} onClick={onBack}>Back</button></div></div>
       </>)
         : source === null ? inStep('loading', `Share ${what} with ${where}?`, loading)
-          : step === 'me' ? inStep('me', `Turn on ${what} in ${where}?`, <div className="send-extension">
+          : step === 'me' ? inStep('me', `Add ${what} to ${where}?`, <div className="send-extension">
             <ToRead one={one} source={source} />
             {isUpdate && <p>This updates yours, wherever you have it.</p>}
             <div className="sheet-end">
@@ -154,7 +152,7 @@ const Picked = ({roomId, room, mine: {name, one, isLookedAt, isHere}, mayShare, 
                 <button className="primary" disabled={busy} onClick={event => {
                   dropSecondTap(event)
                   void addForMe()
-                }}>Turn on</button>
+                }}>Add</button>
               </div>
             </div>
           </div>)
@@ -166,7 +164,7 @@ const Picked = ({roomId, room, mine: {name, one, isLookedAt, isHere}, mayShare, 
 }
 
 /** Adding one on a chat's page: one of theirs, which begins the list, or something new. */
-export const AddHere = ({roomId, carried, mayShare, onPaste, onAdded, onClose}: {roomId: string; carried: readonly RoomExtension[]; mayShare: boolean; onPaste: () => void; /** For themselves, which the chat's page doesn't show. */ onAdded: (name: string) => void; onClose: () => void}) => {
+export const AddHere = ({roomId, carried, mayShare, onPaste, onClose}: {roomId: string; carried: readonly RoomExtension[]; mayShare: boolean; onPaste: () => void; onClose: () => void}) => {
   const room = plainly(useChatData(chat => chat.room(roomId)?.name ?? '', [roomId]))
   const canAsk = useSyncExternalStore(workshop.subscribe, workshop.where) === 'in'
   const all = useMine(roomId, carried)
@@ -177,7 +175,7 @@ export const AddHere = ({roomId, carried, mayShare, onPaste, onAdded, onClose}: 
   return (
     <Sheet label={title} wide onClose={onClose}>{close => (
       <div {...settled}>
-        {mine ? <Picked key={`picked ${mine.key}`} roomId={roomId} room={room} mine={mine} mayShare={mayShare} onBack={() => setPicked(null)} onAdded={onAdded} close={close} /> : <div key="list" ref={showFromTop} className="add-here">
+        {mine ? <Picked key={`picked ${mine.key}`} roomId={roomId} room={room} mine={mine} mayShare={mayShare} onBack={() => setPicked(null)} close={close} /> : <div key="list" ref={showFromTop} className="add-here">
           <Heading>{title}</Heading>
           {!all && <p className="quiet" role="status">Checking what this chat has…</p>}
           {all && all.length > 0 && <>

@@ -406,13 +406,13 @@ it('makes what somebody adds in a chat a new version of the one with its name, a
   await roomHas(...list)
   await add()
   expect(page.textContent).toContain('This replaces the version that’s there, sent by Ann.')
-  await press('Update')
+  await press('Share')
   expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'LINKS', source: code('LINKS', 'better()')}, 'b', expect.anything(), expect.anything())
   sources.$1 = code('Links')
   await roomHas(one('b', '$1'), one('c', '$2'))
   await add()
   expect(page.textContent).toContain('This chat has “LINKS” twice. Which one should this replace?')
-  expect(button('Add')!.disabled).toBe(true)
+  expect(button('Share')!.disabled).toBe(true)
 })
 
 it('offers that only for exactly what the conversation has', async () => {
@@ -909,7 +909,7 @@ describe('a new version in a conversation', () => {
     await press('Update')
     expect(page.textContent).toContain('Someone removed this extension from the chat since you started.')
     expect(put).not.toHaveBeenCalled()
-    await press('Add')
+    await press('Share')
     expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'Links', source: lines('mine')}, undefined, [], FOLLOWING)
   })
 

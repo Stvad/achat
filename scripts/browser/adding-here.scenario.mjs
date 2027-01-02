@@ -43,7 +43,7 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   await shot('who')
   await press(sheet.getByRole('button', {name: /^Just me/}))
   await sheet.waitFor({state: 'detached'})
-  await there.getByText('“Tea timer” is on in this chat now, just for you.').waitFor()
+  await there.getByText('Just for you.', {exact: true}).waitFor()
   await shot('added')
   for (const id of [garden, balcony]) {
     await page.goto(`${app}/#/room/${encodeURIComponent(id)}`)
@@ -51,4 +51,10 @@ export const run = async ({page, app, alice, bob, signIn, unlock, step, shot}) =
   }
   assert.deepEqual([garden, balcony].map(sentIn), [0, 0], 'nothing was sent')
   step('what’s on in one chat is on in another with two presses, and nobody there hears of it')
+
+  await extensionsOf(garden)
+  await there.getByRole('heading', {name: '“Tea timer”'}).waitFor()
+  await there.getByRole('link', {name: 'Open “Tea timer” in “Your extensions”'}).click()
+  await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: /^“Tea timer”/}).getByText('On in Garden club, and shared with Balcony.').waitFor()
+  step('the chat’s page says that it’s on there just for her, and leads to where she has it')
 }

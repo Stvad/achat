@@ -89,11 +89,11 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending, s
   )
 }
 
-export const OfferButton = ({offering: {isSending, there, send}, label = 'Share', onSent}: {offering: Offering; label?: string; onSent: () => void}) => (
+export const OfferButton = ({offering: {isSending, there, send}, onSent}: {offering: Offering; onSent: () => void}) => (
   <button className="primary" disabled={isSending || !there || (there.several.length > 0 && !there.before)} onClick={event => {
     dropSecondTap(event)
     void send(onSent)
-  }}>{isSending ? 'One moment…' : label}</button>
+  }}>{isSending ? 'One moment…' : 'Share'}</button>
 )
 
 type About = Omit<Offered, 'source'> & {writer: string | null; load: () => Promise<string | null>}

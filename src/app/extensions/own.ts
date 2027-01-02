@@ -668,6 +668,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
 
   /** From the account where this device doesn't know. That says so if it can't be asked. */
   const picturesOf = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[]> => copy.pictures[hash] ?? (at && chat ? chat.ownExtensions.pictures({at, hash}) : [])
+  const picturesSoon = (one: OwnExtension) => within(PICTURES_MS, picturesOf(one), 'That took too long.').catch((): readonly ExtensionPicture[] => [])
 
   /** `source` is what the person was shown, now or when they agreed to it before. With `id`, it's a new version of that one,
    *  as it was on the screen (`onto`): another device can have removed it or changed where it counts. With `isOff`, it's there but
@@ -679,7 +680,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     checkLength([...copy.extensions.map(plain), {id, carried: null, name, from, hash: '0'.repeat(64), at: id, rooms, removed: false, changes: 1, offs: {}}])
     const at = crypto.randomUUID()
     const had = copy.extensions.find(each => each.id === id)
-    const shown = pictures ?? (had ? await within(PICTURES_MS, picturesOf(had), 'That took too long.').catch(() => []) : [])
+    const shown = pictures ?? (had ? await picturesSoon(had) : [])
     await withCopy(source, async (hash, address) => {
       const yes = await forAll({name, hash, from, at, posted}, id, except)
       if (onto && copy.extensions.find(each => each.id === id)?.changes !== onto.changes) throw new Error(CHANGED)
@@ -850,7 +851,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       const some = mine.find(each => each.rooms && mayRunHere(each) && isSameVersion(each.hash, hash))
       if (some) return decideForAll(some.id, ({rooms, changes}) => ({rooms: rooms && [...new Set([...rooms, roomId])], changes: changes + 1}))
       const wasHere = mine.find(({rooms}) => rooms?.length === 1 && rooms[0] === roomId)
-      await put({name, source, rooms: [roomId], from: one.from, pictures: await within(PICTURES_MS, picturesOf(one), 'That took too long.').catch(() => [])}, wasHere?.id, wasHere)
+      await put({name, source, rooms: [roomId], from: one.from, pictures: await picturesSoon(one)}, wasHere?.id, wasHere)
     },
     remove: (id: string) => decide(id, gone),
     /** Their own ones with this name, and it stops for them in the chats that have it. */

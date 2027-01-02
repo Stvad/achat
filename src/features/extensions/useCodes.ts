@@ -57,16 +57,22 @@ export const useElsewhere = (name: string | null, source: string, id?: string): 
   const codes = useCodes(others.map(({hash}) => hash))
   return !others.length ? null : others.every(({hash}) => isSameCode(codes?.get(hash) ?? '', source)) ? 'stays' : 'updated'
 }
+/** What these extensions of chats call themselves, and who shared each, as far as they can be read. `by` is null for oneself. Undefined until that's known. */
+const useNamed = (all: readonly (readonly [roomId: string, RoomExtension])[]) => {
+  const {roomExtensions} = useWholeChat()
+  const wanted = all.map(each => JSON.stringify(each))
+  const found = useEach(wanted, async one => {
+    const [roomId, extension] = JSON.parse(one) as [string, RoomExtension]
+    const {name, writer, writtenBy} = await roomExtensions.look(roomId, extension)
+    return name === null ? null : {roomId, name, by: writer.mine ? null : writtenBy}
+  })
+  return found && wanted.flatMap(one => found.get(one) ?? [])
+}
 /** Ids of the chats that were opened and have one with this name. Undefined until that's known, and none without a name. */
 export const useOpenedWith = (name: string | null): readonly string[] | undefined => {
-  const {roomExtensions} = useWholeChat()
   const {own} = useExtensions()
-  const all = name === null ? [] : [...own.ofRooms.opened()].flatMap(([roomId, carried]) => carried.map(each => JSON.stringify([roomId, each])))
-  const found = useEach(all, async one => {
-    const [roomId, extension] = JSON.parse(one) as [string, RoomExtension]
-    return {roomId, name: (await roomExtensions.look(roomId, extension)).name}
-  })
-  return found && [...new Set(all.flatMap(one => (isSameName(found.get(one)?.name ?? null, name) ? [found.get(one)!.roomId] : [])))]
+  const found = useNamed(name === null ? [] : [...own.ofRooms.opened()].flatMap(([roomId, carried]) => carried.map(each => [roomId, each] as const)))
+  return found && [...new Set(found.filter(each => isSameName(each.name, name)).map(({roomId}) => roomId))]
 }
 /** Has the server asked what these conversations have by now, where that isn't known. Again when others are on there, such as once another device's list came. */
 export const useKnownRooms = (on: readonly NonNullable<OwnExtension['carried']>[]) => {
@@ -76,16 +82,14 @@ export const useKnownRooms = (on: readonly NonNullable<OwnExtension['carried']>[
 }
 /** Names that several of a chat's extensions have, with who shared each. `by` is null for oneself. Two people can add the same one at the same moment. */
 export const useTwice = (roomId: string, carried: readonly RoomExtension[]): readonly {name: string; by: readonly (string | null)[]}[] => {
-  const {roomExtensions} = useWholeChat()
-  const found = useEach(carried.length > 1 ? carried.map(each => JSON.stringify(each)) : [], async each => roomExtensions.look(roomId, JSON.parse(each) as RoomExtension))
-  const all = [...found?.values() ?? []].flatMap(about => (about?.name ? [{name: about.name, by: about.writer.mine ? null : about.writtenBy}] : []))
+  const all = useNamed(carried.length > 1 ? carried.map(each => [roomId, each] as const) : []) ?? []
   return all.filter((each, i) => all.findIndex(({name}) => isSameName(name, each.name)) === i).map(({name}) => ({name, by: all.filter(each => isSameName(each.name, name)).map(({by}) => by)})).filter(({by}) => by.length > 1)
 }
-/** What a chat's extensions call themselves, as far as they can be read. Undefined until that's known. */
-export const useNamesIn = (roomId: string, carried: readonly RoomExtension[]): readonly string[] | undefined => {
-  const {roomExtensions} = useWholeChat()
-  const found = useEach(carried.map(each => JSON.stringify(each)), async each => roomExtensions.look(roomId, JSON.parse(each) as RoomExtension))
-  return found && [...found.values()].flatMap(about => about?.name ?? [])
+/** Whether a chat has one with a name, also if only what the person has from there says so. Undefined until that's known. */
+export const useIsIn = (roomId: string, carried: readonly RoomExtension[]): ((name: string) => boolean) | undefined => {
+  const {own} = useExtensions()
+  const found = useNamed(carried.map(each => [roomId, each] as const))
+  return found && (name => found.some(each => isSameName(each.name, name)) || own.placesOf(name).some(({carried: its}) => its?.roomId === roomId && own.ofRooms.has(roomId, its)))
 }
 /** Goes up whenever something in the chat changes, to ask again then: a room can be there before the engine has its roles, and until then nobody may do anything. */
 const useVersion = (roomId: string | null) => useChatData(chat => (roomId === null ? 0 : chat.version()), [roomId])
