@@ -63,6 +63,7 @@ export const run = async ({page, context, app, alice, bob, signIn, unlock, step,
 
   const go = async hash => {
     await page.goto(`${app}/#/`)
+    await page.waitForTimeout(1500)
     await page.goto(`${app}/#/${hash}`)
     await page.waitForTimeout(2500)
   }
