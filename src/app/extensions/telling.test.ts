@@ -19,8 +19,9 @@ const calm = {invited: false, replaced: false, unreadInRoom: 0, quietNews: false
 let room: typeof calm | null
 /** What the conversations know of this person, by room. Null while that isn't known. */
 let said: Record<string, On> | null
-const tell = vi.fn<ChatApi['whoHas']['tell']>(async (roomId, on) => { said = {...said, [roomId]: Object.fromEntries(on)} })
-const whoHasIn = vi.fn((roomId: string) => said && new Map(said[roomId] ? [[ME, toMap(said[roomId]) as ReadonlyMap<string, string>]] : []))
+const hears: ChatApi['whoHas']['tell'] = async (roomId, on) => { said = {...said, [roomId]: Object.fromEntries(on)} }
+const known: ChatApi['whoHas']['in'] = roomId => said && new Map(said[roomId] ? [[ME, toMap(said[roomId]) as ReadonlyMap<string, string>]] : [])
+const [tell, whoHasIn] = [vi.fn(hears), vi.fn(known)]
 const toMap = (on: On) => new Map(Object.entries(on))
 const ends: (() => void)[] = []
 
@@ -231,7 +232,7 @@ it('doesn’t go on with what there’s no room for', async () => {
   look()
   await pass(MINUTE_MS)
   expect([told().length, toTell]).toEqual([1, []])
-  tell.mockReset().mockImplementation(async (roomId, on) => { said = {...said, [roomId]: Object.fromEntries(on)} })
+  tell.mockReset().mockImplementation(hears)
 })
 
 it('tells what they decide while it’s telling the one before', async () => {
@@ -267,6 +268,47 @@ it('tells many chats one after the other, and asks only a few at once what they 
   expect([told().map(([id]) => id), toTell]).toEqual([many, []])
 })
 
+it('isn’t held up by chats that don’t say what they know', async () => {
+  const many = Array.from({length: 7}, (_, i) => `!${i}:x`)
+  many.forEach(id => decide(id, {seeds: '$1'}))
+  opened = []
+  whoHasIn.mockImplementation(roomId => (many.indexOf(roomId) < 5 ? null : new Map()))
+  const {look} = start()
+  look()
+  await pass(29_000)
+  look()
+  expect(new Set(whoHasIn.mock.calls.map(([id]) => id)).size).toBe(5)
+  await pass(20_000)
+  expect(told().map(([id]) => id)).toEqual(many.slice(5))
+  whoHasIn.mockReset().mockImplementation(known)
+})
+
+it('tells nothing by itself any more that waits to go out when they begin to read in private', async () => {
+  const asked: boolean[] = []
+  tell.mockImplementationOnce(async (_, __, may) => {
+    reading = false
+    asked.push(may())
+    decide(GARDEN, {seeds: '$1'})
+    asked.push(may())
+  })
+  start().look()
+  await pass()
+  expect(asked, 'only what they’ve decided').toEqual([false, true])
+})
+
+it('tries again as often with what’s decided after it gave up', async () => {
+  tell.mockRejectedValue(new Error('in vain'))
+  const {look} = start()
+  look()
+  await pass(600 * MINUTE_MS)
+  expect(told()).toHaveLength(5)
+  decide(GARDEN, {seeds: '$7'})
+  look()
+  await pass(600 * MINUTE_MS)
+  expect(told()).toHaveLength(10)
+  tell.mockReset().mockImplementation(hears)
+})
+
 it('tries again, rarer each time and not for ever, and sooner with a new connection', async () => {
   tell.mockRejectedValue(new Error('in vain'))
   const {look} = start()
@@ -296,7 +338,7 @@ it('tries again, rarer each time and not for ever, and sooner with a new connect
   decide(GARDEN, {seeds: '$7'})
   look()
   expect(told().at(-1), 'but what’s decided since').toEqual([GARDEN, {seeds: '$7'}])
-  tell.mockReset().mockImplementation(async () => {})
+  tell.mockReset().mockImplementation(hears)
 })
 
 it('leaves it where the server says no, and waits as long as it says', async () => {

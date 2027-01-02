@@ -10,8 +10,8 @@ type Chat = Pick<ChatApi, 'whoHas' | 'live' | 'room'> & {people: Pick<ChatApi['p
 type OnThere = ReadonlyMap<string, string | null>
 /** Synapse lets nobody send faster than that for long, and the person's own messages count for that, too. Within one conversation, `values.ts` sees to it. */
 const BETWEEN_MS = 5000
-/** So many conversations at most are asked what they know at once. */
-const MOST_ASKED = 5
+/** So many conversations at most are asked what they know at once. One that hasn't answered for that long (`values.ts`) makes place for others. */
+const [MOST_ASKED, ANSWER_MS] = [5, 30_000]
 /** What changes in an open conversation was mostly decided on another device. That one tells it, and this only if it doesn't. */
 const OTHERS_FIRST_MS = 10_000
 /** Two devices of one person that never hear of each other's decisions could take back what the other tells for ever. */
@@ -35,6 +35,8 @@ export const createTelling = (own: Own, chat: Chat) => {
   const followed = new Map<string, {on: OnThere; left: number; from: number | null}>()
   /** What couldn't be told, how often, and when it's tried again. It may have got there all the same. */
   const tries = new Map<string, {on: OnThere; failed: number; next: number}>()
+  /** When each was asked that doesn't say yet what it knows. */
+  const askedAt = new Map<string, number>()
   let [isBusy, isOver, wasLive] = [false, false, false]
   /** Until then, nothing goes to another conversation than the last one. */
   let [last, othersFrom, quietUntil] = ['', 0, 0]
@@ -68,19 +70,22 @@ export const createTelling = (own: Own, chat: Chat) => {
     isBusy = true
     last = roomId
     const there = followed.get(roomId)
+    // Asked again at the end: they can begin to read in private meanwhile, and then only what they've decided here goes out.
+    const mayStill = () => mayTellIn(roomId) && (own.ofRooms.toTell().includes(roomId) || chat.reading.sharing().reading)
     try {
-      await chat.whoHas.tell(roomId, new Map([...on].flatMap(([id, eventId]) => (eventId ? [[id, eventId]] : []))), () => mayTellIn(roomId))
+      await chat.whoHas.tell(roomId, new Map([...on].flatMap(([id, eventId]) => (eventId ? [[id, eventId]] : []))), mayStill)
       if (isOver) return
       tries.delete(roomId)
       if (there) there.left--
       // Or they've decided something else meanwhile, or something came that's unread. What there's no room for (`values.ts`) isn't tried again.
-      if (isSame(own.ofRooms.inUse().get(roomId), on) && (isKnownThere(roomId, on) || mayTellIn(roomId))) done(roomId)
+      if (isSame(own.ofRooms.inUse().get(roomId), on) && (isKnownThere(roomId, on) || mayStill())) done(roomId)
     } catch (error) {
-      if (isOver || !mayTellIn(roomId)) return
+      if (isOver || !mayStill()) return
       console.warn('A conversation couldn’t be told which extensions are on', error)
       const now = Date.now()
       quietUntil = now + quietAfter(error)
-      const failed = tries.get(roomId)?.failed ?? 0
+      const before = tries.get(roomId)
+      const failed = before && isSame(before.on, on) ? before.failed : 0
       if (!isTooOften(error)) tries.set(roomId, {on, failed: failed + 1, next: now + (isRefused(error) ? Infinity : AGAIN_MS[failed] ?? Infinity)})
     } finally {
       isBusy = false
@@ -98,17 +103,26 @@ export const createTelling = (own: Own, chat: Chat) => {
     if (!isLive) return
     clearTimeout(timer)
     const now = Date.now()
-    let [next, asked] = [Infinity, 0]
+    const asking = [...askedAt.values()].filter(at => at + ANSWER_MS > now)
+    let [next, asked] = [Infinity, asking.length]
     const decided = new Set(own.ofRooms.toTell())
     for (const [roomId, on] of inUse) {
       if (isBusy) return // it looks again once that's done. What's done here can also call this
       const there = chat.reading.sharing().reading && followed.get(roomId)
-      if (!on || !(decided.has(roomId) || (there && there.left > 0)) || !mayTellIn(roomId) || asked === MOST_ASKED) continue
-      const [isKnown, before] = [isKnownThere(roomId, on), tries.get(roomId)]
-      if (isKnown === null) {
-        asked++ // once it's known, this is called again
+      if (!on || !(decided.has(roomId) || (there && there.left > 0)) || !mayTellIn(roomId)) continue
+      if (asked >= MOST_ASKED && !askedAt.has(roomId)) {
+        next = Math.min(next, Math.min(now, ...asking) + ANSWER_MS)
         continue
       }
+      const [isKnown, before] = [isKnownThere(roomId, on), tries.get(roomId)]
+      if (isKnown === null) {
+        if (!askedAt.has(roomId)) {
+          askedAt.set(roomId, now)
+          asked++
+        }
+        continue // once it's known, this is called again
+      }
+      askedAt.delete(roomId)
       if (isKnown && !before) {
         done(roomId)
         continue
