@@ -99,6 +99,7 @@ const days = () => [...page.querySelectorAll('.versions > li > .choices > b')].m
 const pressOne = async (day: string) => {
   const line = [...page.querySelectorAll('.versions > li > .choices')].find(each => each.querySelector('b')!.textContent === day)!
   await act(async () => line.querySelector('button')!.click())
+  await settle()
 }
 /** The list, from the version in that message. */
 const open = async (eventId: string) => {
