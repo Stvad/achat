@@ -1,23 +1,24 @@
 import {useEffect, useMemo, useState, type MouseEvent, type ReactNode} from 'react'
 import {useExtensions, useStill} from '@/app/context'
-import {screenHref} from '@/app/route'
+import {hrefNow, screenHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import type {ExtensionPicture, OwnExtension, TrustIssue} from '@/chat/api'
-import {isSameName, readClaims} from '../../../shared/extension'
+import {asEarlier, isFromSame, isSameCode, isSameName, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
-import {placesIn} from './card'
+import {hasNameless, placesIn} from './card'
+import {Changes} from './Changes'
 import {isMuchLeft} from './code'
 import {AskForWhom, type ForWhom} from './ForWhom'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
 import {Pictures} from './Pictures'
-import {Claim, Code, Danger, FromAnother, Heading, SCREEN, Theirs, ToDecide, Whose} from './Shown'
+import {Claim, Code, Danger, FromAnother, Heading, SCREEN, Theirs, ToDecide, UPDATES_YOURS, Whose} from './Shown'
 import {Progress} from './transfer'
 import {EndsThen, Update, WasThere} from './Update'
 import {useAgreed, useElsewhere, useKnownRooms} from './useCodes'
 import {useIsUnverified} from './useIsUnverified'
-import {asEarlier, useOwnPictures} from './usePictures'
-import {fromOf, isFromSame} from './versions'
+import {NO_PICTURES, useOwnPictures} from './usePictures'
+import {fromOf} from './versions'
 
 /** Code that somebody decides about. `replacing` is the id of the extension that it's a new version of, also with another name. Without that, its name says so. */
 export interface Proposal {
@@ -45,8 +46,6 @@ export const mineOf = (own: readonly OwnExtension[], name: string | null) => {
   return all.find(({rooms}) => !rooms) ?? all.at(0)
 }
 
-const NO_PICTURES: readonly ExtensionPicture[] = []
-
 interface Parts {
   name: string
   proposal: Proposal
@@ -62,13 +61,16 @@ interface Parts {
   onLeave: (event: MouseEvent) => void
 }
 
-/** One that they don't have yet. With `mine`, it's one of theirs that gets more chats. */
-const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, whose, from, pictures, brought, warnings, isSent, mine, edit, hold, onLeave, back, onChange, onAdded, onShared}: Parts & {
+/** One that they don't have yet. With `mine`, it's one of theirs that gets more chats, and `compared` is what they have of it elsewhere, whose code is `have`. */
+const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, whose, from, pictures, brought, warnings, isSent, mine, compared, have, edit, hold, onLeave, back, onChange, onAdded, onShared}: Parts & {
   mine: OwnExtension | undefined
+  compared: OwnExtension | undefined
+  have: string | null
   edit: (isBusy: boolean) => ReactNode
   back: (() => void) | null
   onChange: (change: Pick<Proposal, 'forWhom' | 'rooms'>) => void
-  onAdded: (id: string, event: MouseEvent) => void
+  /** Without the press if they've gone elsewhere meanwhile. */
+  onAdded: (id: string, event: MouseEvent | null) => void
   onShared: () => void
 }) => {
   const {own} = useExtensions()
@@ -78,9 +80,12 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
   const forWhom = chosen === 'all' ? 'all' : rooms !== null || chosen === 'one' ? 'one' : 'me'
   const [nth, setNth] = useState(0)
   const [rowsOpen, setRowsOpen] = useState(0)
+  const [rowsOfChanges, setRowsOfChanges] = useState(0)
   /** The same if it's tried again, or there would be two. */
   const [newId] = useState(() => crypto.randomUUID())
   const elsewhere = useElsewhere(name, source, mine?.id)
+  const places = own.placesOf(name)
+  const isOnlyThere = places.length === 1 && places[0].isOn && places[0].carried?.roomId === onlyIn
   const offered = forWhom === 'all' ? {name, source, from: whose, pictures} : null
   const offering = useOffer(rooms?.[0] ?? null, offered, nth)
   /** What's being done goes by what was chosen before. */
@@ -92,15 +97,16 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
   }, [isBusy, hasFailed])
   const add = (event: MouseEvent) => {
     dropSecondTap(event)
+    const here = hrefNow()
     void attempt(async () => {
       const id = mine?.id ?? newId
       await own.put({name, source, rooms, from: whose, ...(brought.length && {pictures: brought})}, id, mine)
-      onAdded(id, event)
+      onAdded(id, hrefNow() === here ? event : null)
     })
   }
   return (
-    <section key="add">
-      <ToDecide rows={rowsOpen} decision={<>
+    <section>
+      <ToDecide rows={rowsOpen + rowsOfChanges} decision={<>
         {edit(isBusy)}
         {warnings}
         <Danger />
@@ -113,20 +119,22 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
         </div>
       </>}>
         <Heading isNext>{onlyIn === undefined ? <>Add “<Theirs text={name} />”?</> : <>Use “<Theirs text={name} />” in more chats?</>}</Heading>
-        {onlyIn === undefined && <p>You don’t have this yet. Nothing runs until you add it.</p>}
+        {onlyIn === undefined && <p>{hasNameless(own) ? 'achat can’t tell yet whether you have this.' : 'You don’t have this yet.'} Nothing runs until you add it.</p>}
         {description ? <Claim title="What the author says">{description}</Claim> : <p className="quiet">The author hasn’t said what it does.</p>}
         <Pictures pictures={pictures} />
         <Whose from={whose} />
         {isSent && from?.besides && <Claim title="The rest of the message"><Theirs text={from.besides} /></Claim>}
         <AskForWhom answer={forWhom} rooms={rooms} here={known.find(({id}) => id === here)?.id ?? null} disabled={isBusy} onAnswer={(next, chosen) => {
           setNth(nth + 1)
-          onChange({forWhom: next, rooms: chosen})
+          // One more chat ends nothing where they have it already.
+          onChange({forWhom: next, rooms: next === 'one' && chosen && mine?.rooms ? [...new Set([...mine.rooms, ...chosen])] : chosen})
         }} />
-        {onlyIn !== undefined && forWhom === 'me' && <p>So far, achat gave “<Theirs text={name} />” only this chat. Now it gets all your chats.</p>}
-        {forWhom !== 'all' && elsewhere === 'updated' && <p>This updates yours, wherever you have it.</p>}
+        {isOnlyThere && forWhom === 'me' && <p>So far, achat gave “<Theirs text={name} />” only this chat. Now it gets all your chats.</p>}
+        {forWhom !== 'all' && elsewhere === 'updated' && <p>{UPDATES_YOURS}</p>}
         {offered && rooms && <WhatHappens offering={offering} offered={offered} writer={whose && !from?.mine ? whose.name : null} />}
         {mine && <EndsThen id={mine.id} />}
-        {mine && <WasThere id={mine.id} source={source} />}
+        {compared && <WasThere id={compared.id} source={source} />}
+        {have !== null && !isSameCode(have, source) && <Changes before={have} now={source} onRows={setRowsOfChanges} />}
         <Code source={source} isFolded onFold={isOpen => setRowsOpen(isOpen ? Infinity : 0)} />
       </ToDecide>
     </section>
@@ -134,7 +142,7 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
 }
 
 /** What somebody reads before they say yes to code: the page for adding one, or for updating the one that they have with its name. `isSent` if it's as it came in a message. */
-export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange, onDone, onShared}: {
+export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange, onKept = () => {}, onDone, onShared}: {
   name: string
   proposal: Proposal
   isSent: boolean
@@ -143,6 +151,8 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
   back: (() => void) | null
   onLeave: (event: MouseEvent) => void
   onChange: (proposal: Proposal) => void
+  /** They have it from now on, though the page stays, because some chats didn't get it. */
+  onKept?: () => void
   /** Without the press if they've gone elsewhere meanwhile. */
   onDone: (id: string, event: MouseEvent | null, isNew: boolean) => void
   /** It's in a chat now, and achat leads there. */
@@ -154,14 +164,15 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
   useKnownRooms(inChats.map(({carried}) => carried!))
   const findHad = () => {
     const mine = own.list().find(({id}) => id === replacing) ?? mineOf(own.list(), name)
-    const inChat = inChats.at(0)
-    return {mine, had: onlyIn === undefined ? mine ?? own.whole().find(({id}) => id === inChat?.id) : undefined}
+    const inChat = inChats.find(({carried}) => carried!.roomId !== onlyIn) // that's the one that's to be for more chats now
+    const compared = mine ?? own.whole().find(({id}) => id === inChat?.id)
+    return {mine, compared, had: onlyIn === undefined ? compared : undefined}
   }
   const now = findHad()
   const [held, setHeld] = useState<typeof now | null>(null)
-  const {mine, had} = held ?? now
+  const {mine, compared, had} = held ?? now
   const hold = (isHeld: boolean) => setHeld(isHeld ? held ?? now : null)
-  const have = useAgreed(had?.id)
+  const have = useAgreed(compared?.id)
   /** Not once there's other code in its place. */
   const isTheirs = useMemo(() => proposal.from?.original === undefined || isMuchLeft(proposal.from.original, source), [proposal.from?.original, source])
   const from = isTheirs ? proposal.from : undefined
@@ -170,14 +181,15 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
   const isOfMine = !proposal.from && replacing !== null && typeof have === 'string' && !!had?.from && isMuchLeft(have, source)
   const whose = from ? fromOf({...from, isChanged: from.isEdited}, {...from, isUnverified}) : isOfMine ? {...had.from!, isChanged: true} : null
   const brought = !from || !proposal.pictures?.length ? NO_PICTURES : source === from.original ? proposal.pictures : asEarlier(proposal.pictures)
-  const hadPictures = useOwnPictures(brought.length ? null : had ?? mine)
+  const theirs = had ?? mine
+  const hadPictures = useOwnPictures(brought.length || !theirs || !own.keepsPictures(theirs.from, whose) ? null : theirs)
   const pictures = brought.length ? brought : asEarlier(hadPictures)
   const isElsewhere = useStill(own.asking()?.items.some(each => !each.carried && isSameName(each.name, name)) ?? false)
   /** The short warning is for a new version as it was sent, surely from whom the one before is. Not for one's own message, which can have pasted code, nor for one that they
    *  have from a chat: they said yes to that one there. */
   const mayBeOneStep = !!had && !had.carried && isSent && !from?.isMessageChanged && !from?.mine
   const isOneStep = mayBeOneStep && typeof have === 'string' && isFromSame(had.from, whose)
-  const isWaiting = !!had && (have === undefined || (mayBeOneStep && isLooking && isFromSame(had.from, whose && {...whose, isSure: true})))
+  const isWaiting = !!compared && (have === undefined || (mayBeOneStep && isLooking && isFromSame(compared.from, whose && {...whose, isSure: true})))
   const warnings = <>
     {from?.isMessageChanged && <p>This message was edited after it was sent.</p>}
     {from?.trustIssue && <p className={from.trustIssue.level === 'warning' ? 'error' : 'quiet'}>{from.trustIssue.text}. Someone else could have written this, including the code.</p>}
@@ -188,11 +200,11 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
       if (asked) asked.scrollIntoView()
       else location.hash = screenHref(SCREEN)
     }}>Decide</button></p>}
-    {!had && mine && whose && !from?.mine && mine.from?.id !== whose.id && <FromAnother than={mine.from} />}
+    {!had && compared && whose && !from?.mine && compared.from?.id !== whose.id && <FromAnother than={compared.from} />}
   </>
   if (isWaiting && !held) return <p key="waiting" className="quiet" role="status">One moment…</p>
   const parts: Parts = {name, proposal, whose, from, pictures, brought, warnings, isSent, hold, onLeave}
   const edit = (isBusy: boolean) => isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={onEdit}>Edit the code</button></div>
-  return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true}} besides={isSent ? from?.besides : null} edit={edit(false)} back={back} onDone={(id, event) => onDone(id, event, false)} />
-    : <Add key="add" {...parts} mine={mine} edit={edit} back={back} onChange={change => onChange({...proposal, ...change})} onAdded={(id, event) => onDone(id, event, true)} onShared={onShared} />
+  return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true}} besides={isSent ? from?.besides : null} edit={edit} back={back} onKept={onKept} onDone={(id, event) => onDone(id, event, false)} />
+    : <Add {...parts} mine={mine} compared={compared} have={have ?? null} edit={edit} back={back} onChange={change => onChange({...proposal, ...change})} onAdded={(id, event) => onDone(id, event, true)} onShared={onShared} />
 }

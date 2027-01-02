@@ -275,6 +275,7 @@ export const useKept = <T,>(part: string, place: string, isWorth: (value: Partia
 
 /** For features too. */
 export {useStill} from './still'
+export {useScreenTitle} from './screenTitle'
 
 /** Keeps achat from starting itself again while `busy`, for what that would cut off. */
 export const useStayOpen = (busy: boolean): void => {

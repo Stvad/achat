@@ -5,7 +5,8 @@ import {openRoom, press, until} from './fixture.mjs'
 export const everyFewHours = 'each chat can still be updated on its own page, and what a press sends has fast tests (updating.test.tsx)'
 
 const cake = words => `/** @name Birthday cake */
-export default ({messageExtrasFacet, React: {createElement: h}}) => messageExtrasFacet.of({id: 'birthday-cake/cake', place: 'below', Component: () => h('small', null, '${words}')})
+const words = '${words}'
+export default ({messageExtrasFacet, React: {createElement: h}}) => messageExtrasFacet.of({id: 'birthday-cake/cake', place: 'below', Component: () => h('small', null, words)})
 // End`
 const [BEFORE, NOW] = [cake('a slice'), cake('a cupcake')]
 
@@ -40,7 +41,7 @@ export const run = async ({page, app, alice, bob, roomId, signIn, unlock, step, 
   await card.getByText('You have another version.').waitFor()
   await shot('card')
   await card.getByRole('link', {name: 'See what changed'}).click()
-  const looking = page.getByRole('region', {name: 'Add an extension'})
+  const looking = page.getByRole('region', {name: 'Update', exact: true})
   await looking.getByRole('heading', {name: 'Update “Birthday cake”?'}).waitFor()
   await looking.locator('ins', {hasText: 'a cupcake'}).waitFor()
   for (const name of rooms.keys()) await until(`${name} to be ticked`, () => looking.getByRole('checkbox', {name: new RegExp(name)}).isChecked())

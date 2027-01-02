@@ -2,6 +2,7 @@
 // for that is in src/app/extensions/taking.test.ts, and what's shown in src/features/extensions/extensions.test.tsx.
 import {createHash} from 'node:crypto'
 import {expect, it} from 'vitest'
+import {versionBefore} from '../shared/extension.ts'
 import {deviceOf, people, soon, untilItKnows} from './achat.ts'
 import {extend, linking} from './extending.ts'
 import {verify} from './shared.ts'
@@ -69,7 +70,7 @@ it('asks the other one and leaves him his until he takes it, comes without askin
   const now = robin.only(garden)
   const look = (eventId: string) => roomExtensions.look(garden, {...now, eventId})
   const walked = [await look(now.eventId)]
-  for (let before; (before = await robin.own.ofRooms.versionBefore(look, walked.at(-1)!)); ) walked.push(before)
+  for (let before; (before = await versionBefore(look, walked.at(-1)!)); ) walked.push(before)
   expect(walked.map(({hash, isFirst = false}) => [hash, isFirst])).toEqual(['4', '3', '2', '1'].map(n => [createHash('sha256').update(cake(n).source).digest('hex'), n === '1']))
   const times = walked.map(({sentAt}) => sentAt!)
   expect(times).toEqual(times.map(Number).sort((a, b) => b - a))

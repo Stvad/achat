@@ -3,9 +3,10 @@ import {screenHref} from '@/app/route'
 import {dropSecondTap, useSettled} from '@/app/settled'
 import type {RoomExtension} from '@/chat/api'
 import {isSameName} from '../../../shared/extension'
+import {listed} from '../listed'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
-import {inWords, OnlyHere, troubleIn} from './Own'
+import {OnlyHere, troubleIn} from './Own'
 import {OFF, SCREEN, Theirs} from './Shown'
 import {useIsIn} from './useCodes'
 
@@ -39,7 +40,7 @@ export const JustForYou = ({roomId, carried}: {roomId: string; carried: readonly
         </div>
       ))}
       {inAll.length > 0 && <div key="in all" className="where">
-        <p><Theirs text={inWords(inAll.map(({name}) => `“${name}”`))} /> {inAll.length === 1 ? 'is' : 'are'} on in every chat.</p>
+        <p><Theirs text={listed(inAll.map(({name}) => `“${name}”`))} /> {inAll.length === 1 ? 'is' : 'are'} on in every chat.</p>
         <a className="chip" href={screenHref(SCREEN, inAll.length === 1 ? inAll[0].id : undefined)}>Your extensions</a>
       </div>}
       {error && <p className="error" role="alert">{error}</p>}

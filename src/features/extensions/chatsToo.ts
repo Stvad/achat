@@ -13,11 +13,13 @@ export type Posted = Parameters<Own['putInAll']>[0]['posted'][number]
  *  can say which one of several is meant. `closed`: they may not change it. `unknown`: that couldn't be found out. */
 export type ChatToo = {roomId: string} & ({is: 'mine'; there: There} | {is: 'same' | 'twice' | 'closed'; there: There} | {is: 'other'; there: There; by: string | null; isAgreed: boolean} | {is: 'unknown'})
 
-/** Ids of the chats that have one with this name, of those that were opened. */
+/** Ids of the chats that have one with this name, of those that were opened. Also where nobody can say what one is called. */
 export const openedWith = async ({roomExtensions}: Pick<ChatApi, 'roomExtensions'>, own: Own, name: string): Promise<readonly string[]> => {
   const all = await Promise.all([...own.ofRooms.opened()].flatMap(([roomId, carried]) => carried.map(async extension => {
     const about = await inTime(roomExtensions.look(roomId, extension), SOON_MS).catch(() => null)
-    return isSameName(about?.name ?? null, name) ? [roomId] : []
+    const theirs = about ? undefined : own.whole().find(({id}) => id === own.ofRooms.idOf(roomId, extension))
+    const itsName = about ? about.name : (theirs && own.nameOf(theirs)) || name
+    return isSameName(itsName, name) ? [roomId] : []
   })))
   return [...new Set(all.flat())]
 }
@@ -35,9 +37,9 @@ export const lookInChat = async (chat: Chat, own: Own, roomId: string, offered: 
     return null
   })
   if (!there) return {roomId, is: 'unknown'}
-  const {same, before, several, mayChange} = there
+  const {same, before, several, unread, mayChange} = there
   if (same) return {roomId, is: 'same', there}
-  if (!before && !several.length) return null // it's gone
+  if (!before && !several.length) return unread ? {roomId, is: 'unknown'} : null // or it's gone
   // Where theirs isn't on, nothing changes for them.
   if (!mayChange) return own.placesOf(offered.name).some(({carried, isOn, rooms}) => isOn && (carried ? carried.roomId === roomId : rooms?.includes(roomId) ?? true)) ? {roomId, is: 'closed', there} : null
   if (!before) return {roomId, is: 'twice', there}
@@ -60,6 +62,7 @@ export class Meanwhile extends Error {
 export const sendTo = async (chat: Chat, {roomId, there: {before: shown}}: {roomId: string; there: There}, offered: Omit<Offered, 'from'>, following: Following): Promise<Posted | null> => {
   const room = {id: roomId, name: chat.room(roomId)?.name ?? ''}
   const now = await lookAt(chat, room, offered)
+  if (!now.same && !now.before && now.unread) throw new Error('achat couldn’t find out what it has.')
   if (!now.same && (!now.before || now.before.eventId !== shown?.eventId)) throw new Meanwhile()
   const {version, ...extension} = await post(chat, room, offered, now, following)
   return now.same && now.same.source !== offered.source ? null : {roomId, extension, version}

@@ -35,7 +35,8 @@ it('has what the message says by now and how far that can be trusted, and is the
     {code: 'export default () => [\'baked\']', edited: true, warns: 'Couldn’t check who sent this'}, {code: 'export default () => [\'forged\']', edited: false, warns: 'Not encrypted'},
   ]
   await soon(async () => expect(await all()).toEqual(expected))
-  await expect(chat.oneMessage(room, gone)).rejects.toThrow()
+  // Whoever has got a message goes on having it until the next answer to a sync says that it's deleted.
+  await soon(() => expect(chat.oneMessage(room, gone)).rejects.toThrow())
   await expect(chat.oneMessage(room, '$nothingIsThere')).rejects.toThrow()
   chat.messages(room)
   await soon(() => expect(chat.messages(room).map(({eventId}) => eventId)).toContain(forged))

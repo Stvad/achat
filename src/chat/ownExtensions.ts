@@ -100,7 +100,7 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
       // Not knowing isn't a no, or each start without a good connection would upload it again.
       return !!kept && (!kept.file || await core.engine.hasMedia(addressOf(kept.file)) !== false)
     },
-    pictures: async from => (await entry(from))?.pictures ?? [],
+    pictures: async from => (await entry(from))?.pictures ?? null,
     save: async (at, source, following, pictures) => {
       checkLength(source)
       const place = codeAt(at)

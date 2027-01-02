@@ -6,6 +6,7 @@ import {extname, join} from 'node:path'
 import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
+import {headersFor} from '../headers.mjs'
 import {freePort} from '../homeserver.mjs'
 import {packedName} from '../packed.mjs'
 import {lateHere, lateRequests} from './lateness.mjs'
@@ -116,10 +117,10 @@ export const serveApp = async homeserver => {
   const note = noteHere()
   let [refused, answerPush, folder] = [null, null, 'dist']
   const answers = new Map()
-  const headers = readFileSync('public/_headers', 'utf8')
-  const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
-  const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
-    .replace('connect-src', `connect-src ${homeserver}`)
+  const headersOf = pathname => {
+    const {'content-security-policy': policy, 'permissions-policy': permissions} = headersFor(pathname)
+    return {'content-security-policy': policy.replace("connect-src 'self' https://matrix.org", `$& ${homeserver}`), 'permissions-policy': permissions}
+  }
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json'}
   const port = await freePort()
@@ -143,7 +144,7 @@ export const serveApp = async homeserver => {
     const isThere = existsSync(file) && statSync(file).isFile()
     const isPacked = !isThere && existsSync(packedName(file)) // worker/packed.ts
     if (answer === null || (!isThere && !isPacked && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
-    response.writeHead(200, {'content-type': types[isThere || isPacked ? extname(file) : '.html'] ?? 'application/octet-stream', ...(isPacked && typeof answer !== 'string' && {'content-encoding': 'br', 'content-length': statSync(packedName(file)).size}), 'content-security-policy': csp, 'permissions-policy': permissions})
+    response.writeHead(200, {'content-type': types[isThere || isPacked ? extname(file) : '.html'] ?? 'application/octet-stream', ...(isPacked && typeof answer !== 'string' && {'content-encoding': 'br', 'content-length': statSync(packedName(file)).size}), ...headersOf(pathname)})
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(isPacked ? packedName(file) : file).pipe(response)
   }).listen(port, '127.0.0.1')
@@ -167,7 +168,8 @@ const contentsIn = (value, roomId, type, isInRoom = false) => {
 // Stands between the page and the homeserver, because the page's requests come from a worker,
 // where the test can't reach them.
 export const startGate = async homeserver => {
-  const [note, late] = [noteHere(), lateHere()]
+  const [note, lateEach] = [noteHere(), lateHere()]
+  const late = (who, when, method, path) => (gate.isInTime?.(path) ? undefined : lateEach(who, when, method, path))
   const port = await freePort()
   const keysTold = new Map()
   /** By login and position: what a sync brought, until achat asks for what comes after it. */
@@ -189,6 +191,10 @@ export const startGate = async homeserver => {
     changeSync: null,
     /** Pairs of ids: what somebody is called on the server, and to the page, which then takes them for somebody on another server. */
     renamed: [],
+    /** See `goOffline`. */
+    isOffline: false,
+    /** Gets a path, and says whether `LATE` leaves it alone: for what achat waits for only so long. */
+    isInTime: null,
     /** Of each login that came by here, the first one first. */
     tokens: [],
     /** The ids of all devices that the server has told a login the keys of. */
@@ -211,6 +217,7 @@ export const startGate = async homeserver => {
       return hold(gate, 'held')
     }}
   const server = createServer(async (incoming, response) => {
+    if (gate.isOffline) return incoming.socket.destroy()
     const own = /^Bearer (.+)/.exec(incoming.headers.authorization ?? '')?.[1]
     const token = own ?? gate.token
     gate.token = token
@@ -827,6 +834,18 @@ export const hearNothing = async gate => {
   const count = path => [...gate.unanswered].filter(({url}) => path.test(url)).length
   await until('achat to have heard everything so far', () => count(/\/sync\?/) === 2 && !count(/\/keys\/query/))
   return hearAgain
+}
+
+/** The connection is gone, also for requests that wait for an answer. By itself, a browser that's offline still hears that, and then the first
+ *  of what's missed comes earlier than the rest. */
+export const goOffline = async (context, gate) => {
+  await context.setOffline(true)
+  gate.isOffline = true // Chromium sends a request again whose connection ended, also when it's offline
+  gate.unanswered.forEach(({socket}) => socket.destroy()) // the request itself counts as over once it has been read
+}
+export const goOnline = async (context, gate) => {
+  gate.isOffline = false
+  await context.setOffline(false)
 }
 
 /** Leaves achat, as somebody does who closes it. Its engine still saves things for a moment after that. While it's there, it always asks for news. */

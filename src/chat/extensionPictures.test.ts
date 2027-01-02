@@ -67,7 +67,9 @@ it('goes without one that can’t be had, and sends nothing of what was called o
   const {pictures, server, on} = setUp()
   const [lost, there] = [await on(ONE), await on(TWO, {caption: 'Here'})]
   server.files.delete(lost.url!)
-  expect(await pictures.copy([lost, there], ROOM)).toMatchObject([{caption: 'Here'}])
+  const onLeftOut = vi.fn()
+  expect(await pictures.copy([lost, there], ROOM, {onLeftOut})).toMatchObject([{caption: 'Here'}])
+  expect(onLeftOut.mock.calls).toEqual([['lost']])
   const over = new AbortController()
   over.abort(new Error('called off'))
   await expect(pictures.copy([there], ROOM, {signal: over.signal})).rejects.toThrow('called off')
@@ -103,12 +105,27 @@ it('asks once for each message, and again after it couldn’t be found out', asy
   expect(eventSource).toHaveBeenCalledTimes(2)
 })
 
-it('stay away if the text gets too long with them', async () => {
+it('goes without one that hangs, on its way here or out again', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const {pictures, server, on} = setUp()
+  const all = [await on(ONE), await on(TWO, {caption: 'Here'})]
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']})
+  for (const [nth, hang] of [() => server.getFile.mockReturnValueOnce(new Promise(() => {})), () => server.putFile.mockReturnValueOnce(new Promise(() => {}))].entries()) {
+    hang()
+    const copying = pictures.copy(all, ROOM)
+    await vi.waitFor(() => expect(server.files.size, 'the other one has gone out').toBe(3 + nth))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await copying).toHaveLength(1)
+  }
+  vi.useRealTimers()
+})
+
+it('go along in place of the formatted text, and stay away if the text gets too long with them all the same', async () => {
   const {pictures, messages, on} = setUp()
-  const long = WORDS.replace('[]', `['${'x'.repeat(44_500)}']`)
-  await pictures.send(ROOM, long, [await on(ONE, {caption: 'x'.repeat(200)})])
-  expect(messages[0]).toMatchObject({body: long})
-  expect(messages[0]).not.toHaveProperty([FIELD])
+  const [picture, onLeftOut] = [await on(ONE, {caption: 'x'.repeat(200)}), vi.fn()]
+  for (const length of [10, 22_300, 44_500]) await pictures.send(ROOM, WORDS.replace('[]', `['${'x'.repeat(length)}']`), [picture], {onLeftOut})
+  expect(messages.map(content => ['formatted_body' in content, FIELD in content])).toEqual([[true, true], [false, true], [false, false]])
+  expect(onLeftOut.mock.calls).toEqual([['long']])
 })
 
 it('leaves out what can’t be one, whoever wrote it, and everything that isn’t needed of the rest', async () => {

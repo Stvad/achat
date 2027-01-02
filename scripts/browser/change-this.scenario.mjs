@@ -14,7 +14,7 @@ export default ({change, messageExtrasFacet}) => change(messageExtrasFacet, 'rea
 const CAKE = `/** @name Birthday cake */
 export default ({messageExtrasFacet, React: {createElement: h}}) => messageExtrasFacet.of({id: 'birthday-cake/cake', place: 'below', Component: () => h('small', null, '🎂')})`
 /** As worker/claude/words.ts quotes what a session says. */
-const quoted = text => text.replace(/^```(\w+)$/gm, '```\n$1').replace(/^/gm, '│ ')
+const quoted = text => text.replace(/^/gm, '│ ')
 
 const PHONE = {width: 390, height: 844}
 

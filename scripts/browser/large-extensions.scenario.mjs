@@ -30,7 +30,7 @@ export const run = async ({page, context, app, gate, bob, roomId, signIn, unlock
   await page.goto(app)
   await signIn()
   await unlock()
-  const mine = page.getByRole('region', {name: 'Add an extension'})
+  const mine = page.getByRole('region', {name: /^(Add an extension|Update)$/})
   const timed = async act => {
     const began = performance.now()
     await act()

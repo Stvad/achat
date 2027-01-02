@@ -1,5 +1,7 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
+import type {LinkPreview} from './linkPreviews'
+import type {OutgoingPreview, OwnLinkPreviews} from './ownLinkPreviews'
 import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
@@ -11,8 +13,10 @@ import type {UploadNote} from './uploadNotes'
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {MadePhotos, PhotoSize} from './smallerPhotos'
 export type {Fetching, Following} from './codeFiles'
+export type {LinkPreview} from './linkPreviews'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
+export type {OutgoingPreview} from './ownLinkPreviews'
 export type {Place, SharedPlace} from './places'
 export type {QuotedPicture} from './quotedPictures'
 export type {ReminderPicture} from './reminderPictures'
@@ -189,6 +193,8 @@ export interface OutgoingText {
   replyTo?: Message
   /** The thread it goes into. If `replyTo` is in one, it's that one. */
   threadId?: string | null
+  /** Of a link in it. Null if its sender wants none, which other apps are told. */
+  linkPreview?: OutgoingPreview | null
 }
 
 /** The thread that a message began. */
@@ -241,6 +247,8 @@ export interface Message {
   replyTo: Quote | null
   /** Messages of the same room that it links to, except the one it answers. Only the first few. */
   linked: readonly Quote[]
+  /** What it brought along to show of the pages it links to (src/chat/linkPreviews.ts). Empty for most, and where its sender wants none. */
+  linkPreviews: readonly LinkPreview[]
   /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
    *  which shows only that first message. */
   threadId: string | null
@@ -468,7 +476,7 @@ export type ExtensionPicture = CodeFile & {
   isEarlier?: true
 }
 
-/** What's known of a version without its code. */
+/** What's known of a version without fetching a file. */
 export interface ExtensionAbout {
   /** As its author calls it. Null if it has none. */
   name: string | null
@@ -499,6 +507,8 @@ export interface ExtensionAbout {
   isFirst?: boolean
   /** When it was sent, as the server says. Missing if it doesn't. */
   sentAt?: number
+  /** Its code, if the message itself has it. Missing if that's a file. */
+  source?: string
 }
 export interface ExtensionCode extends ExtensionAbout {
   source: string
@@ -671,6 +681,8 @@ export interface ChatApi {
   media(message: FileOf, onNotYet?: () => void): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
+  /** src/chat/ownLinkPreviews.ts. Those that came with messages are in them (`Message.linkPreviews`). */
+  linkPreviews: OwnLinkPreviews
   /** The photos, files and links of a room, also those in messages that aren't loaded (src/chat/shared.ts). */
   shared: Shared
   /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */
@@ -1071,6 +1083,9 @@ export interface ChatApi {
     /** The ids of those that have another version by now, while the server hasn't said yet which. `list` is without them meanwhile, and another one
      *  once this changes. One that was removed is in neither. */
     replaced(roomId: string): readonly string[]
+    /** Whether `list` is what the room has now, as far as achat can know. Not after a change or a gap in syncing, until the server has answered. `list` can be what
+     *  it was before, and goes on counting for what runs. */
+    isSettled(roomId: string): boolean
     /** Call when the room comes on the screen. From then on the list follows changes. */
     open(roomId: string): void
     /** Whether this person may add, replace and remove them. Not the same as `roomSettings.allowed`, which goes by the name and picture. */
@@ -1088,7 +1103,7 @@ export interface ChatApi {
     ask(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension, following?: Fetching): Promise<ExtensionCode>
-    /** What its message says of it, without the code, which can be a large file. */
+    /** What its message says of it. Code that's a file isn't fetched for that. */
     look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
     /** The id of the extension that a message put into the room, as achat does that. Null if it didn't, or not with these words. */
     putBy(message: Pick<Message, 'kind' | 'roomId' | 'eventId' | 'body'>): Promise<string | null>
@@ -1112,8 +1127,8 @@ export interface ChatApi {
     isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
     /** Saves code, before a list names it. Without `pictures`, those that are there stay. */
     save(at: string, source: string, following?: Following, pictures?: readonly ExtensionPicture[]): Promise<void>
-    /** Those that are there with exactly this code. */
-    pictures(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[]>
+    /** Those that are there with exactly this code. Null if that isn't there, and then nobody can say. */
+    pictures(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[] | null>
     /** For code that no list names any more. */
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
@@ -1135,10 +1150,10 @@ export interface ChatApi {
     in(message: Message): Promise<readonly ExtensionPicture[]>
     /** Rejects if the server has lost it, or has something else. */
     load(picture: ExtensionPicture): Promise<Blob>
-    /** Uploads them once more, encrypted where this room is. Those that can't be had are left out. */
+    /** Uploads them once more, encrypted where this room is. Those that can't be had in time are left out. */
     copy(pictures: readonly ExtensionPicture[], roomId: string, following?: Following): Promise<readonly ExtensionPicture[]>
     /** Sends a text that has an extension, with pictures of that room, or without them if it gets too long. */
-    send(roomId: string, words: string, pictures: readonly ExtensionPicture[]): Promise<void>
+    send(roomId: string, words: string, pictures: readonly ExtensionPicture[], following?: Pick<Following, 'onLeftOut'>): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {

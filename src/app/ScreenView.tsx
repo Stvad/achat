@@ -1,8 +1,9 @@
-import type {ReactNode} from 'react'
+import {useState, type ReactNode} from 'react'
 import {Boundary} from './Boundary'
 import {useFacet} from './context'
 import {screensFacet} from './extensionPoints'
 import {roomListHref} from './route'
+import {SetScreenTitle} from './screenTitle'
 import {useKeyboardFocus} from './shortcuts/focus'
 
 export const ScreenFrame = ({title, children}: {title: string; children: ReactNode}) => (
@@ -17,10 +18,11 @@ export const ScreenFrame = ({title, children}: {title: string; children: ReactNo
 
 export const ScreenView = ({screen, argument}: {screen: string; argument: string | null}) => {
   const found = useFacet(screensFacet).find(({id}) => id === screen)
+  const [title, setTitle] = useState<string | null>(null)
   return (
-    <ScreenFrame title={found?.title ?? 'Nothing here'}>
+    <ScreenFrame title={title ?? found?.title ?? 'Nothing here'}>
       <Boundary key={argument} fallback={<p className="error pad">This didn’t work. Go back and try again.</p>}>
-        {found && <found.Component argument={argument} />}
+        {found && <SetScreenTitle value={setTitle}><found.Component argument={argument} /></SetScreenTitle>}
       </Boundary>
     </ScreenFrame>
   )

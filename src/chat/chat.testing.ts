@@ -31,6 +31,7 @@ const quiet = (): ChatApi => ({
   attachments: {location: {look: none, isKept: none, keep: none}, refusal: none, limit: none, smallerPhotos: none, send: none, preview: none, tiny: none, blur: none},
   shared: {list: none, trustIssue: none},
   values: {of: none, put: none},
+  linkPreviews: {uploadPicture: none},
   places: {of: none, send: none},
   history: {hasOlder: none, isCutOff: none, isHeldUp: none, isBehind: none, loadOlder: none, hasNewer: none, loadNewer: none, loadBackTo: none, find: none},
   around: {here: null, in: none},
@@ -59,7 +60,7 @@ const quiet = (): ChatApi => ({
   roomSettings: {
     isOpenToAll: none, allowed: none, powers: none, setRole: none, mentionsEveryone: none, mayMentionEveryone: none, newcomersReadHistory: none, rename: none, setTopic: none, setPicture: none,
   },
-  roomExtensions: {list: none, replaced: () => [], open: none, mayChange: none, whoMayChange: none, putBy: none, isLost: none, forEveryone: none, setForEveryone: none, current: none, ask: none, load: none, look: none, put: none, remove: none},
+  roomExtensions: {list: none, isSettled: () => true, replaced: () => [], open: none, mayChange: none, whoMayChange: none, putBy: none, isLost: none, forEveryone: none, setForEveryone: none, current: none, ask: none, load: none, look: none, put: none, remove: none},
   ownExtensions: {list: none, update: none, load: none, isKept: none, save: none, pictures: async () => [], forget: none, dropUnreadable: none},
   extensionFiles: {in: none, load: none, send: none},
   extensionPictures: {in: async () => [], load: none, copy: none, send: none},

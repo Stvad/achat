@@ -8,20 +8,21 @@ import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList} from '@/chat/api'
 import {checkSize, LARGE, Larger} from '../../../shared/codeFile'
-import {isSameName, readClaims} from '../../../shared/extension'
+import {isSameName, keyOfName, readClaims} from '../../../shared/extension'
+import {listed} from '../listed'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
 import {Answering} from './Answering'
 import {ChangeForWhom, Where} from './ForWhom'
-import {Code, CodeField, Danger, Heading, isInUse, LOOK, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
+import {aboutTheirs, Code, CodeField, Danger, Heading, isInUse, LOOK, lookHref, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, SCREEN, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
 import {Offer} from './Offer'
 import {Send} from './Send'
 import {Back} from './Back'
 import {ASKED, mineOf, Review, type Proposal} from './Review'
 import {EndsThen} from './Update'
 import {inTime, SOON_MS} from './inTime'
-import {useKnownRooms} from './useCodes'
+import {useHavingOther, useKnownRooms} from './useCodes'
 import {Pictures} from './Pictures'
 import {AllThatCame, AsksNow} from './Taking'
 import {Progress, useTransfer} from './transfer'
@@ -29,7 +30,7 @@ import {unsentCode, useUnsentCode} from './unsent'
 import {useOrder} from './useOrder'
 import {useOwnPictures} from './usePictures'
 import {dayOfMessage} from './versions'
-import {CodeId} from './VersionList'
+import {CodeId} from './ShowCodeId'
 
 export {SCREEN}
 /** Where code waits that isn't added yet. */
@@ -61,7 +62,7 @@ const OfRoom = ({roomId}: {roomId: string}) => {
 }
 
 /** One of their own, in one of the places where they have it. */
-const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {extension: OwnExtension; onReplace: (source: string) => void}) => {
+const One = ({extension, extension: {id, name, from, rooms, hash}, nth, onReplace}: {extension: OwnExtension; /** Which of several in the same place it is. */ nth: string; onReplace: (source: string) => void}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const [offering, setOffering] = useState(false)
@@ -70,7 +71,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
   const large = failure?.thrown instanceof Larger ? failure.thrown.size : null
   const [seen, setShown] = useState<{hash: string; source: string} | null>(null)
   const shown = useStill(seen) // what's new is shown by itself
-  const {state, hasRun} = useStill({state: own.state(id), hasRun: own.hasRunOther(id)})
+  const {state, hasRun, isAsking} = useStill({state: own.state(id), hasRun: own.hasRunOther(id), isAsking: own.versionsOf(name).length > 1}) // either would choose a version for all places
   const isNew = state.kind === 'new'
   const pictures = useOwnPictures(extension)
   const isOn = !OFF.includes(state.kind)
@@ -85,20 +86,20 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, onReplace}: {
   useEffect(() => { if (isNew) void show() }, [isNew, hash])
   return (
     <section>
-      <h4>{rooms ? <Theirs text={rooms.map(nameOf).join(', ')} /> : 'Everywhere in achat'}</h4>
+      <h4>{rooms ? <Theirs text={rooms.map(nameOf).join(', ')} /> : 'Everywhere in achat'}{nth}</h4>
       <p role="status">{WORDS[state.kind]}</p>
       <Notes state={state} />
       {hasRun && <StillRuns isNewer={isOn} />}
       <Whose from={from} isAdded />
       <Pictures pictures={pictures} />
-      <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
+      {isAsking ? <Where rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} /> : <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />}
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} isFolded={isNew} mayFold />}
       {code !== null && <CodeId source={code} />}
       <Progress transfer={transfer} />
       {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} {large !== null && <button className="chip" disabled={busy} onClick={() => void show(large)}>Download</button>}</p>}
       <div className="choices">
-        <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>
+        {(isOn || !isAsking) && <button className="chip" disabled={busy || (isNew && code === null)} onClick={() => void attempt(async () => (isOn ? own.turnOff(id) : own.turnOn(extension, shown?.hash)))}>{isOn ? 'Turn off' : 'Turn on'}</button>}
         {state.kind === 'stuck' && <button className="chip" disabled={busy} onClick={() => void attempt(async () => own.turnOff(id))}>Turn off on all my devices</button>}
         {code === null && <button className="chip" disabled={busy} onClick={() => void show()}>Show code</button>}
         <button className="chip" disabled={busy} onClick={() => void edit()}>Edit the code</button>
@@ -217,7 +218,7 @@ interface Unsent extends Proposal {
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
-const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: (added: string | null) => void}) => {
+const Add = ({unsent, onChange, onKept, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onKept: () => void; onDone: (added: string | null) => void}) => {
   const {source, replacing} = unsent
   const {name} = useMemo(() => readClaims(source), [source])
   /** What somebody sent begins with what it is. Its code is for reading, and only who wants to change it gets a text box. */
@@ -247,7 +248,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     if (screen === LOOK) leaveTo(hrefBefore())
     else leaveScreen(event.detail === 0)
   }
-  if (looking) return <Review name={name!} proposal={unsent} isSent={isSent} onEdit={change} back={isSent ? null : () => setLooking(false)} onLeave={cancel} onChange={onChange} onDone={onDone} onShared={() => onDone(null)} />
+  if (looking) return <Review name={name!} proposal={unsent} isSent={isSent} onEdit={change} back={isSent ? null : () => setLooking(false)} onLeave={cancel} onChange={onChange} onKept={onKept} onDone={onDone} onShared={() => onDone(null)} />
   return (
     <section key="write">
       <Heading isNext>{replacing || unsent.from ? 'Edit the code' : 'Add an extension'}</Heading>
@@ -259,19 +260,6 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
       </div>
     </section>
   )
-}
-
-/** What the code that they have of a conversation's extension is called, by the id of their decision. Empty as long as it isn't here. */
-export const useNameOfTheirs = (id: string): string => {
-  const {own} = useExtensions()
-  const [name, setName] = useState('')
-  const hash = own.whole().find(each => each.id === id)?.hash
-  useEffect(() => {
-    let left = false
-    if (hash) void own.code(hash).then(source => left || setName(readClaims(source ?? '').name ?? ''))
-    return () => { left = true }
-  }, [own, hash])
-  return name
 }
 
 /** One of a conversation that's on. The conversation may not have it any more, or the person may have left, so it can be turned off
@@ -317,7 +305,7 @@ export const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNul
   const all = [...list, ...rooms]
   return all.filter((each, i) => all.findIndex(({name}) => isSameName(name, each.name)) === i || !each.name).map(({id, name}) => {
     const isIt = (each: {id: string; name: string}) => each.id === id || isSameName(each.name, name)
-    return {key: name ? name.normalize('NFC').toLocaleLowerCase('en') : id, name, own: list.filter(isIt), rooms: rooms.filter(isIt)}
+    return {key: name ? keyOfName(name) : id, name, own: list.filter(isIt), rooms: rooms.filter(isIt)}
   })
 }
 
@@ -328,22 +316,31 @@ interface OnePlace {
   isShared: boolean
 }
 const WORKING = ['on', 'own', 'starting']
+const troubleOf = <Of extends Pick<OnePlace, 'kind'>>(places: readonly Of[]) => places.find(({kind}) => !OFF.includes(kind) && !WORKING.includes(kind))
 /** Why it doesn't work where it's on, if that's so. */
 export const troubleIn = (places: readonly Pick<OnePlace, 'kind'>[]): string => {
-  const trouble = places.find(({kind}) => !OFF.includes(kind) && !WORKING.includes(kind))
+  const trouble = troubleOf(places)
   return trouble ? WORDS[trouble.kind] : ''
 }
-/** Where it's on, or why it isn't. */
+/** Where it works, and why it doesn't elsewhere. */
 export const saysWhere = (places: readonly OnePlace[], nameOf: (roomId: string) => string): string => {
-  const on = places.filter(({kind}) => !OFF.includes(kind))
-  const namesOf = (isShared: boolean) => inWords([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
+  const on = places.filter(({kind}) => WORKING.includes(kind))
+  const namesOf = (isShared: boolean) => listed([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
   const [mine, shared] = [on.some(each => !each.rooms) ? 'everywhere' : namesOf(false) && `in ${namesOf(false)}`, namesOf(true)]
-  return !on.length ? WORDS[places[0].kind] : `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}. ${troubleIn(on)}`.trimEnd()
+  const trouble = troubleOf(places)
+  return [on.length > 0 && `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.`,
+    trouble ? `${on.length ? `${trouble.rooms ? `In ${listed(trouble.rooms.map(nameOf))}` : 'Everywhere'}: ` : ''}${WORDS[trouble.kind]}` : !on.length && WORDS[places[0].kind]].filter(Boolean).join(' ')
 }
 
-const MOST_NUMBERS = ['no', 'one', 'two', 'three', 'four']
+/** From two on. */
+const NUMBERS = ['two', 'three', 'four']
+/** Tells two of their own apart that are for the same places. */
+const nthOf = (list: readonly OwnExtension[], {id, rooms}: OwnExtension) => {
+  const alike = list.filter(each => JSON.stringify(each.rooms) === JSON.stringify(rooms))
+  return alike.length > 1 ? ` (${alike.findIndex(each => each.id === id) + 1})` : ''
+}
 /** From before a yes counted for all places, or after two devices decided differently. */
-export const WhichVersion = ({name, onChosen}: {name: string; onChosen?: (one: OwnExtension) => void}) => {
+export const WhichVersion = ({name, list, onChosen}: {name: string; list: readonly OwnExtension[]; onChosen?: (one: OwnExtension) => void}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const {busy, error, attempt} = useAttempt()
@@ -352,37 +349,41 @@ export const WhichVersion = ({name, onChosen}: {name: string; onChosen?: (one: O
   const hasOneOwn = versions.filter(({carried}) => !carried).length === 1
   return (
     <div className="asked" role="group" aria-label="Which version?">
-      <p><b>You have {MOST_NUMBERS[versions.length] ?? versions.length} versions of this. Which one do you want?</b> Until you choose, each goes on where it is.</p>
-      <div className="choices">{versions.map(({id, hash, carried, rooms, from}) => (
+      <p><b>You have {NUMBERS[versions.length - 2] ?? versions.length} versions of this. Which one do you want?</b> Until you choose, each goes on where it is.</p>
+      <div className="choices">{versions.map(({id, hash, carried, rooms, from}, i) => (
         <button key={id} className="chip" disabled={busy} onClick={event => {
           dropSecondTap(event)
           void attempt(async () => {
             await own.agree(id, hash)
             onChosen?.(versions.find(each => each.id === id)!)
           })
-        }}>{carried ? <><Theirs text={nameOf(carried.roomId)} />’s</> : hasOneOwn ? 'Yours' : rooms ? <>Yours in <Theirs text={rooms.map(nameOf).join(', ')} /></> : 'Yours, everywhere'}{dayOfMessage(from) !== null && `, from ${dayOfMessage(from)}`}</button>
+        }}>{carried ? <><Theirs text={nameOf(carried.roomId)} />’s</> : hasOneOwn ? 'Yours' : rooms ? <>Yours in <Theirs text={rooms.map(nameOf).join(', ')} /></> : 'Yours, everywhere'}{!carried && nthOf(list, versions[i])}{dayOfMessage(from) !== null && `, from ${dayOfMessage(from)}`}</button>
       ))}</div>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )
 }
 
-export const inWords = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 /** One line for each name: where it's on. The rest is behind it. */
 const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Group; isNext: boolean; onReplace: (extension: OwnExtension, source: string) => void}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const ask = useAsk()
   const {busy, error, attempt} = useAttempt()
+  const settled = useSettled<HTMLDivElement>() // what goes brings the next place under the finger
   const places = useStill([
     ...list.map(each => ({kind: own.state(each.id).kind, rooms: each.rooms, isShared: false})),
     ...rooms.map(({carried}) => ({kind: stateOfTheirs(own.ofRooms.state(carried.roomId, own.ofRooms.now(carried))).kind, rooms: [carried.roomId], isShared: true})),
   ])
-  const [isAsking] = useState(() => places.some(({kind}) => kind === 'new' || kind === 'stuck'))
+  const [isAsking] = useState(() => places.some(({kind}) => ['new', 'waiting', 'stuck'].includes(kind)))
   const [pressed, setOpen] = useState<boolean | null>(null)
   const isOpen = pressed ?? (isNext || isAsking)
-  /** Chats that have another one, where theirs works. */
-  const elsewhere = own.placesOf(name).filter(({carried, isOn, hash}) => carried && !isOn && list.some(each => own.isOn(each) && each.hash !== hash && (each.rooms?.includes(carried.roomId) ?? true)))
+  /** Chats where theirs is on in place of the chat's. */
+  const instead = own.placesOf(name).flatMap(({carried, isOn}) => {
+    const theirs = carried && !isOn && list.find(each => own.isOn(each) && (each.rooms?.includes(carried.roomId) ?? true))
+    return theirs ? [{carried, theirs}] : []
+  })
+  const havingOther = useHavingOther(instead.map(({carried, theirs: {hash}}) => ({carried, hash})))
   const remove = async () => {
     const about = rooms.length ? 'It also stops for you in the chats where you have it. The others there keep it.' : 'It stops working for you. To have it again, you’d have to add it anew.'
     if (await ask({title: `Remove “${plainly(name)}” from all your devices?`, about: [about], yes: 'Remove', isForGood: true})) await attempt(async () => own.removeAll(name))
@@ -392,12 +393,12 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
       <Heading isNext={isNext}><button className="extension-line" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>
         <span>{name ? <>“<Theirs text={name} />”</> : 'An extension'}</span><small><Theirs text={saysWhere(places, nameOf)} /></small>
       </button></Heading>
-      {isOpen && <div className="extension-places">
-        {name && <WhichVersion name={name} />}
+      {isOpen && <div className="extension-places" {...settled}>
+        {name && <WhichVersion name={name} list={list} />}
         {rooms.map(({id, carried}) => <AsksNow key={id} roomId={carried.roomId} id={carried.id} name={name} />)}
-        {list.map(extension => <One key={extension.id} extension={extension} onReplace={source => onReplace(extension, source)} />)}
+        {list.map(extension => <One key={extension.id} extension={extension} nth={nthOf(list, extension)} onReplace={source => onReplace(extension, source)} />)}
         {rooms.map(({id, carried}) => <InRoom key={id} carried={carried} />)}
-        {elsewhere.map(({id, carried}) => <p key={id} className="quiet">“<Theirs text={nameOf(carried!.roomId)} />” has another version. Yours goes on there. <a className="chip" href={panelHref(carried!.roomId, PANEL)}>See what changed</a></p>)}
+        {instead.filter(({carried}) => havingOther.includes(carried.roomId)).map(({carried, carried: {roomId, id}, theirs}) => <p key={`${roomId} ${id}`} className="quiet">“<Theirs text={nameOf(roomId)} />” has another version. {WORKING.includes(own.state(theirs.id).kind) ? 'Yours goes on there.' : aboutTheirs(own.state(theirs.id))} <a className="chip" href={lookHref(roomId, own.ofRooms.now(carried).eventId)}>See what changed</a></p>)}
         {error && <p className="error" role="alert">{error}</p>}
         {list.length > 0 && <div className="choices"><button className="chip" disabled={busy} onClick={() => void remove()}>Remove</button></div>}
       </div>}
@@ -420,17 +421,26 @@ export const OwnExtensions = ({argument}: {argument: string | null}) => {
   /** Counts, because each starts anew, with nothing of the one before. */
   const [nth, setNth] = useState(0)
   const ask = useAsk()
+  /** What they have by now, though its page is still there. */
+  const [inUse, setInUse] = useState<Unsent | null>(null)
   const begin = async (started: Unsent) => {
     if (unsent === undefined) return
-    if (unsent && isNowhereElse(unsent) && !(await ask({title: 'Start over with other code?', about: [whatWaits(unsent)], yes: 'Start over', isForGood: true}))) return
+    if (unsent && unsent !== inUse && isNowhereElse(unsent) && !(await ask({title: 'Start over with other code?', about: [whatWaits(unsent)], yes: 'Start over', isForGood: true}))) return
     setNext(null)
     setNth(nth + 1)
     setUnsent(started)
   }
-  const add = unsent && <Add key={`adding ${nth}`} unsent={unsent} onChange={setUnsent} onDone={added => {
-    setNext({added})
+  /** Or it's another one that came meanwhile. */
+  const isWhatWaits = () => {
     const kept = unsentCode(drafts).now(PLACE)
-    if (kept === undefined || kept === unsent || JSON.stringify(kept) === JSON.stringify(unsent)) setUnsent(null) // or it's another one that came meanwhile
+    return kept === undefined || kept === unsent || JSON.stringify(kept) === JSON.stringify(unsent)
+  }
+  const add = unsent && <Add key={`adding ${nth}`} unsent={unsent} onChange={setUnsent} onKept={() => {
+    setInUse(unsent)
+    if (isWhatWaits()) unsentCode(drafts).save(PLACE, null)
+  }} onDone={added => {
+    setNext({added})
+    if (isWhatWaits()) setUnsent(null)
   }} />
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>

@@ -1,7 +1,7 @@
-import {act} from 'react'
+import {act, useEffect} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {AppProvider} from '@/app/context'
+import {AppProvider, useSheets} from '@/app/context'
 import {messageExtrasFacet, panelsFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
@@ -70,11 +70,18 @@ const chat = standIn({
   rooms: () => [room], room: () => room, oneMessage: async () => onScreen, sendText, ownExtensions: {list: () => null}, people: {inRoom: async () => []},
   identities: {of: () => ({trust: 'verified', unconfirmed: []}), look: async () => ({trust: 'verified', unconfirmed: []})},
   roomExtensions: {list: () => LIST, current: async () => [], mayChange: async () => true, forEveryone: async () => ({isOn: false, mayDecide: false}), put, load: (_, {eventId}) => codeOf(eventId), look: (_, {eventId}) => codeOf(eventId)},
-  extensionPictures: {in: async () => inMessage, load, send, copy: async (pictures, roomId) => pictures.filter(({hash}) => !lost.includes(hash)).map(picture => ({...picture, url: `mxc://copy/${roomId.slice(1, 2)}`, file: undefined}))},
+  extensionPictures: {in: async () => inMessage, load, send, copy: async (pictures, roomId, {onLeftOut} = {}) => pictures.flatMap(picture => (lost.includes(picture.hash) ? (onLeftOut?.('lost'), []) : [{...picture, url: `mxc://copy/${roomId.slice(1, 2)}`, file: undefined}]))},
 })
 const LIST = [{id: 'x', eventId: '$3', addedBy: '@ann:x'}]
+/** What's said beside everything else. */
+let said: string | undefined
+const Said = () => {
+  const sheets = useSheets()
+  useEffect(() => sheets.subscribe(() => { said = sheets.missed()?.words }), [sheets])
+  return null
+}
 const draw = async (what: React.ReactNode) => {
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}</AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}>{what}<Said /></AppProvider>))
   await settle()
 }
 const message = (code = CODE, over: Partial<Message> = {}) => ({id: code, eventId: `$${code}`, roomId: ROOM, kind: 'm.text', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 1, edited: false, body: `\`\`\`\n${code}\`\`\``, ...over}) as Message
@@ -83,8 +90,8 @@ let onScreen: Message
 const shown = () => [...page.querySelectorAll<HTMLElement>('.extension-pictures')]
 const drawn = () => [...page.querySelectorAll('.extension-pictures img')].map(img => img.getAttribute('alt'))
 /** From the button under its message on. */
-const addFrom = async (code: string) => {
-  onScreen = message(code)
+const addFrom = async (code: string, over: Partial<Message> = {}) => {
+  onScreen = message(code, over)
   await draw(<InMessage message={onScreen} />)
   await act(async () => { location.hash = page.querySelector('.extension-version a')!.getAttribute('href')! })
   await draw(<Page />)
@@ -103,7 +110,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
-  isNear = true
+  ;[isNear, said] = [true, undefined]
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private readonly tell: (seen: {isIntersecting: boolean}[]) => void) {}
     observe() { this.tell([{isIntersecting: isNear}]) }
@@ -151,6 +158,15 @@ describe('pictures from the author', () => {
     await showOwn()
     await until(() => expect(shown()).toHaveLength(1))
     expect(shown()[0].textContent).toContain('From an earlier version')
+  })
+
+  it('aren’t those of the one before if this one is from somebody else', async () => {
+    await addFrom(CODE)
+    await press('Add')
+    inMessage = []
+    await addFrom(NEWER, {senderId: '@eve:x', senderName: 'Eve'})
+    await until(() => expect(page.textContent).toContain('This version is from someone else.'))
+    expect(page.querySelector('.to-read .extension-pictures')).toBeNull()
   })
 
   it('are of an earlier version once somebody has changed the code themselves', async () => {
@@ -209,7 +225,34 @@ describe('pictures of a conversation’s extension', () => {
     await until(() => expect(shown()[0]?.textContent).toBe('Pictures from the authorSeeds in a row'))
   })
 
-  it('come only from versions that the later ones name, and from a few at most', async () => {
+  it('are with the person’s own, too, once they’ve turned it on there', async () => {
+    await addFrom(CODE)
+    await press('Add')
+    const shared = await pictureOf(new Uint8Array([3]), undefined, {caption: 'Leaves'})
+    versions = {$3: {source: NEWER, pictures: [shared]}}
+    await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
+    await until(() => expect(drawn()).toEqual(['Leaves']))
+    await press('Use this version')
+    await until(() => expect(page.textContent).toContain('Turn off'))
+    expect(await extensions.own.pictures(extensions.own.list()[0])).toEqual([shared])
+  })
+
+  it('go along when somebody wants it everywhere, but not with code that the server has changed since', async () => {
+    versions = {$3: {source: CODE, pictures: [seeds]}}
+    await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
+    await until(() => expect(drawn()).toEqual(['Seeds in a row']))
+    await press('Turn on')
+    await press('Use it everywhere')
+    await draw(<Page />)
+    await until(() => expect(drawn()).toEqual(['Seeds in a row']))
+    versions = {$3: {source: NEWER, pictures: [seeds], version: 'another'}}
+    await draw(null)
+    await draw(<Panel roomId={ROOM} argument={null} onClose={() => {}} />)
+    await until(() => expect(page.textContent).toContain('The server now gives other code'))
+    expect(shown()).toEqual([])
+  })
+
+  it('come only from versions by the same person that the later ones name, and from a few at most', async () => {
     const chain = (n: number, last: object) => Object.fromEntries(Array.from({length: n + 1}, (_, i) => [`$${i}`, {source: CODE, ...(i < n ? {after: `$${i + 1}`, afterId: `$${i + 1}`} : last)}]))
     versions = chain(3, {pictures: [seeds]})
     expect(await findPictures(look, await look('$0'))).toEqual([{...seeds, isEarlier: true}])
@@ -217,6 +260,11 @@ describe('pictures of a conversation’s extension', () => {
     expect(await findPictures(look, await look('$0'))).toEqual([])
     versions = {$0: {source: CODE, after: 'the real one', afterId: '$1'}, $1: {source: CODE, pictures: [seeds]}}
     expect(await findPictures(look, await look('$0'))).toEqual([])
+    const by = (id: string, mine = false) => ({$0: {source: CODE, after: '$1', afterId: '$1', writer: {id, mine}}, $1: {source: CODE, pictures: [seeds]}})
+    versions = by('@eve:x')
+    expect(await findPictures(look, await look('$0'))).toEqual([])
+    versions = by('@me:x', true)
+    expect(await findPictures(look, await look('$0')), 'but with one’s own').toHaveLength(1)
   })
 })
 
@@ -257,7 +305,8 @@ describe('sharing', () => {
     await begin('Send a copy')
     expect(box().checked).toBe(true)
     await press('Send')
-    expect(send.mock.calls).toEqual([[ROOM, expect.stringContaining(CODE), [{...seeds, url: 'mxc://copy/g'}]]])
+    expect(send.mock.calls).toEqual([[ROOM, expect.stringContaining(CODE), [{...seeds, url: 'mxc://copy/g'}], expect.anything()]])
+    expect(said).toBe('Sent without one of its pictures: achat couldn’t get or upload it.')
     expect(sendText).not.toHaveBeenCalled()
   })
 
@@ -274,12 +323,24 @@ describe('sharing', () => {
     expect([sendText.mock.calls.length, send.mock.calls.length]).toEqual([2, 0])
   })
 
+  it('one’s own with a chat shows them before anything is sent', async () => {
+    await turnOn()
+    await press('Change')
+    passTime(SECOND_TAP_MS)
+    await act(async () => [...page.querySelectorAll<HTMLElement>('dialog button')].find(({textContent}) => textContent?.startsWith('Everyone in a chat'))!.click())
+    passTime(SECOND_TAP_MS)
+    await pickRoom()
+    await until(() => expect([...page.querySelectorAll('dialog .extension-pictures img')].map(img => img.getAttribute('alt'))).toEqual(['Seeds in a row', 'Picture 2 of 2 from the author']))
+  })
+
   it.each([[true, [{url: 'mxc://copy/g'}, {url: 'mxc://copy/g'}]], [false, undefined]])('with a conversation takes them along only if that’s ticked: %s', async (isTicked, pictures) => {
     await addFrom(CODE)
     await tick([...page.querySelectorAll('label')].find(({textContent}) => textContent?.startsWith('Everyone in a chat'))!.querySelector('input')!)
     await until(() => expect(box()).toBeTruthy())
     if (!isTicked) await tick(box())
     await press('Share')
+    await until(() => expect(extensions.own.whole()).toHaveLength(1))
+    expect(await extensions.own.pictures({hash: extensions.own.whole()[0].hash, at: ''}), 'theirs are the ones they saw, either way').toEqual(inMessage)
     const [[, code]] = put.mock.calls as unknown as [[string, {pictures?: unknown}]]
     if (pictures) expect(code.pictures).toMatchObject(pictures)
     else expect(code).not.toHaveProperty('pictures')

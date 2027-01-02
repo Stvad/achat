@@ -57,7 +57,7 @@ export const createExtensionFiles = (core: Pick<ChatCore, 'engine' | 'rooms'>): 
       goOut(following)
       await engine.rpc.messages.sendRawEvent({room_id: roomId, event_type: 'm.room.message', content: withPictures({
         msgtype: 'm.file', body: words, filename: fileNameFor(name), info: {mimetype: CODE_TYPE, size}, ...where, [IN_FILE]: {hash, name}, 'm.mentions': {},
-      }, pictures, pictures => ({[IN_FILE]: {hash, name, pictures}}))})
+      }, pictures, pictures => ({[IN_FILE]: {hash, name, pictures}}), following)})
     },
   }
 }

@@ -15,7 +15,7 @@ import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Larger} from '../../../shared/codeFile'
 import {readClaims} from '../../../shared/extension'
 import {extensionsFeature} from './index'
-import {lookHref} from './Look'
+import {lookHref} from './Shown'
 
 const runtime = resolveFacetRuntimeSync(extensionsFeature)
 const InMessage = runtime.read(messageExtrasFacet).find(({id}) => id === 'extension-in-message')!.Component
@@ -247,6 +247,20 @@ it('has nothing to look at where the address leads to no extension, or to severa
   }
 })
 
+it('says what the card says where it can’t tell', async () => {
+  const draw = await showMessage('', {kind: 'undecryptable'})
+  location.hash = lookHref('!a:x', '$m')
+  await draw(<Page />)
+  await vi.waitFor(async () => { await settle(); expect(page.textContent).toBe('achat can’t decrypt this message yet. Try again') })
+  await show(block(CODE))
+  expect(page.textContent).toContain('You don’t have this yet. Nothing runs until you add it.')
+  vi.spyOn(extensions.own.ofRooms, 'on').mockReturnValue([{roomId: '!g:x', id: 'x', eventId: '$1'}])
+  vi.spyOn(extensions.own, 'whole').mockReturnValue([{id: extensions.own.ofRooms.idOf('!g:x', {id: 'x'})} as never])
+  vi.spyOn(extensions.own, 'nameOf').mockReturnValue('')
+  await show(block(CODE))
+  expect(page.textContent).toContain('achat can’t tell yet whether you have this. Nothing runs until you add it.')
+})
+
 it('offers nothing where a message has several, because nobody could tell which one is meant', async () => {
   expect(await show(`${block(CODE)}\nor\n${block(CODE.replace('Quiet', 'Loud'))}`)).toBeNull()
 })
@@ -281,7 +295,7 @@ describe('a new version', () => {
     expect(await draw(NEWER, {sentAt: 11, senderId: '@bob:x'}), 'whoever it’s from').toBe(ANOTHER)
     expect(await draw(NEWER.replace('Quiet', 'Loud'), {sentAt: 11})).toBe(NONE)
     const state = vi.spyOn(extensions.own, 'state').mockReturnValue({kind: 'failed', why: 'x'})
-    expect(await draw(CODE)).toBe('You have this version, but it isn’t working.Open')
+    expect(await draw(CODE)).toBe('You have this version, but it isn’t working.Take a look')
     state.mockRestore()
     await act(async () => extensions.own.turnOff(extensions.own.list()[0].id))
     expect(await draw(CODE)).toBe('You have this version. It’s off.Open')
@@ -392,12 +406,20 @@ describe('a new version', () => {
     expect(back).toHaveBeenCalledOnce()
     await show(block(NEWER.replace('[0]', '[1]')), {...ANN, sentAt: 12})
     const {put} = extensions.own
+    let elsewhere = '#/'
     vi.spyOn(extensions.own, 'put').mockImplementation(async (...given) => {
-      location.hash = '#/'
+      location.hash = elsewhere
       return put(...given)
     })
     await press('Update')
     expect([back.mock.calls.length, location.hash]).toEqual([1, '#/'])
+    await vi.waitFor(() => expect(extensions.own.list()[0].from!.sentAt).toBe(12))
+    await settle() // or it would still be under way, and the next page has the same address
+    elsewhere = settingsHref
+    await show(block(CODE.replace('Quiet', 'Loud')), ANN)
+    await press('Add')
+    await vi.waitFor(() => expect(extensions.own.list()).toHaveLength(2))
+    expect([back.mock.calls.length, location.hash], 'nor after adding one').toEqual([1, settingsHref])
   })
 
   it('is no longer there to add once they have it, also after reloading', async () => {
@@ -539,7 +561,7 @@ describe('a new version', () => {
       await show(block(NEWER), {...ANN, sentAt: 11})
       expect(page.querySelector('.chats-too')!.textContent).toBe('Garden clubHas the version you have now.')
       expect(page.querySelector('ins')!.textContent).toContain('[0]')
-      for (const words of ['The code is sent to the chats you tick in your name. People who update without asking get it before they’ve seen it. Check it for private things first.', 'They’ll see that you shared it, but not that it came from Ann.', 'This code can do anything you can do in achat']) expect(page.textContent).toContain(words)
+      for (const words of ['The code goes out in your name to each chat you tick. People who update without asking get it before they’ve seen it. Check it for private things first.', 'They’ll see that you shared it, but not that it came from Ann.', 'This code can do anything you can do in achat']) expect(page.textContent).toContain(words)
       expect(put, 'nothing is sent before they say so').not.toHaveBeenCalled()
       await press('Update')
       expect(put).toHaveBeenCalledExactlyOnceWith(GARDEN.id, {name: 'Quiet', source: `${NEWER}\n`}, 'x', [expect.objectContaining({id: 'x', eventId: '$1'})], expect.anything())

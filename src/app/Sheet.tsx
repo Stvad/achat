@@ -33,8 +33,9 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
   }, [])
   const close = () => dialog.current?.close()
   return (
-    <dialog className="sheet" ref={dialog} onClose={onClose} aria-label={label} aria-describedby={describedBy} data-above={above && ''} data-wide={wide || undefined}
+    <dialog className="sheet" ref={dialog} aria-label={label} aria-describedby={describedBy} data-above={above && ''} data-wide={wide || undefined}
       style={above && {'--sheet-left': `${above.left}px`, '--sheet-bottom': `${innerHeight - above.top}px`} as CSSProperties}
+      onClose={e => { if (e.target === e.currentTarget) onClose() }} // React tells this one of a sheet that was opened in it, too
       onKeyDownCapture={e => { // the second Enter of two was for what the first one was for, unless somebody went to something else in here
         const {at, focus} = opened.current
         if (e.target !== focus || !isEnterFromBefore(at, e.nativeEvent)) return

@@ -5,24 +5,23 @@ import {dropSecondTap, settle, useSettled} from '@/app/settled'
 import {Sheet} from '@/app/Sheet'
 import type {OwnExtension, RoomExtension} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
-import {readClaims} from '../../../shared/extension'
+import {isSameName, readClaims} from '../../../shared/extension'
 import {pointing} from '../changeThis/pointing'
 import {workshop} from '../changeThis/workshop'
 import {useRoomNames} from '../roomNames'
+import {listed} from '../listed'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
 import {Changes} from './Changes'
 import {showFromTop} from './InSteps'
 import {Ready} from './Offer'
-import {inGroups, inWords, saysWhere, troubleIn, WhichVersion} from './Own'
+import {inGroups, saysWhere, troubleIn, WhichVersion} from './Own'
 import {Pictures} from './Pictures'
-import {Code, Danger, Heading, OFF, SCREEN, stateOfTheirs, Theirs, Whose} from './Shown'
+import {Code, Danger, Heading, OFF, SCREEN, stateOfTheirs, Theirs, UPDATES_YOURS, Whose} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useAgreed, useCodes, useElsewhere, useIsIn, useKnownRooms} from './useCodes'
 import {useOwnPictures} from './usePictures'
 import './AddHere.css'
-
-const UPDATES_YOURS = 'This updates yours, wherever you have it.'
 
 /** One that they have, and this chat doesn't. `one` is the version that it's about. */
 interface Mine {
@@ -91,7 +90,7 @@ const Row = ({mine: {name, one, isHere, says, asksAgainIn}, mayShare, busy, isAd
       {description && <small className="description"><Theirs text={description} /></small>}
       <small><Theirs text={says} /></small>
       {isUpdate && <small>{UPDATES_YOURS}</small>}
-      {asksAgainIn.length > 0 && <small>Once it’s here too, it asks you again before it updates in <Theirs text={inWords(asksAgainIn)} />.</small>}
+      {asksAgainIn.length > 0 && <small>Once it’s here too, it asks you again before it updates in <Theirs text={listed(asksAgainIn)} />.</small>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="for-whom-here">
         {!isHere && <button className="chip" aria-label={`Just me: “${plainly(name)}”`} disabled={busy} onClick={onMe}>{isAdding ? 'One moment…' : 'Just me'}</button>}
@@ -182,7 +181,7 @@ const OnePicked = ({room, mine, forWhom, ...more}: Picked & {roomId: string; roo
     <div ref={showFromTop} className="add-here">
       <Heading isNext>{forWhom === 'me' ? `Add “${plainly(name)}” to “${room}”?` : `Share “${plainly(name)}” with “${room}”?`}</Heading>
       {chosen ? <WithCode mine={chosen} forWhom={forWhom} {...more} />
-        : <div className="send-extension"><WhichVersion name={name} onChosen={one => setChosen({...mine, one, isLookedAt: true})} /><OnlyBack onBack={more.onBack} /></div>}
+        : <div className="send-extension"><WhichVersion name={name} list={own.list().filter(each => isSameName(each.name, name))} onChosen={one => setChosen({...mine, one, isLookedAt: true})} /><OnlyBack onBack={more.onBack} /></div>}
     </div>
   )
 }
