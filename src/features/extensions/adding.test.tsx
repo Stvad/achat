@@ -235,8 +235,8 @@ it('asks right there whether it takes the place of one with its name, and stays 
   expect(page.textContent).toContain('This version is from someone else.')
   expect(choiceOf('Just me, in one chat').checked).toBe(true)
   await press('Update')
-  await until(async () => expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(CODE))
-  expect(extensions.own.list()).toMatchObject([{rooms: ['!a:x']}])
+  await until(() => expect(extensions.own.list()).toMatchObject([{rooms: ['!a:x'], changes: 2}]))
+  expect(await extensions.own.code(extensions.own.list()[0].hash)).toBe(CODE)
 })
 
 it('adds another one if its name is changed', async () => {

@@ -169,6 +169,26 @@ it('is one where a chat has the extension twice, added by two people', async () 
   expect([brings, kind(page, ROOM), page.extensions.state(ROOM, twin).kind]).toEqual([[true, false], 'on', 'own'])
 })
 
+it('reaches the other devices in one step, however long its file takes, but an off at once', async () => {
+  const {page} = await inBoth()
+  const upload = Promise.withResolvers<void>()
+  const long = `long${' '.repeat(50_000)}\n`
+  account.server.uploading = upload.promise
+  const before = account.server.lists.length
+  const turnedOn = page.own.put(own(`${long}${SECOND}`, ['!c:x']), 'mine')
+  await turnedOn
+  page.extensions.turnOff(OTHER, inRoom(OTHER))
+  page.own.turnOff(insteadIdOf({roomId: OTHER, id: 'x'}))
+  const told = () => account.server.lists.slice(before).map(list => list!.items)
+  const isOnIn = (roomId: string) => told().map(items => items.filter(each => each.rooms?.includes(roomId) && page.own.isOn(each)).length)
+  await vi.waitFor(() => expect(isOnIn(OTHER).at(-1)).toBe(0))
+  expect(told().at(-1)!.map(({id}) => id).sort()).toEqual([`${ROOM} x`, `${OTHER} x`].sort())
+  upload.resolve()
+  await settle()
+  expect(isOnIn(ROOM), 'it’s never off there').toEqual(told().map(() => 1))
+  expect(told().at(-1)!.map(({id}) => id).sort()).toEqual([`${ROOM} x`, `${OTHER} x`, 'mine', insteadIdOf({roomId: ROOM, id: 'x'}), insteadIdOf({roomId: OTHER, id: 'x'})].sort())
+})
+
 it('waits for no server that doesn’t answer', async () => {
   const {device} = await inBoth()
   const page = await device.open()

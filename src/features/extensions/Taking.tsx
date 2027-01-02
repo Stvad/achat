@@ -154,8 +154,7 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
       ))}</ol>
       {!isUntold ? <p>You have a different version now.</p> : !before || !now ? <p>achat can’t show what changed, because this device doesn’t have {before ? 'the new code' : 'the version you last looked at'}.</p>
         : known === hash ? <p>The code is the same again as in the version you last looked at.</p> : <Changes before={before} now={now} since="the version you last looked at" otherwise={<Code source={now} />} />}
-      {before && isOn && isOther && <p className="quiet">{isOwn ? 'You have the version before as your own, too, and it works here as well. If you go back, only that one does.'
-        : `${isOffThen ? 'If you go back, you’ll have the version before, just for yourself, and it’s off.' : `If you go back, you’ll use the version before in ${isElsewhere ? 'that' : 'this'} chat, just for yourself.`} The chat’s next versions ask you first.`}</p>}
+      {before && isOn && isOther && <p className="quiet">{`${isOffThen ? 'If you go back, you’ll have the version before, just for yourself, and it’s off.' : `If you go back, you’ll use the version before in ${isElsewhere ? 'that' : 'this'} chat, just for yourself.`} The chat’s next versions ask you first.`}</p>}
       {isUntold && isOn && !isWaiting && answers.isPossible(ofRooms.idOf(roomId, {id})) && !answers.rooms(ofRooms.idOf(roomId, {id})).length && <p>It can’t reply by itself until you allow that for this version.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">

@@ -126,6 +126,9 @@ export const statusOf = (state: ExtensionState, {isShown = false, isNext = false
   return `${says} ${aboutTheirs(theirs, isNew ? 'the one before' : undefined)}`
 }
 
+/** `than` is whose the version is that they have. Anybody can give theirs the same name. */
+export const FromAnother = ({than}: {than: OwnExtension['from']}) => <p className="error"><b>This version is from someone else.</b> {than ? <>Yours is from <Theirs text={than.name} /> <small><Theirs text={than.id} /></small></> : 'Yours didn’t come from them, as far as achat knows.'}</p>
+
 /** Words that aren't achat's. */
 export const Claim = ({title, children}: {title: string; children: ReactNode}) => <figure className="claim"><figcaption>{title}</figcaption><blockquote>{children}</blockquote></figure>
 

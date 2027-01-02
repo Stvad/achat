@@ -46,7 +46,7 @@ export const inAllPlaces = (all: readonly Kept[], {name, from, hash, at, isNamed
   })
   const worksIn = (roomId: string, {carried, rooms}: Kept) => (carried ? carried.roomId === roomId && !['gone', 'unknown'].includes(there(carried).is) : rooms?.includes(roomId) ?? true)
   const instead = new Map<string, Kept>()
-  const isCovered = ({roomId}: Carried) => instead.has(roomId) || moved.some(each => isThere(each) && isSame(each.hash) && isOnThere(each) && worksIn(roomId, each))
+  const isCovered = ({roomId}: Carried) => moved.some(each => isThere(each) && isSame(each.hash) && isOnThere(each) && worksIn(roomId, each))
   const after = moved.map((each): Kept => {
     const {carried} = each
     if (!carried || !isMeant(each) || !isOnThere(each)) return each

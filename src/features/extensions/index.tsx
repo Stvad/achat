@@ -6,7 +6,7 @@ import {panelHref} from '@/app/route'
 import {dropSecondTap, useSettled} from '@/app/settled'
 import type {ExtensionCode, RoomExtension} from '@/chat/api'
 import {checkSize, inMB, LARGE, Larger} from '../../../shared/codeFile'
-import {isSameCode, readClaims} from '../../../shared/extension'
+import {isSameCode, isSameName, readClaims} from '../../../shared/extension'
 import {pointing} from '../changeThis/pointing'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
@@ -24,7 +24,7 @@ import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
 import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold, useNameOfTheirs} from './Own'
-import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs} from './Shown'
+import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, FromAnother, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -38,7 +38,7 @@ interface Shown {
   isLost: boolean
   swapped: boolean
   /** What they have on while the room has this version. `isNext` if this one surely comes right after it, from the same person. */
-  before: {source: string; isOwn: boolean; isLast: boolean; isNext: boolean} | null
+  before: {source: string; isLast: boolean; isNext: boolean} | null
 }
 
 const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; extension: RoomExtension; mayChange: boolean; onReplace: (source?: string) => void}) => {
@@ -100,6 +100,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const mineCode = useCodes(mine ? [mine.hash] : [])?.get(mine?.hash ?? '')
   const hasMine = !!mine && isSameCode(mineCode ?? '', source ?? '')
   const isMineOther = !!mine && typeof mineCode === 'string' && !hasMine
+  /** What a yes updates besides, if that's somebody else's. */
+  const another = elsewhere === 'updated' && !isOn && shown && !shown.code.writer.mine ? extensions.own.list().find(each => isSameName(each.name, name) && each.from?.id !== shown.code.writer.id) : undefined
   const isOneStep = !!before?.isNext && !isUnverified && encrypted === true
   const isMaybeOlder = (isTheirsOn || isMineOther) && shown !== null && !before?.isNext
   const isTaking = extensions.own.ofRooms.taking.people(roomId, extension) !== null
@@ -173,6 +175,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
         </div>
       ) : <>
         {source !== null && !isOn && <>{isOneStep ? <DangerAsBefore /> : <Danger />}<p>Only this exact code will run.{!(isTaking && before?.isNext) && ' A new version asks you first.'}</p></>}
+        {another && <FromAnother than={another.from} />}
         {!isOn && elsewhere === 'updated' && <p>This updates yours, wherever you have it.</p>}
         {mayKeep && isUnseen && <p><b>Yours came without asking, and you haven’t looked at it yet.</b></p>}
         {error && <p className="error" role="alert">{error}</p>}

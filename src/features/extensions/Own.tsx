@@ -14,7 +14,7 @@ import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
 import {Answering} from './Answering'
 import {AskForWhom, ChangeForWhom, Where, type ForWhom} from './ForWhom'
-import {Claim, Code, CodeField, Danger, Heading, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
+import {Claim, Code, CodeField, Danger, FromAnother, Heading, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, Whose, WORDS} from './Shown'
 import {Offer, OfferButton, useOffer, WhatHappens} from './Offer'
 import {Send} from './Send'
 import {isMuchLeft} from './code'
@@ -353,7 +353,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
         {from?.encrypted && !from.trustIssue && isUnverified && <p><b>You haven’t verified <Theirs text={whose!.name} />.</b> Someone else could have sent this in their name.</p>}
         {from && !from.encrypted && <p className="error"><b>achat can’t tell who wrote this.</b> The chat it’s from isn’t encrypted, so its server could have changed the code or made all of it up. Read the code first, even if this looks like the answer you asked for.</p>}
         {isElsewhere && <p><b>You have an extension called “<Theirs text={name!} />” on another device.</b> Decide first whether this device uses your extensions. <button className="chip" onClick={() => document.getElementById(ASKED)?.scrollIntoView()}>Decide</button></p>}
-        {isFromAnother && <p className="error"><b>This version is from someone else.</b> {had.from ? <>Yours is from <Theirs text={had.from.name} /> <small><Theirs text={had.from.id} /></small></> : 'Yours didn’t come from them, as far as achat knows.'}</p>}
+        {isFromAnother && <FromAnother than={had.from} />}
         <Danger />
         {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
         <Progress transfer={offering.transfer} />

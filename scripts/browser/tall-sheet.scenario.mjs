@@ -69,6 +69,8 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     assert.ok(top >= 0 && bottom <= height, `${when}: from ${top} to ${bottom} in a window of ${height}`)
   }
   const offerIt = async () => {
+    const line = mine.getByRole('button', {name: /^“Quiet”/})
+    if (await line.getAttribute('aria-expanded') === 'false') await press(line)
     await page.getByRole('region', {name: 'Your extensions'}).getByRole('button', {name: 'Change', exact: true}).click()
     await page.getByRole('dialog', {name: 'Who should have it?'}).getByRole('button', {name: 'Everyone in a chat'}).click()
   }

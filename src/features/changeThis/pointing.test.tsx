@@ -644,6 +644,6 @@ describe('for an extension that a conversation has', () => {
     where = '!elsewhere:x'
     await draw(null)
     await suggest('/** @name Cake */')
-    expect([page.textContent, send()]).toEqual([expect.stringContaining('Make it yours'), undefined])
+    expect([page.textContent, send()]).toEqual([expect.stringContaining('Use it everywhere'), undefined])
   })
 })

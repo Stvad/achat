@@ -317,6 +317,12 @@ it('says that they have the version that a chat got, if it’s on as their own',
   await settle()
   expect([page.querySelector('[role=status]')!.textContent, button('Turn on') !== undefined]).toEqual(['You have this version.', true])
   expect(page.textContent).not.toContain('This updates yours')
+  await roomHas(one('b', '$2'))
+  await press('Show the new one')
+  expect(page.textContent).toContain('This version is from someone else. Yours didn’t come from them, as far as achat knows.')
+  await act(async () => extensions.own.put({name: 'Links', source: sources.$1, rooms: null, from: {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}}, extensions.own.list()[0].id))
+  await settle()
+  expect(page.textContent).not.toContain('from someone else')
 })
 
 it('turns nothing off once there’s other code in its place', async () => {
@@ -345,6 +351,66 @@ it('takes the warning about its message along', async () => {
   await goToOwn()
   expect(page.textContent).toContain('Sent from a device its owner hasn’t verified. Someone else could have written this')
   expect(page.textContent).not.toContain('can’t tell who wrote this')
+})
+
+it('asks before it updates, and says why, once they have it outside the chat, too', async () => {
+  works()
+  encrypted = true
+  vi.spyOn(extensions.own.ofRooms.taking, 'hasEnded').mockReturnValue(true)
+  await act(async () => root.render(null))
+  await showPanel()
+  await press('Turn on')
+  expect(button('Update without asking…')).toBeDefined()
+  await act(async () => extensions.own.put({name: 'links', source: sources.$1, rooms: ['!else:x']}))
+  await settle()
+  const why = '“Links” asks you before it updates now, because you also have it outside “'
+  expect([button('Update without asking…'), page.textContent!.includes(why)]).toEqual([undefined, true])
+  await goToOwn()
+  expect(page.textContent!.toLowerCase()).toContain(why.toLowerCase())
+})
+
+it('isn’t an update when one of a chat becomes their own for everywhere, also if they have that version in one more place', async () => {
+  encrypted = true
+  trust = 'verified'
+  trusts['@ann:x'] = 'verified'
+  await act(async () => root.render(null))
+  await showPanel()
+  await press('Turn on')
+  await act(async () => extensions.own.put({name: 'Links', source: sources.$1, rooms: [ROOM], from: {id: '@ann:x', name: 'Ann', isChanged: false, isSure: true}}, 'mine'))
+  await settle()
+  await press('Use it everywhere')
+  await goToOwn()
+  expect(page.textContent).toContain('So far, achat gave “Links” only this chat. Now it gets all your chats.')
+  await press('Update')
+  expect(extensions.own.list()).toMatchObject([{id: 'mine', rooms: null}])
+})
+
+it('says so if the chat has one twice, and whose each is', async () => {
+  over.$2 = {writtenBy: 'Me', writer: {id: '@me:x', mine: true}}
+  await roomHas(one('b', '$1'), one('c', '$2'), one('d', '$3'))
+  expect(page.textContent).toContain('This chat has “Links” twice, shared by Ann and by you.')
+  await roomHas(one('b', '$1'), one('d', '$3'))
+  expect(page.textContent).not.toContain('twice')
+})
+
+it('makes what somebody adds in a chat a new version of the one with its name, and asks which one if there are two', async () => {
+  const add = async () => {
+    await press('Add an extension')
+    await type(code('LINKS', 'better()'))
+    await press('Next')
+    await settle()
+  }
+  mayChange = true
+  await roomHas(...list)
+  await add()
+  expect(page.textContent).toContain('This replaces the version that’s there, sent by Ann.')
+  await press('Update')
+  expect(put).toHaveBeenCalledExactlyOnceWith(ROOM, {name: 'LINKS', source: code('LINKS', 'better()')}, 'b', expect.anything(), expect.anything())
+  sources.$1 = code('Links')
+  await roomHas(one('b', '$1'), one('c', '$2'))
+  await add()
+  expect(page.textContent).toContain('This chat has “LINKS” twice. Which one should this replace?')
+  expect(button('Add')!.disabled).toBe(true)
 })
 
 it('offers that only for exactly what the conversation has', async () => {
@@ -985,14 +1051,14 @@ describe('new versions that needn’t ask', () => {
     expect(extensions.state(ROOM, list[0]).kind).toBe('off')
   })
 
-  it.each([false, true])('say that the one before was off, unless they go back to their own of it, which goes on: %s', async isOwn => {
+  it.each([false, true])('say that the one before was off, unless they have that as their own, which goes on: %s', async isOwn => {
     await on()
     await take()
     await comes()
     const [news] = extensions.own.ofRooms.taking.news()
     vi.spyOn(extensions.own.ofRooms.taking, 'news').mockReturnValue([{...news, wasOff: true, isOwn}])
     await showPanel()
-    const says = ['and it’s off. The chat’s next versions ask you first.', 'If you go back, only that one does.'].map(words => page.textContent!.includes(words))
+    const says = ['and it’s off. The chat’s next versions ask you first.', 'you’ll use the version before in this chat, just for yourself.'].map(words => page.textContent!.includes(words))
     expect([...says, button('Go back to the version before (off)') !== undefined]).toEqual([!isOwn, isOwn, !isOwn])
   })
 

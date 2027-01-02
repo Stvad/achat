@@ -231,9 +231,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     isOwn(extension) && hasPlace(extension) && !saved.has(extension.at) && inList(list, extension)?.at !== extension.at
   /** What the others may hear of one by now. Until the code of a new version is in the account, that's the version before. But off is off at once. */
   const tellable = (list: OwnExtensionList | null, extension: Kept): OwnExtension | null => {
-    if (!isNewHere(list, extension)) return plain(extension)
+    // With a yes for all places, a chat's one waits as well. Otherwise it would go off on the others before theirs is there in its place, or they'd have two.
+    const {carried} = extension
+    const waitsFor = !carried ? [] : copy.extensions.filter(each => isNewHere(list, each) && isOn(each) && isSameName(each.name, nameOf(extension)))
+    if (!isNewHere(list, extension) && !waitsFor.length) return plain(extension)
     const before = inList(list, extension)
-    return before ? isOn(extension) ? before : {...before, offs: extension.offs} : null
+    const isReplaced = waitsFor.some(({rooms}) => rooms?.includes(carried!.roomId) ?? true)
+    return before ? isOn(extension) || isReplaced ? before : {...before, offs: extension.offs} : null
   }
 
   /** What can take minutes, one after the other. Whatever is decided meanwhile doesn't wait for it. */
@@ -915,13 +919,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         void sync()
       },
       /** What they have on while the room has this version, to compare it with: the last code that they know. Null if that was off, or they
-       *  never looked at it. `isOwn` if their own of that code works there, and goes on. `isLast` if that's the code that they have now, and not one from before others came. */
-      agreedBefore: async (roomId: string, extension: RoomExtension): Promise<{eventId: string; source: string; hash: string; isOwn: boolean; isLast: boolean} | null> => {
+       *  never looked at it. `isLast` if that's the code that they have now, and not one from before others came. */
+      agreedBefore: async (roomId: string, extension: RoomExtension): Promise<{eventId: string; source: string; hash: string; isLast: boolean} | null> => {
         const decision = lastDecision(roomId, extension)
         if (!decision || decision.carried!.eventId === extension.eventId || !mayRunHere(decision)) return null
         const hash = knownHash(decision)
         const source = hash && await codeOf(hash)
-        return source ? {eventId: decision.carried!.eventId, source, hash: hash!, isOwn: ownThere(roomId, {hash: hash!}) !== undefined, isLast: hash === decision.hash} : null
+        return source ? {eventId: decision.carried!.eventId, source, hash: hash!, isLast: hash === decision.hash} : null
       },
       /** Whether they said no to it, or had turned it off, in any version. */
       isRefused: (roomId: string, extension: Pick<RoomExtension, 'id'>): boolean => {
