@@ -23,7 +23,7 @@ The Content-Security-Policy lets achat's page reach only the Matrix server. It s
 
 The worker gets an address, and gives back a title, a description and a small picture that it has drawn anew. It ends after each link, and after 15 seconds at the latest. It reads at most 600 KB of a page and 5 MB of a picture. A picture that would unpack to more than 16 million pixels isn't opened, and only PNG, JPEG and WebP are, because those say how large they are. It reads HTML as text (`readPage.ts`), and nothing of it gets into achat as HTML. Addresses with a name and password, numbers instead of names, and names that are only for a home or a company are refused, also if a site leads there.
 
-**What this costs.** Code that runs in achat's page and means harm can start this worker, too, and have it ask for an address with something secret in it. Nobody would see that. Which code runs there is what protects against it: achat's own, and extensions that somebody has turned on after seeing their code. Those can read everything that achat can, and this is an easy way to pass it on.
+**What this costs.** The worker is one more way out for code that runs in achat's page: it can have it ask for an address with something secret in it. The page's own policy stays as it is. What runs there is achat's own code, and extensions that somebody has turned on after seeing their code.
 
 Two more limits:
 - **A name on the internet can lead into somebody's own network.** The worker can't tell, because browsers don't say which number a name stands for. Any page that one opens can try the same, and like there, the answer can be read only if the device in the network allows it.
