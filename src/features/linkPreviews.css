@@ -1,0 +1,10 @@
+/* Always as wide, so that the sender's words don't decide how wide the message gets. */
+.link-card { display: flex; width: 24rem; max-width: 100%; margin: .35rem 0; border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); font-size: .85rem; text-decoration: none; }
+.link-card-words { flex: 1; min-width: 0; display: grid; align-content: center; gap: .1rem; padding: .5rem .7rem; }
+.link-card-words > * { overflow-wrap: anywhere; }
+.link-card-words > b, .link-card-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.link-card-words > b { font-weight: 600; }
+/* All of it, however long: if the end was cut off, another site could pass for this one. */
+.link-card-words > small { color: var(--quiet); font-size: .75rem; }
+.link-card-picture { position: relative; flex: none; width: min(6rem, 30%); min-height: 5.5rem; background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.link-card-picture > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: picture-in .15s; }

@@ -5,7 +5,7 @@ import {eventsIn, plainText, press, sendInThread, until} from './fixture.mjs'
 
 export const everyFewHours = 'where a tap leads, and that a thread’s text doesn’t get into the room, has fast tests (tapped.test.tsx)'
 
-export const run = async ({page, context, browserName, app, alice, bob, roomId, signIn, step, shot}) => {
+export const run = async ({page, context, browserName, app, gate, alice, bob, roomId, signIn, step, shot}) => {
   const {room_id: id} = await alice.createRoom({name: 'Lake house', invite: [bob.getUserId()]})
   await bob.joinRoom(id)
   const {event_id: root} = await (await plainText(bob, id, 'who brings the boat?')).json()
@@ -67,6 +67,8 @@ export const run = async ({page, context, browserName, app, alice, bob, roomId, 
   step('“Reply” starts achat in the room, ready for typing an answer to that message')
 
   await page.setViewportSize({width: 1280, height: 800})
+  // If the server takes more than three seconds to say where the message is, achat opens the room, and on purpose without the cursor (tapped.test.tsx).
+  gate.isInTime = path => decodeURIComponent(path).endsWith(`/event/${answer}`)
   await replyTo({arrived: answer}, 'write', answer)
   await hasCursor(inThread)
   await isAt('thread', root)

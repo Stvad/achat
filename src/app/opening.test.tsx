@@ -613,6 +613,26 @@ describe('while somebody was away', () => {
     isOpen(true, '$new')
     expect(goTo).toHaveBeenCalledOnce()
   })
+  it('goes to the first one only once a thread has those in between, which can take longer than that moment', async () => {
+    await open()
+    await leave()
+    await comeBack()
+    ;[isBehind, missed] = [true, Promise.withResolvers()]
+    say('$third') // the newest are here first
+    await draw()
+    await pass(WAKE_MS)
+    await find('$third') // for whoever asks by now
+    ;[atBottom.current, above, search] = [false, -TOP_GAP_PX, Promise.withResolvers()]
+    messages = ['$old', '$first', '$second', '$third'].map(eventId => ({eventId, mine: false}) as Message)
+    isBehind = false
+    await act(async () => {
+      missed!.resolve(true)
+      missed = null
+    })
+    await draw()
+    await find('$first')
+    expect(opening).toMatchObject({unreadFrom: '$first', line: '$first'})
+  })
   it.each(['a room', 'a thread that had just fallen behind'])('looks again if it was hidden before anybody knew what was there: %s', async what => {
     say('$old')
     if (what === 'a room') await draw({isAway: true, isUnattended: true})

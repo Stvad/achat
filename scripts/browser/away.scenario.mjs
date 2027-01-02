@@ -1,6 +1,6 @@
 // Being away from a conversation and coming back: nothing is lost, and nothing moves. And one tab at a time has the login.
 import assert from 'node:assert/strict'
-import {assertStill, inConversation, inTens, openRoom, plainText, rowsInSight, until} from './fixture.mjs'
+import {assertStill, goOffline, goOnline, inConversation, inTens, openRoom, plainText, rowsInSight, until} from './fixture.mjs'
 
 export const run = async ({app, gate, context, page, alice, bob, roomId, signIn, unlock, step}) => {
   // Long enough for three pages of history: 20 from the first sync, then 40 at a time.
@@ -20,10 +20,10 @@ export const run = async ({app, gate, context, page, alice, bob, roomId, signIn,
   const say = (body, i) => (i % 5 ? plainText(bob, roomId, body) : bob.sendTextMessage(roomId, body))
   // Then miss more messages than one sync returns, which is 20.
   await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await context.setOffline(true)
+  await goOffline(context, gate)
   await inTens(29, i => say(`missed ${i + 1}.`, i))
   await bob.sendTextMessage(roomId, 'missed 30.')
-  await context.setOffline(false)
+  await goOnline(context, gate)
   await page.getByRole('link', {name: /Secret plans.*missed 30\./s}).click()
   const timeline = page.locator('.timeline')
   await timeline.getByText('missed 30.', {exact: true}).waitFor()
@@ -39,10 +39,10 @@ export const run = async ({app, gate, context, page, alice, bob, roomId, signIn,
     return missing.length === 0
   }, 3000).catch(() => assert.deepEqual(missing, [], 'no message may vanish after a gap'))
   // The same again without leaving the room, which had already reached its start.
-  await context.setOffline(true)
+  await goOffline(context, gate)
   await inTens(24, i => say(`missed ${i + 31}.`, i))
   await bob.sendTextMessage(roomId, 'missed 55.')
-  await context.setOffline(false)
+  await goOnline(context, gate)
   await timeline.getByText('missed 55.', {exact: true}).waitFor()
   await until('the second gap to fill', async () => {
     await timeline.evaluate(element => { element.scrollTop = 0 })
