@@ -151,6 +151,7 @@ it('tells for whoever reads in private only what they decide, and not what comes
   look()
   reading = true // what was read before that stays their own business
   look()
+  await pass(10_000)
   expect(told()).toEqual([])
   reading = false
   decide(GARDEN, {seeds: '$2', poll: '$3'})
@@ -199,18 +200,22 @@ it('corrects what another device tells that isn’t so any more, but not for eve
 
 it('asks once more right before it goes out, and goes on once that’s read', async () => {
   const {look} = start()
+  const asked: boolean[] = []
   decide(GARDEN, {seeds: '$1'})
   tell.mockImplementationOnce(async (_, __, may) => {
+    const before = may()
     room = {...calm, unreadInRoom: 1}
-    if (!may()) throw new Error('not any more')
+    asked.push(before, may())
+    throw new Error('not any more')
   })
   look()
-  await pass(MINUTE_MS)
+  await pass(5000)
+  expect(asked).toEqual([true, false])
   expect([told().length, toTell]).toEqual([1, [GARDEN]])
   tell.mockImplementationOnce(async () => { room = {...calm, unreadInRoom: 1} }) // it went out with something else, and without this
   room = calm
   look()
-  await pass(MINUTE_MS)
+  await pass()
   expect([told().length, toTell]).toEqual([2, [GARDEN]])
   room = calm
   look()
