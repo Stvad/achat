@@ -51,3 +51,11 @@ export const addressIn = (text: string): Address | null => {
     return null // broken percent-encoding
   }
 }
+
+/** No computer has a longer one. */
+const LONGEST_HOST = 253
+/** The one way to write it, whoever wrote it. Null for anything but an address of the web. */
+export const webAddress = (value: unknown): string | null => {
+  const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null
+  return url && ['http:', 'https:'].includes(url.protocol) && url.host.length <= LONGEST_HOST ? url.href : null
+}

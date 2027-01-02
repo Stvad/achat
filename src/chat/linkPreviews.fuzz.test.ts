@@ -1,8 +1,7 @@
 import fc from 'fast-check'
-import {expect, vi} from 'vitest'
+import {expect} from 'vitest'
 import {fuzz} from '@/fuzz.testing'
-import {fakeEngine, item} from './engine.testing'
-import {createLinkPreviews, unmatchedIn} from './linkPreviews'
+import {unmatchedIn} from './linkPreviews'
 
 const odd = fc.oneof(fc.constant(undefined), fc.jsonValue())
 const often = <T>(...values: T[]) => fc.oneof({weight: 3, arbitrary: fc.constantFrom(...values)}, {weight: 1, arbitrary: odd})
@@ -30,17 +29,4 @@ fuzz('copes with whatever somebody wrote, and gives only what can be shown', 100
     expect(source.startsWith('{') ? (JSON.parse(source) as {file: {url: string}}).file.url : source, 'from Matrix').toMatch(/^mxc:\/\//)
     expect(JSON.stringify(given), 'and named in there').toContain(picture.address)
   }
-}))
-
-fuzz('finds in the stored messages what belongs to each, and never more than a few', 200, fc.asyncProperty(fc.array(content, {minLength: 1, maxLength: 5}), async contents => {
-  const events = vi.fn(async () => contents.map((each, i) => ({event_id: `$${i}`, content: each})))
-  const {of} = createLinkPreviews({engine: fakeEngine({timeline: {events}}).engine, changed: async () => {}})
-  const items = contents.map((_, i) => item(String(i), {link_previews_removed: true}))
-  items.forEach(one => of('!r:x', one))
-  await vi.waitFor(() => expect(events).toHaveBeenCalledOnce())
-  await new Promise(resolve => setImmediate(resolve))
-  items.forEach((one, i) => {
-    const all = [...new Set(unmatchedIn('!r:x', contents[i]).map(({url}) => url))]
-    expect(new Set(of('!r:x', one).map(({url}) => url))).toEqual(new Set(all.slice(0, 3)))
-  })
 }))

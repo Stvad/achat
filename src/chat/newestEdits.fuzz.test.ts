@@ -306,6 +306,15 @@ it('looks as it will once it’s sent, and the same object stays as long as noth
   expect(first()).toBe(before)
 })
 
+it('shows no preview of a link that the edit may have taken out', async () => {
+  const {first, set, change} = await setUp()
+  set(0, {...own('A'), bundled_link_previews: [{url: 'https://example.org/', title: 'A post', description: null, image: null}] as unknown as TimelineItemView['bundled_link_previews']})
+  await tick()
+  expect(first().linkPreviews).toHaveLength(1)
+  await change('no link')
+  expect(first()).toMatchObject({body: 'no link', linkPreviews: []})
+})
+
 it('says for a moment longer what was typed, because the engine does so only after the server has it', async () => {
   const {first, change, server, set} = await setUp()
   await change('B')

@@ -16,6 +16,7 @@ const preview = (over: Partial<LinkPreview> = {}): LinkPreview => ({url: 'https:
 
 let page: HTMLElement
 let root: Root
+let isNear: boolean
 const load = vi.fn(async (): Promise<Blob | null> => new Blob(['x']))
 const show = (...linkPreviews: LinkPreview[]) => act(async () => root.render(
   <AppProvider chat={standIn({attachments: {preview: load}})} runtime={runtime}><Cards message={{linkPreviews} as unknown as Message} /></AppProvider>))
@@ -23,9 +24,10 @@ const card = () => page.querySelector('a')!
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  isNear = true
   vi.stubGlobal('IntersectionObserver', class {
     constructor(private report: (entries: {isIntersecting: boolean}[]) => void) {}
-    observe() { this.report([{isIntersecting: true}]) }
+    observe() { this.report([{isIntersecting: isNear}]) }
     disconnect() {}
   })
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x')
@@ -60,6 +62,12 @@ it('has a place for the picture before it’s there, and keeps it if there’s n
   expect([!!place(), page.querySelector('img')]).toEqual([true, null])
   await show(preview())
   expect(place()).toBeNull()
+})
+
+it('loads no picture far from what’s on the screen', async () => {
+  isNear = false
+  await show(preview({picture: PICTURE}))
+  expect(load).not.toHaveBeenCalled()
 })
 
 it('shows one card for each, and nothing for most messages', async () => {

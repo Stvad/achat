@@ -36,3 +36,17 @@ it('shows those that arrive, also from a bridge, and loads their encrypted pictu
   await say(`* ${URL} changed too`, {'m.new_content': {msgtype: 'm.text', body: `${URL} changed too`, 'm.url_previews': [{'matrix:matched_url': URL, 'og:title': 'Another'}]}, 'm.relates_to': {rel_type: 'm.replace', event_id: ids[0]}})
   await soon(() => expect([previewsOf('changed'), previewsOf(`${URL} changed too`)?.map(({title}) => title)]).toEqual([[], ['Another']]))
 })
+
+it('shows none beside a message that can’t be decrypted, where the server could have put them', async () => {
+  const {bob, newRoom, open} = await people()
+  const {id: room, say} = await newRoom('Links')
+  const {chat, unlock, untilItHas, untilBobKnowsIt} = await open()
+  await untilItHas(room)
+  await unlock()
+  await untilBobKnowsIt()
+  const locked = {algorithm: 'm.megolm.v1.aes-sha2', ciphertext: 'AwgAEnAB', session_id: 'nobody has it', sender_key: 'k', device_id: 'D', body: URL, 'm.url_previews': [{...about, 'matrix:matched_url': URL}]}
+  const sent = await fetch(`${bob.baseUrl}/_matrix/client/v3/rooms/${encodeURIComponent(room)}/send/m.room.encrypted/locked`, {method: 'PUT', headers: {Authorization: `Bearer ${bob.getAccessToken()}`}, body: JSON.stringify(locked)})
+  expect(sent.ok).toBe(true)
+  await say(URL, {'m.url_previews': [{...about, 'matrix:matched_url': URL}]})
+  await soon(() => expect(chat.messages(room).map(({kind, linkPreviews}) => [kind, linkPreviews.length])).toEqual([['undecryptable', 0], ['m.text', 1]]))
+})

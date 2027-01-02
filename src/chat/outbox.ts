@@ -43,7 +43,7 @@ export const createOutbox = (core: ChatCore, {itemsIn, read, edits}: {
     failed: roomId => [...itemsIn(roomId).filter(item => didFail(item) || (isHeldBack(item) && isClosed(core, roomId))).flatMap(item => {
       const own = read(roomId, item)
       return own ? [alone(own)] : []
-    }), ...edits.refusedIn(roomId).map(({message, text}): Message => ({...message, linked: [], body: text.body, status: 'failed', notSentBecause: 'The server refused it', isChanging: false}))],
+    }), ...edits.refusedIn(roomId).map(({message, text}): Message => ({...message, linked: [], linkPreviews: [], body: text.body, status: 'failed', notSentBecause: 'The server refused it', isChanging: false}))],
     refusedText: message => edits.refusedOf(message)?.text ?? null,
     isHeldUp: roomId => {
       const items = itemsIn(roomId)

@@ -65,6 +65,14 @@ it('tells nothing of an address that the sender hid', () => {
   expect(start().of(withPreviews(previews, html(shown)))).toHaveLength(2)
 })
 
+it.each(['unable_to_decrypt', 'redacted', 'sticker'])('has none for what has no words (%s)', async kind => {
+  const {of, asked} = start()
+  expect(of(withPreviews([read()], {content: {kind}}))).toEqual([])
+  expect(of(leftOut({content: {kind}}))).toEqual([])
+  await moment()
+  expect(asked).not.toHaveBeenCalled()
+})
+
 // Bridges don't say which address in the text it's about, and then the engine says only that there's nothing to show.
 const fromBridge = (over: object = {}) => ({'og:url': 'https://example.org/post', 'og:title': 'A post', 'og:description': 'About it', ...over})
 const event = (previews: unknown, over: object = {}) => ({event_id: '$m', type: 'm.room.message', content: {msgtype: 'm.text', body: 'look', 'com.beeper.linkpreviews': previews}, ...over})
@@ -121,29 +129,32 @@ it('leaves out one that names an address, which the engine didn’t find in the 
   expect(await found([fromBridge({matched_url: ''})])).toHaveLength(1)
 })
 
-it('looks again only for another message', async () => {
+it('looks again only for a message that wasn’t stored yet', async () => {
   const {of, asked, changed} = start()
   stored = [event([])]
-  const one = leftOut()
-  of(one)
+  of(leftOut())
+  of(leftOut({event_id: '$later'}))
   await moment()
-  of(one)
+  expect(changed).not.toHaveBeenCalled()
+  of(leftOut()) // as after a reaction to it: then it's another object
   await moment()
   expect(asked).toHaveBeenCalledOnce()
-  expect(changed).not.toHaveBeenCalled()
   stored = [event([]), event([fromBridge()], {event_id: '$later'})]
   const later = leftOut({event_id: '$later'})
   of(later)
   await moment()
-  expect([of(one).length, of(later).length]).toEqual([0, 1])
-  expect(changed).toHaveBeenCalledOnce()
-  of(leftOut())
-  await moment()
-  expect(asked).toHaveBeenCalledTimes(3)
-  expect(changed, 'nothing is new').toHaveBeenCalledOnce()
-  of(leftOut({event_id: '$later'})) // as after a reaction to it
-  await moment()
-  expect(asked).toHaveBeenCalledTimes(3)
+  expect([asked.mock.calls.length, changed.mock.calls.length, of(later).length]).toEqual([2, 1, 1])
+})
+
+it('doesn’t ask again at each look for a message that isn’t stored', async () => {
+  const {of, asked} = start()
+  stored = []
+  const one = leftOut()
+  for (let i = 0; i < 3; i++) {
+    of(one)
+    await moment()
+  }
+  expect(asked).toHaveBeenCalledOnce()
 })
 
 it('doesn’t look for the previews of an edit, which the stored message doesn’t have', async () => {

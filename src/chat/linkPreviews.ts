@@ -1,6 +1,7 @@
 import type {TimelineItemView, UrlPreviewView} from '@/engine/generated/protocol'
 import {isFileAddress} from '../../shared/codeFile'
-import {isEncryptedSource, toAttachment} from './attachments'
+import {webAddress} from './address'
+import {isEncryptedSource} from './attachments'
 import type {ChatCore} from './core'
 import {addressOf, type QuotedPicture} from './quotedPictures'
 import {fieldsOf} from './raw'
@@ -20,17 +21,11 @@ export interface LinkPreview {
 
 const MOST = 3
 const [LONGEST_TITLE, LONGEST_DESCRIPTION] = [150, 300]
-/** No computer has a longer one. */
-const LONGEST_HOST = 253
 
-const webAddress = (value: unknown): string | null => {
-  const url = typeof value === 'string' && URL.canParse(value) ? new URL(value) : null
-  return url && ['http:', 'https:'].includes(url.protocol) && url.host.length <= LONGEST_HOST ? url.href : null
-}
 const words = (value: unknown, longest: number): string => cutShort((typeof value === 'string' && plainLine(value)) || '', longest)
 
 const toPicture = (roomId: string, source: string): QuotedPicture =>
-  ({kind: 'm.image', roomId, address: addressOf(source), content: {source}, attachment: toAttachment({kind: 'image'} as TimelineItemView['content'])})
+  ({kind: 'm.image', roomId, address: addressOf(source), content: {source}, attachment: null})
 
 /** Null if there would be nothing to see but the address. `source` is as the engine has it for files. */
 const toPreview = (roomId: string, given: {url: unknown; title: unknown; description: unknown; source: string | null}): LinkPreview | null => {
@@ -48,11 +43,8 @@ const sourceIn = (file: unknown, address: unknown): string | null => {
   return isFileAddress(address) ? address : null
 }
 
-/**
- * Those in a message's content that don't say which address in the text they're about, as the bridge to Messenger sends them. By the standard
- * (MSC4095) they don't count, so that nothing leads anywhere that the text doesn't. achat shows where each leads instead. Those that do say
- * it, the engine has read, or refused because the text doesn't have it.
- */
+/** Those that don't name an address in the text, as the bridge to Messenger sends them. The standard (MSC4095) has them left out, and achat shows
+ *  them, because the card says where each leads. Those that do name one are the engine's to judge: it knows whether the text has it. */
 export const unmatchedIn = (roomId: string, content: unknown): LinkPreview[] => {
   const {'m.url_previews': standard, 'com.beeper.linkpreviews': older} = fieldsOf(content)
   const given = standard ?? older
@@ -70,8 +62,9 @@ const NEARBY = 500
 
 /** The previews that came with messages (docs/architecture.md). achat asks nobody for any. */
 export const createLinkPreviews = ({engine, changed}: Pick<ChatCore, 'engine' | 'changed'>) => {
-  /** Those the engine doesn't tell of, by the message. */
+  /** Those the engine doesn't tell of, by the message. Empty for one that turned out to have none. */
   const unmatched = new Map<string, readonly LinkPreview[]>()
+  /** One that isn't stored yet is looked for again once it changes. */
   const lookedFor = new WeakSet<TimelineItemView>()
   /** The rooms in which a look is about to begin. */
   const isNext = new Set<string>()
@@ -80,12 +73,14 @@ export const createLinkPreviews = ({engine, changed}: Pick<ChatCore, 'engine' | 
     await Promise.resolve() // all that are listed together have been asked for by then
     isNext.delete(roomId)
     const events = (await engine.rpc.timeline.events({room_id: roomId, event_type: 'm.room.message', limit: NEARBY})).map(fieldsOf)
-    const news = events.flatMap(({event_id: id, content}) => {
-      const previews = typeof id === 'string' && !unmatched.has(id) ? unmatchedIn(roomId, content) : NONE
-      return previews.length ? [[id as string, previews] as const] : []
-    })
-    for (const [id, previews] of news) unmatched.set(id, previews)
-    if (news.length) void changed(roomId)
+    let isNews = false
+    for (const {event_id: id, content} of events) {
+      if (typeof id !== 'string' || unmatched.has(id)) continue
+      const previews = unmatchedIn(roomId, content)
+      unmatched.set(id, previews)
+      isNews ||= previews.length > 0
+    }
+    if (isNews) void changed(roomId)
   }
 
   /** The engine says only that there's a list with nothing in it to show. That can also be an empty one: its sender wants no previews. */
@@ -106,11 +101,11 @@ export const createLinkPreviews = ({engine, changed}: Pick<ChatCore, 'engine' | 
 
   return {
     of: (roomId: string, item: TimelineItemView): readonly LinkPreview[] => {
+      if (!('html' in item.content)) return NONE // what stands beside something encrypted isn't by its sender
       const read = item.bundled_link_previews.flatMap(each => ofEngine(roomId, each) ?? [])
       const all = read.length ? read : unmatchedOf(roomId, item)
       if (!all.length) return NONE
-      const {html} = item.content as {html?: unknown}
-      const isHiding = typeof html === 'string' && html.includes('data-mx-spoiler')
+      const isHiding = !!item.content.html?.includes('data-mx-spoiler')
       const shown = isHiding ? all.filter(({url}) => linksShownIn(item).has(url)) : all
       return [...new Map(shown.map(each => [each.url, each])).values()].slice(0, MOST)
     },
