@@ -35,7 +35,7 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Look at this version of “X” | Says neither that you have one, nor that it’s different code | Card: X. You have another version. [See what changed] | 4 |
 | You have this version. [Your extensions] / [Its extensions] | “Its” refers to nothing | You have this version. [Open] | 4 |
 | You have this version. It’s off. | Fine | You have this version. It’s off. [Open] | 4 |
-| You have this version, but it doesn’t work. | Sounds final | You have this version, but it isn’t working. [Open] |  |
+| You have this version, but it doesn’t work. | Sounds final | You have this version, but it isn’t working. [Take a look] |  |
 | You have this version, with your own changes. [Look at this one] | “This one” could be either | You have this version, with your own changes. [Compare] | 4 |
 | You have a newer version. [Look at this one] | Newer only by the server’s clock | You have another version. [Compare] | 4 |
 | Back to the one you had before | Which one? | Go back to the version from 29 December |  |
@@ -125,7 +125,10 @@ X and Y stand for names, square brackets for buttons, and round ones for when so
 | Like the one you have, it can do everything that you can do in achat. Only take it from someone you’d trust with all of your chats, and with your name. |  | Like the version you have, it can do anything you can do in achat. Only take it from someone you’d trust with all of your chats, and with your name. |  |
 | Use this one |  | Use this version |  |
 | (The chats that have it) | Nothing says today that they keep the old version | This updates yours, wherever you have it. Share it with these chats too? Each person there decides. / [✓] Garden club: has the version you have now / [ ] Balcony: has another version, from Tom. You haven’t said yes to that one. [Take a look] | 4 |
-| (What one press does) |  | The code is sent to these chats in your name. People who update without asking get it before they’ve seen it. Check it for private things first. | 4 |
+| (What one press does) |  | The code goes out in your name to each chat you tick. People who update without asking get it before they’ve seen it. Check it for private things first. | 4 |
+| (A chat whose one you haven’t decided about) |  | For you, the one in Balcony is on right away. | 4 |
+| (A chat that can’t be asked) |  | achat couldn’t find out what Pond has, so it won’t get this version. [Try again] | 4 |
+| (Another name for yours) |  | With another name it’s another extension. Garden club keeps “X”. | 4 |
 | (A place where you may not) |  | You can’t change extensions in Street party. There, the new one is only for you. [Send a copy there] | 4 |
 | (One of them failed) |  | Garden club has it. Balcony couldn’t be updated. [Try Balcony again] | 4 |
 | (Hardly anything of yours is left) |  | This looks like a different extension with the same name. | 4 |

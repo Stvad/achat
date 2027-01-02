@@ -15,10 +15,12 @@ export type Card =
   | {kind: 'there'; roomId: string}
   | {kind: 'another'; isOlder: boolean}
   | {kind: 'same'; place: Place; is: 'on' | 'off' | 'not working'}
-const NOT_WORKING: readonly StateOfOne['kind'][] = ['slow', 'broken', 'failed']
+const NOT_WORKING: readonly StateOfOne['kind'][] = ['slow', 'broken', 'failed', 'missing', 'lost']
+/** Whether they have one that's on, and nobody knows its name yet. */
+export const hasNameless = (own: Extensions['own']): boolean => own.ofRooms.on().some(({roomId, id}) => own.nameOf(own.whole().find(each => each.id === own.ofRooms.idOf(roomId, {id}))!) === '')
 
 /** `places` are all that they have with this name (`placesIn`). `isSame` says whether the code of one is this, and null if that can't be told, such as while it isn't on this device.
- *  `isNameless` if they have one that's on, and nobody knows its name yet. `rooms` are chats with one of this name. */
+ *  `isNameless` is `hasNameless`. `rooms` are chats with one of this name. */
 export const cardOf = (places: readonly Place[], {senderId, mine, sentAt, edited}: Pick<Message, 'senderId' | 'mine' | 'sentAt' | 'edited'>, {isSame, stateOf, fromOf, isNameless, rooms}: {
   isSame: (place: Place) => boolean | null
   stateOf: (place: Place) => StateOfOne['kind']

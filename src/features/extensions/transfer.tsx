@@ -19,19 +19,22 @@ export const useTransfer = () => {
   const [underWay, setUnderWay] = useState<UnderWay | null>(null)
   const over = useRef<AbortController | null>(null)
   const isGone = useRef(false)
+  const goesOn = useRef(false)
   const callOff = () => over.current?.abort(new CalledOff())
   useEffect(() => {
     isGone.current = false
     return () => {
       isGone.current = true
-      callOff()
+      if (!goesOn.current) callOff()
     }
   }, [])
   return {
     underWay, callOff,
-    follow: async <T,>(act: (following: Required<Following>) => Promise<T>): Promise<T> => {
+    /** With `isBegun` it's the rest of something that others can see already, so leaving the page doesn't end it. */
+    follow: async <T,>(act: (following: Required<Following>) => Promise<T>, isBegun = false): Promise<T> => {
       callOff()
-      if (isGone.current) throw new CalledOff()
+      if (isGone.current && !isBegun) throw new CalledOff()
+      goesOn.current = isBegun
       const now = over.current = new AbortController()
       const isCurrent = () => over.current === now
       const end = () => {

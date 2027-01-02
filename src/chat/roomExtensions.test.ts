@@ -821,6 +821,23 @@ it('sends no second message when trying again after the chat couldn’t be told 
   expect((await put()).eventId, 'the same code again, on purpose').toBe('$again')
 })
 
+it('sends it again when trying again if the first message was deleted, or had pictures that aren’t to go along any more', async () => {
+  const {extensions, fullState, sendEvent, sendRawEvent, eventSource} = start()
+  fullState.mockResolvedValue([pointer('a')])
+  const seen = await extensions.current(ROOM)
+  let nth = 0
+  sendRawEvent.mockImplementation(async () => `$sent${++nth}`)
+  sendEvent.mockRejectedValue(new Error('offline'))
+  const put = (pictures?: readonly Awaited<ReturnType<typeof pictureOf>>[]) => extensions.put(ROOM, {name: 'Links', source: 'x', pictures}, 'a', seen)
+  await expect(put([await pictureOf(new Uint8Array([1]))])).rejects.toThrow('offline')
+  await expect(put()).rejects.toThrow('offline')
+  expect(JSON.stringify(sendRawEvent.mock.calls.map(([sent]) => sent).at(-1))).not.toContain('pictures')
+  const usual = eventSource.getMockImplementation()!
+  eventSource.mockImplementation(async asked => (asked.event_id === '$sent2' ? {source: JSON.stringify({sender: '@ann:x', content: {}}), encrypted: false} : usual(asked)))
+  takesWhatIsSent({sendEvent, fullState})
+  expect((await put()).eventId).toBe('$sent3')
+})
+
 it.each([
   ['a level of its own', 50, {[TYPE]: 60}, false], ['that level reached', 60, {[TYPE]: 60}, true], ['none, so as for most settings', 0, {}, false],
   ['one for the name only', 0, {'m.room.name': 0, 'm.room.topic': 0, 'm.room.avatar': 0}, false], ['one that everybody has', 0, {[TYPE]: 0, 'm.room.name': 50}, true],

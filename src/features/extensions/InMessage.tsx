@@ -5,7 +5,7 @@ import type {ExtensionAbout, Message, RoomExtension} from '@/chat/api'
 import {extensionsIn, isSameCode, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {Back} from './Back'
-import {cardOf, placesIn, type Card} from './card'
+import {cardOf, hasNameless, placesIn, type Card} from './card'
 import {inTime} from './inTime'
 import {lookHref} from './Look'
 import {Pictures, useInMessagePictures} from './Pictures'
@@ -35,26 +35,28 @@ const useCard = ({name, isSame, inChat}: Brought, message: Message): Card | unde
   return cardOf(places, message, {
     rooms, isSame: ({hash}) => isSame(hash, codes.get(hash) ?? null), fromOf: ({id}) => ofOne(id)?.from ?? null,
     stateOf: ({id, carried}) => (carried ? stateOfTheirs(own.ofRooms.state(carried.roomId, {...carried, addedBy: ''})) : own.state(id)).kind,
-    isNameless: own.ofRooms.on().some(({roomId, id}) => own.nameOf(ofOne(own.ofRooms.idOf(roomId, {id}))!) === ''),
+    isNameless: hasNameless(own),
   })
 }
 
 const IS = {on: '.', off: '. It’s off.', 'not working': ', but it isn’t working.'}
 /** The same for everybody, whoever sent it. `look` is where somebody reads it. */
-const Shown = ({brought, message, pictures, look}: {brought: Brought; message: Message; pictures: ReactNode; look: string | null}) => {
+const Shown = ({brought, message, message: {roomId, eventId}, pictures, look}: {brought: Brought; message: Message; pictures: ReactNode; look: string | null}) => {
   const {own} = useExtensions()
   const {nameOf} = useRoomNames()
   const card = useStill(useCard(brought, message))
   const says = (words: ReactNode, button: string, href = look) => <><span>{words}</span>{href !== null && <a className="chip" href={href}>{button}</a>}</>
+  /** Of one that they have, it's the page for all of their places, also where the chat has a page for this one. */
+  const update = eventId === null ? null : lookHref(roomId, eventId)
   const line = () => {
     switch (card?.kind) {
       case 'same': {
         const {carried, id} = card.place
         // What else going back ends, only their page says.
-        return <>{says(`You have this version${IS[card.is]}`, 'Open', carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN))}{!carried && !own.answers.rooms(id).length && <Back id={id} />}</>
+        return <>{says(`You have this version${IS[card.is]}`, card.is === 'not working' ? 'Take a look' : 'Open', carried ? panelHref(carried.roomId, PANEL) : screenHref(SCREEN))}{!carried && !own.answers.rooms(id).length && <Back id={id} />}</>
       }
-      case 'changed': return says('You have this version, with your own changes.', 'Compare')
-      case 'another': return says('You have another version.', card.isOlder ? 'Compare' : 'See what changed')
+      case 'changed': return says('You have this version, with your own changes.', 'Compare', update)
+      case 'another': return says('You have another version.', card.isOlder ? 'Compare' : 'See what changed', update)
       case 'there': return says(<>It’s in <Theirs text={nameOf(card.roomId)} />, but not on for you.</>, 'Take a look')
       case 'none': return says('You don’t have it.', 'Take a look')
       default: return says('achat can’t tell yet whether you have this.', 'Take a look')

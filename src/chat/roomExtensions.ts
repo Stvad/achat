@@ -380,8 +380,10 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
       const before = known.get(roomId)?.list.find(extension => extension.id === id)
       const isNew = !before
       const after = before && await look(roomId, before).then(({version}) => version, () => undefined) // deleted, or without its key
-      const which = JSON.stringify([roomId, id, before?.eventId, source])
-      if (!untold.has(which)) {
+      const which = JSON.stringify([roomId, id, before?.eventId, source, !!pictures?.length])
+      const sentBefore = untold.get(which)
+      // It can have been deleted since.
+      if (!sentBefore || !(await contentOf(engine, roomId, sentBefore.eventId))[FIELD]) {
         const contentWith = (code: InMessage) => ({
           msgtype: 'm.notice', [FIELD]: {id, ...code, ...(after && {after, afterId: before!.eventId})},
           body: bodyOf(name, isNew),

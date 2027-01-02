@@ -3,7 +3,7 @@ import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import {leaveScreen} from '@/app/leave'
 import {goInstead, roomHref, routeBefore, screenHref} from '@/app/route'
 import {dropSecondTap, useSettled} from '@/app/settled'
-import type {ChatApi, ExtensionPicture, Fetching, TrustIssue} from '@/chat/api'
+import type {ChatApi, ExtensionCode, ExtensionPicture, Fetching, Message, TrustIssue} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
 import {besidesQuotes, extensionsIn, readClaims} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
@@ -21,12 +21,22 @@ const HEAVIER: readonly (TrustIssue['level'] | undefined)[] = [undefined, 'sign'
 const worse = (one: TrustIssue | null, other: TrustIssue | null) => (HEAVIER.indexOf(other?.level) > HEAVIER.indexOf(one?.level) ? other : one)
 
 type Found = Omit<Proposal, 'from'> & {from: NonNullable<Proposal['from']>}
+/** In the line that achat writes into a chat, the code isn't among the words. */
+const inNotice = async ({roomExtensions}: ChatApi, message: Message, following: Fetching): Promise<Pick<ExtensionCode, 'source' | 'trustIssue' | 'pictures'> | null> => {
+  const {roomId, eventId, senderId: addedBy} = message
+  const id = await roomExtensions.putBy(message)
+  const code = id === null ? null : await roomExtensions.load(roomId, {id, eventId: eventId!, addedBy}, following)
+  if (code && code.writer.id !== addedBy) throw new Error('achat can’t tell any more what’s in this message, so it won’t show it.')
+  return code
+}
 const findIn = async (chat: ChatApi, roomId: string, eventId: string, following: Fetching): Promise<Found> => {
   const message = await chat.oneMessage(roomId, eventId)
   const {kind, body, caption, senderName, senderId, mine, sentAt, edited, trustIssue} = message
+  if (kind === 'undecryptable') throw new Error('achat can’t decrypt this message yet.')
+  const notice = kind === 'm.notice' ? await inNotice(chat, message, following) : null
   const words = (kind === 'm.file' ? caption : body) ?? ''
   const [inText, another] = extensionsIn(words)
-  const [code, pictures] = await Promise.all([
+  const [code, pictures] = notice ? [notice, notice.pictures ?? []] : await Promise.all([
     kind === 'm.file' && inText === undefined ? chat.extensionFiles.load(message, following) : inText !== undefined && another === undefined && kind !== 'm.file' ? {source: inText, trustIssue: null} : null,
     inTime(chat.extensionPictures.in(message), SOON_MS).catch((): readonly ExtensionPicture[] => []),
   ])
@@ -34,7 +44,7 @@ const findIn = async (chat: ChatApi, roomId: string, eventId: string, following:
   const {source} = code
   return {
     source, pictures, replacing: null, rooms: null, here: roomId,
-    from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue: worse(trustIssue, code.trustIssue), besides: besidesQuotes(words), original: source, sentAt, isMessageChanged: edited},
+    from: {name: senderName, id: senderId, mine, encrypted: chat.room(roomId)?.encrypted === true, trustIssue: worse(trustIssue, code.trustIssue), besides: notice ? null : besidesQuotes(words), original: source, sentAt, isMessageChanged: edited},
   }
 }
 

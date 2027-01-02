@@ -1,12 +1,12 @@
 import {useEffect, useMemo, useState, type MouseEvent, type ReactNode} from 'react'
 import {useExtensions, useStill} from '@/app/context'
-import {screenHref} from '@/app/route'
+import {hrefNow, screenHref} from '@/app/route'
 import {dropSecondTap} from '@/app/settled'
 import type {ExtensionPicture, OwnExtension, TrustIssue} from '@/chat/api'
 import {isSameName, readClaims} from '../../../shared/extension'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
-import {placesIn} from './card'
+import {hasNameless, placesIn} from './card'
 import {isMuchLeft} from './code'
 import {AskForWhom, type ForWhom} from './ForWhom'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
@@ -68,7 +68,8 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
   edit: (isBusy: boolean) => ReactNode
   back: (() => void) | null
   onChange: (change: Pick<Proposal, 'forWhom' | 'rooms'>) => void
-  onAdded: (id: string, event: MouseEvent) => void
+  /** Without the press if they've gone elsewhere meanwhile. */
+  onAdded: (id: string, event: MouseEvent | null) => void
   onShared: () => void
 }) => {
   const {own} = useExtensions()
@@ -92,10 +93,11 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
   }, [isBusy, hasFailed])
   const add = (event: MouseEvent) => {
     dropSecondTap(event)
+    const here = hrefNow()
     void attempt(async () => {
       const id = mine?.id ?? newId
       await own.put({name, source, rooms, from: whose, ...(brought.length && {pictures: brought})}, id, mine)
-      onAdded(id, event)
+      onAdded(id, hrefNow() === here ? event : null)
     })
   }
   return (
@@ -113,7 +115,7 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
         </div>
       </>}>
         <Heading isNext>{onlyIn === undefined ? <>Add “<Theirs text={name} />”?</> : <>Use “<Theirs text={name} />” in more chats?</>}</Heading>
-        {onlyIn === undefined && <p>You don’t have this yet. Nothing runs until you add it.</p>}
+        {onlyIn === undefined && <p>{hasNameless(own) ? 'achat can’t tell yet whether you have this.' : 'You don’t have this yet.'} Nothing runs until you add it.</p>}
         {description ? <Claim title="What the author says">{description}</Claim> : <p className="quiet">The author hasn’t said what it does.</p>}
         <Pictures pictures={pictures} />
         <Whose from={whose} />
@@ -134,7 +136,7 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
 }
 
 /** What somebody reads before they say yes to code: the page for adding one, or for updating the one that they have with its name. `isSent` if it's as it came in a message. */
-export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange, onDone, onShared}: {
+export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange, onKept = () => {}, onDone, onShared}: {
   name: string
   proposal: Proposal
   isSent: boolean
@@ -143,6 +145,8 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
   back: (() => void) | null
   onLeave: (event: MouseEvent) => void
   onChange: (proposal: Proposal) => void
+  /** They have it from now on, though the page stays, because some chats didn't get it. */
+  onKept?: () => void
   /** Without the press if they've gone elsewhere meanwhile. */
   onDone: (id: string, event: MouseEvent | null, isNew: boolean) => void
   /** It's in a chat now, and achat leads there. */
@@ -193,6 +197,6 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
   if (isWaiting && !held) return <p key="waiting" className="quiet" role="status">One moment…</p>
   const parts: Parts = {name, proposal, whose, from, pictures, brought, warnings, isSent, hold, onLeave}
   const edit = (isBusy: boolean) => isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={onEdit}>Edit the code</button></div>
-  return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true}} besides={isSent ? from?.besides : null} edit={edit(false)} back={back} onDone={(id, event) => onDone(id, event, false)} />
+  return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true}} besides={isSent ? from?.besides : null} edit={edit} back={back} onKept={onKept} onDone={(id, event) => onDone(id, event, false)} />
     : <Add key="add" {...parts} mine={mine} edit={edit} back={back} onChange={change => onChange({...proposal, ...change})} onAdded={(id, event) => onDone(id, event, true)} onShared={onShared} />
 }

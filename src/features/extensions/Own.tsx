@@ -217,7 +217,7 @@ interface Unsent extends Proposal {
 const isWritten = ({source, replacing, rooms}: Partial<Unsent>) =>
   typeof source === 'string' && source.trim() !== '' && (replacing === null || typeof replacing === 'string') && (rooms === null || Array.isArray(rooms))
 
-const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onDone: (added: string | null) => void}) => {
+const Add = ({unsent, onChange, onKept, onDone}: {unsent: Unsent; onChange: (unsent: Unsent) => void; onKept: () => void; onDone: (added: string | null) => void}) => {
   const {source, replacing} = unsent
   const {name} = useMemo(() => readClaims(source), [source])
   /** What somebody sent begins with what it is. Its code is for reading, and only who wants to change it gets a text box. */
@@ -247,7 +247,7 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
     if (screen === LOOK) leaveTo(hrefBefore())
     else leaveScreen(event.detail === 0)
   }
-  if (looking) return <Review name={name!} proposal={unsent} isSent={isSent} onEdit={change} back={isSent ? null : () => setLooking(false)} onLeave={cancel} onChange={onChange} onDone={onDone} onShared={() => onDone(null)} />
+  if (looking) return <Review name={name!} proposal={unsent} isSent={isSent} onEdit={change} back={isSent ? null : () => setLooking(false)} onLeave={cancel} onChange={onChange} onKept={onKept} onDone={onDone} onShared={() => onDone(null)} />
   return (
     <section key="write">
       <Heading isNext>{replacing || unsent.from ? 'Edit the code' : 'Add an extension'}</Heading>
@@ -401,17 +401,26 @@ export const OwnExtensions = () => {
   /** Counts, because each starts anew, with nothing of the one before. */
   const [nth, setNth] = useState(0)
   const ask = useAsk()
+  /** What they have by now, though its page is still there. */
+  const [inUse, setInUse] = useState<Unsent | null>(null)
   const begin = async (started: Unsent) => {
     if (unsent === undefined) return
-    if (unsent && isNowhereElse(unsent) && !(await ask({title: 'Start over with other code?', about: [whatWaits(unsent)], yes: 'Start over', isForGood: true}))) return
+    if (unsent && unsent !== inUse && isNowhereElse(unsent) && !(await ask({title: 'Start over with other code?', about: [whatWaits(unsent)], yes: 'Start over', isForGood: true}))) return
     setNext(null)
     setNth(nth + 1)
     setUnsent(started)
   }
-  const add = unsent && <Add key={`adding ${nth}`} unsent={unsent} onChange={setUnsent} onDone={added => {
-    setNext({added})
+  /** Or it's another one that came meanwhile. */
+  const isWhatWaits = () => {
     const kept = unsentCode(drafts).now(PLACE)
-    if (kept === undefined || kept === unsent || JSON.stringify(kept) === JSON.stringify(unsent)) setUnsent(null) // or it's another one that came meanwhile
+    return kept === undefined || kept === unsent || JSON.stringify(kept) === JSON.stringify(unsent)
+  }
+  const add = unsent && <Add key={`adding ${nth}`} unsent={unsent} onChange={setUnsent} onKept={() => {
+    setInUse(unsent)
+    if (isWhatWaits()) unsentCode(drafts).save(PLACE, null)
+  }} onDone={added => {
+    setNext({added})
+    if (isWhatWaits()) setUnsent(null)
   }} />
   return (
     <div className="extensions" {...useSettled<HTMLDivElement>()}>

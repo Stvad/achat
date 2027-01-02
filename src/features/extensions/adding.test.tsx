@@ -67,8 +67,11 @@ const open = async () => {
 /** Everything behind the lines of those that they have. */
 const unfold = async () => {
   const lines = () => page.querySelector<HTMLButtonElement>('.extension-line[aria-expanded=false]')
-  if (lines()) await clock.pass(1000)
-  for (let line = lines(); line; line = lines()) await act(async () => line!.click())
+  // Each time, because what comes meanwhile keeps the page from taking a press for a moment.
+  for (let line = lines(); line; line = lines()) {
+    await clock.pass(1000)
+    await act(async () => line!.click())
+  }
 }
 const openSent = async (here?: string) => {
   fillIn(makeChat(), extensions.own.list(), {source: CODE, from: FROM, here})

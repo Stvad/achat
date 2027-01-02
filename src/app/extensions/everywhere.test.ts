@@ -164,6 +164,46 @@ describe('a version that they’ve sent to chats themselves', () => {
     expect([page.runs(ROOM), kind(page, ROOM, 2)]).toEqual([[SECOND], 'own'])
   })
 
+  const update = (page: Page, posted: readonly ReturnType<typeof sent>[] = []) => page.own.putInAll({name: 'Poll', source: SECOND, from: null, posted})
+  it('takes the place of the chats’ also if nobody can say what they have', async () => {
+    const {device} = await inBoth()
+    account.close()
+    const page = await device.open()
+    account.server.online = false
+    page.extensions.turnOff(OTHER, inRoom(OTHER))
+    await update(page)
+    expect([page.runs(ROOM), page.runs(OTHER)]).toEqual([[SECOND], []])
+  })
+
+  it('isn’t theirs if they say no while achat asks what the chats have', async () => {
+    const {page} = await inBoth()
+    vi.spyOn(account.chat.roomExtensions, 'look').mockImplementationOnce(async () => {
+      page.extensions.turnOff(ROOM, inRoom(ROOM))
+      throw new Error('not there')
+    })
+    await expect(update(page)).rejects.toThrow('changed while you were looking')
+    expect([page.runs(ROOM), page.runs(OTHER)]).toEqual([[], [FIRST]])
+  })
+
+  it('says so where there’s nothing that it could update', async () => {
+    const {page} = await inBoth()
+    for (const roomId of [ROOM, OTHER]) account.server.carried.set(roomId, [])
+    await enter(page, ROOM, OTHER)
+    await expect(update(page)).rejects.toThrow('That updated nothing')
+  })
+
+  it('can be tried before it’s sent, which keeps nothing', async () => {
+    const {page} = await inBoth()
+    const before = JSON.stringify(page.own.whole())
+    const chats = (n: number) => Array.from({length: n}, (_, i) => ({roomId: `!${i}:x`, id: 'x'}))
+    const one = {name: 'Poll', source: SECOND, from: null}
+    await page.own.mayAdd(one, [{roomId: ROOM, id: 'x'}])
+    expect([JSON.stringify(page.own.whole()), page.own.hasCode(page.own.whole()[0].hash)]).toEqual([before, true])
+    await expect(page.own.mayAdd(one, chats(200))).rejects.toThrow('You have too many extensions')
+    vi.stubGlobal('caches', {open: async () => { throw new Error('This device is full.') }})
+    await expect(page.own.mayAdd(one, [])).rejects.toThrow('This device is full.')
+  })
+
   it('asks as always where only another one works, or theirs works only elsewhere', async () => {
     const page = await account.createDevice().open()
     await page.own.put({...own(FIRST.replace('Poll', 'Other')), name: 'Other'}, 'other')

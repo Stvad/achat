@@ -3,10 +3,11 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider} from '@/app/context'
-import {screensFacet} from '@/app/extensionPoints'
+import {messageExtrasFacet, screensFacet} from '@/app/extensionPoints'
 import {keepCodeHere} from '@/app/extensions/cache.testing'
 import {createExtensions} from '@/app/extensions/running'
-import {roomHref, screenHref, useRoute} from '@/app/route'
+import {panelHref, roomHref, screenHref, useRoute} from '@/app/route'
+import {ScreenView} from '@/app/ScreenView'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
 import type {Following, Message, RoomExtension} from '@/chat/api'
@@ -39,6 +40,11 @@ let has: Map<string, readonly RoomExtension[]>
 let messages: Map<string, {source: string; by: string}>
 let closed: readonly string[]
 let unreachable: readonly string[]
+/** Chats that say what they have, but not what's in it. */
+let unreadable: readonly string[]
+let plain: readonly string[]
+/** Tells the page that something changed. */
+let tell: () => Promise<void>
 /** What a chat waits for before it answers. */
 let answering: Promise<void>
 let message: Message
@@ -75,6 +81,7 @@ const put = vi.fn(async (roomId: string, {source}: {source: string}, id: string 
 })
 const about = async (roomId: string, {eventId}: RoomExtension) => {
   need(roomId)
+  if (unreadable.includes(roomId)) throw new Error('achat can’t read its code.')
   const {source, by} = messages.get(eventId)!
   return {source, name: readClaims(source).name, hash: await hashOf(source), size: source.length, version: `v${eventId}`, writtenBy: by === '@me:x' ? 'Me' : 'Tom', writer: {id: by, mine: by === '@me:x'}, encrypted: true, after: null, afterId: null, trustIssue: null}
 }
@@ -84,13 +91,21 @@ const current = async (roomId: string) => {
   return has.get(roomId) ?? []
 }
 const copy = vi.fn(async (pictures: readonly object[]) => pictures)
-const makeChat = () => standIn({
-  rooms: () => Object.entries(NAMES).map(([id, name]) => ({id, name, encrypted: true, invited: false, lastActivity: 1})), room: (id: string) => (NAMES[id] ? {id, name: NAMES[id], encrypted: true} : null),
+const makeChat = () => {
+  const [listeners, version] = [new Set<() => void>(), {now: 0}]
+  tell = () => act(async () => {
+    version.now++
+    listeners.forEach(listener => listener())
+  })
+  return standIn({
+  subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)), version: () => version.now,
+  rooms: () => Object.entries(NAMES).map(([id, name]) => ({id, name, encrypted: true, invited: false, lastActivity: 1})), room: (id: string) => (NAMES[id] ? {id, name: NAMES[id], encrypted: !plain.includes(id)} : null),
   oneMessage: async () => message, ownExtensions: {list: () => null}, drafts: createDevice().reopen(),
   identities: {of: () => ({trust: 'verified', unconfirmed: []}), look: async () => ({trust: 'verified', unconfirmed: []})},
   extensionPictures: {in: async () => seeds, copy},
-  roomExtensions: {put, current, ask: current, look: about, load: about, isLost: async () => false, list: (roomId: string) => has.get(roomId) ?? [], mayChange: async (roomId: string) => !closed.includes(roomId)},
-} as never)
+  roomExtensions: {put, current, ask: current, look: about, load: about, isLost: async () => false, list: (roomId: string) => has.get(roomId) ?? [], mayChange: async (roomId: string) => !closed.includes(roomId), putBy: async () => 'seeds'},
+  } as never)
+}
 const FROM = {id: '@claude:x', name: 'Claude', isChanged: false, isSure: true, sentAt: 1}
 /** The chat has it, and it's on for the person there. */
 const sharedWith = async (roomId: string, source = OLD, by?: string) => {
@@ -99,9 +114,10 @@ const sharedWith = async (roomId: string, source = OLD, by?: string) => {
   if (source === OLD) await extensions.own.ofRooms.turnOn(roomId, sent, source, {from: FROM, version: `v${sent.eventId}`})
   return sent
 }
-const open = async (source = NEW) => {
-  message = {id: '1', eventId: '$m', roomId: WORKSHOP, kind: 'm.text', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 2, edited: false, body: `\`\`\`\n${source}\`\`\``} as Message
-  location.hash = lookHref(WORKSHOP, '$m')
+const open = async (source = NEW, over: Partial<Message> = {}) => {
+  message = {id: '1', eventId: '$m', roomId: WORKSHOP, kind: 'm.text', senderId: '@claude:x', senderName: 'Claude', mine: false, trustIssue: null, sentAt: 2, edited: false, body: `\`\`\`\n${source}\`\`\``, ...over} as Message
+  location.hash = lookHref(message.roomId, message.eventId!)
+  await act(async () => root.render(null)) // or the page from before would still be there
   const chat = makeChat()
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Page /></AppProvider>))
   await until(() => expect(page.textContent).not.toMatch(/^$|Loading…|One moment…|Checking which/))
@@ -123,7 +139,7 @@ beforeEach(() => {
   put.mockClear()
   copy.mockClear()
   answering = Promise.resolve()
-  ;[has, messages, closed, unreachable, seeds, nth] = [new Map(), new Map(), [], [], [], 0]
+  ;[has, messages, closed, unreachable, unreadable, plain, seeds, nth] = [new Map(), new Map(), [], [], [], [], [], 0]
   extensions = createExtensions({runtime, userId: '@me:x', safe: false, load: async () => ({default: ({textLinksFacet}) => textLinksFacet.of({id: 'seeds', find: () => []})})})
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
@@ -146,7 +162,7 @@ it('updates theirs, and the chats with the version that they have, with one pres
   await open()
   expect(page.textContent).toContain('This updates yours, wherever you have it. Share it with these chats too? Each person there decides.')
   expect(ticked()).toEqual([['Garden clubHas the version you have now.', true], ['PondHas the version you have now.', true], ['BalconyHas another version, from Tom. You haven’t said yes to that one.', false]])
-  expect(page.textContent).toContain('The code is sent to the chats you tick in your name.')
+  expect(page.textContent).toContain('The code goes out in your name to each chat you tick.')
   const yes = vi.spyOn(extensions.own, 'put')
   await press('Update')
   await until(() => expect(location.hash).toBe(roomHref(WORKSHOP)))
@@ -214,7 +230,7 @@ it('says which chat couldn’t be asked, and asks it again', async () => {
   await sharedWith(GARDEN)
   unreachable = [GARDEN]
   await open()
-  expect([ticked(), page.textContent!.includes('achat couldn’t find out which version Garden club has, so it won’t get this one.')]).toEqual([[], true])
+  expect([ticked(), page.textContent!.includes('achat couldn’t find out what Garden club has, so it won’t get this version.')]).toEqual([[], true])
   unreachable = []
   await press('Try again')
   await until(() => expect(ticked()).toEqual([['Garden clubHas the version you have now.', true]]))
@@ -301,11 +317,125 @@ it('goes on with the yes if that failed after the chats had got it, and sends no
   await press('Update')
   await until(() => expect(page.textContent).toContain('This device is full.'))
   expect([await ownCode(), page.textContent!.includes('Update “Seeds”?')], 'theirs goes on').toEqual([[[null, OLD]], true])
+  expect([ticked(), page.querySelector('.error')!.textContent, page.textContent!.includes('Garden club already has this version.')]).toEqual([[], 'This device is full. Garden club has this version already. Yours isn’t updated yet.', true])
   unreachable = [GARDEN] // it has it, so nobody asks it again
   await press('Update')
   await until(async () => expect(await ownCode()).toEqual([[null, NEW]]))
   expect([sentTo(), await codeThere(GARDEN)]).toEqual([['Garden club'], [has.get(GARDEN)![0].eventId, NEW]])
   await until(() => expect(location.hash).toBe(roomHref(WORKSHOP)))
+})
+
+it('sends nothing if they couldn’t have it themselves', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  await open()
+  vi.spyOn(extensions.own, 'mayAdd').mockRejectedValueOnce(new Error('You have too many extensions to save another one.'))
+  await press('Update')
+  await until(() => expect(page.textContent).toContain('You have too many extensions'))
+  expect([sentTo(), await ownCode()]).toEqual([[], [[null, OLD]]])
+})
+
+it('names a chat where one couldn’t be read, also if they haven’t decided about it, and doesn’t call that another version', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  await sharedWith(BALCONY, TOMS, '@tom:x')
+  unreadable = [GARDEN, BALCONY]
+  await open()
+  expect(ticked()).toEqual([])
+  for (const name of ['Garden club', 'Balcony']) expect(page.textContent).toContain(`achat couldn’t find out what ${name} has, so it won’t get this version.`)
+  unreadable = []
+  await open(code('newer'))
+  unreadable = [GARDEN]
+  await press('Update')
+  await until(() => expect(page.textContent).toContain('Garden club couldn’t be updated. achat couldn’t find out what it has. Try Garden club again'))
+})
+
+it('asks again once achat knows that they may change it there', async () => {
+  await sharedWith(STREET)
+  closed = [STREET]
+  await open()
+  expect([ticked(), page.textContent!.includes('You can’t change extensions in Street party.')]).toEqual([[], true])
+  closed = []
+  await tell()
+  await until(() => expect(ticked()).toEqual([['Street partyHas the version you have now.', true]]))
+})
+
+it('says who can read it in a chat that isn’t encrypted, and where the chat’s one comes on', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  send(BALCONY, TOMS, '@tom:x')
+  extensions.follow(BALCONY, has.get(BALCONY)!)
+  plain = [GARDEN]
+  await open()
+  expect(ticked()[0][0]).toBe('Garden clubHas the version you have now. It isn’t encrypted: everyone there and its server can read it.')
+  expect(page.textContent).not.toContain('is on right away')
+  await tick('Balcony')
+  expect([ticked()[1][0], page.textContent!.includes('For you, the one in Balcony is on right away.')]).toEqual(['BalconyHas another version, from Tom. You haven’t said yes to that one.', true])
+  await press('Update')
+  await until(async () => expect(await codeThere(BALCONY)).toEqual([has.get(BALCONY)![0].eventId, NEW]))
+})
+
+it('drops a press that was under way when the chats appeared', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  const {promise, resolve} = Promise.withResolvers<void>()
+  answering = promise
+  const opened = open()
+  await vi.waitFor(() => expect(page.textContent).toContain('Checking which chats have it…'))
+  passTime(SECOND_TAP_MS)
+  resolve()
+  await opened
+  await act(async () => button('Keep mine')!.click())
+  expect(location.hash).toBe(lookHref(WORKSHOP, '$m'))
+  await press('Keep mine')
+  expect(location.hash).toBe(roomHref(WORKSHOP))
+})
+
+it('has a title of its own, and doesn’t say that it updates what’s there already', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  await open()
+  await act(async () => root.render(<AppProvider chat={makeChat()} runtime={runtime} extensions={extensions}><ScreenView screen="extension" argument={`${WORKSHOP} $m`} /></AppProvider>))
+  await until(() => expect(page.querySelector('h2')!.textContent).toBe('Update'))
+  await open(OLD)
+  expect([page.textContent!.includes('You have this version.'), page.textContent!.includes('This updates yours')]).toEqual([true, false])
+  await open(code('x', 'Other'))
+  await act(async () => root.render(<AppProvider chat={makeChat()} runtime={runtime} extensions={extensions}><ScreenView screen="extension" argument={`${WORKSHOP} $m`} /></AppProvider>))
+  await until(() => expect([page.querySelector('h2')!.textContent, page.querySelector('h3')?.textContent]).toEqual(['Add an extension', 'Add “Other”?']))
+})
+
+it('is where the line in a chat leads, too, so that their other chats get it', async () => {
+  const InMessage = runtime.read(messageExtrasFacet).find(({id}) => id === 'extension-in-message')!.Component
+  for (const roomId of [GARDEN, POND]) await sharedWith(roomId)
+  const {eventId} = send(GARDEN, NEW, '@tom:x')
+  extensions.follow(GARDEN, has.get(GARDEN)!)
+  const line: Partial<Message> = {roomId: GARDEN, eventId, kind: 'm.notice', body: 'Shared', senderId: '@tom:x', senderName: 'Tom'}
+  await open(NEW, line)
+  expect([ticked(), page.textContent!.includes('Garden club already has this version.')]).toEqual([[['PondHas the version you have now.', true]], true])
+  const draw = () => act(async () => root.render(<AppProvider chat={makeChat()} runtime={runtime} extensions={extensions}><InMessage message={message} /></AppProvider>))
+  const link = () => page.querySelector('.extension-card a')
+  await draw()
+  await until(() => expect([link()?.textContent, link()?.getAttribute('href')]).toEqual(['See what changed', lookHref(GARDEN, eventId)]))
+  extensions.turnOff(GARDEN, has.get(GARDEN)![0])
+  extensions.turnOff(POND, has.get(POND)![0])
+  await draw()
+  await until(() => expect([link()?.textContent, link()?.getAttribute('href')], 'the chat has it, so it’s turned on there').toEqual(['Take a look', panelHref(GARDEN, 'extensions')]))
+})
+
+it('can be called off at each chat, and says which ones got it', async () => {
+  await everywhere()
+  for (const roomId of [GARDEN, POND, BALCONY]) await sharedWith(roomId)
+  await open()
+  const usual = put.getMockImplementation()!
+  put.mockImplementationOnce(usual).mockImplementationOnce((...[, , , , given]) => new Promise((_, reject) => {
+    given.onProgress!(1_000_000, 48_000_000)
+    given.signal!.addEventListener('abort', () => reject(given.signal!.reason as Error))
+  }))
+  await press('Update')
+  expect(button('Edit the code')!.disabled).toBe(true)
+  await press('Cancel')
+  await until(() => expect(page.textContent).toContain('Yours is updated. Garden club has it.Pond couldn’t be updated. Cancelled. Try Pond againBalcony couldn’t be updated. Cancelled. Try Balcony again'))
+  expect([await ownCode(), sentTo()]).toEqual([[[null, NEW]], ['Garden club', 'Pond']])
 })
 
 it('can be called off before the first chat has it, and changes nothing then', async () => {
@@ -330,21 +460,22 @@ it('can be called off before the first chat has it, and changes nothing then', a
 
 it('does all of it once a chat has it, also if they leave, and takes them nowhere then', async () => {
   await everywhere()
-  for (const roomId of [GARDEN, POND]) await sharedWith(roomId)
+  for (const roomId of [GARDEN, POND, STREET]) await sharedWith(roomId)
   await open()
   const {promise, resolve} = Promise.withResolvers<void>()
   const usual = put.getMockImplementation()!
-  put.mockImplementationOnce(async (...given) => {
-    given[4].onOut!()
+  put.mockImplementationOnce(usual).mockImplementationOnce(async (...given) => {
     await promise
     return usual(...given)
   })
   await press('Update')
-  await until(() => expect(put).toHaveBeenCalled())
+  await until(() => expect(put).toHaveBeenCalledTimes(2))
   await act(async () => { location.hash = '#/' })
+  await until(() => expect(page.textContent).toBe(''))
   resolve()
   await until(async () => expect(await ownCode()).toEqual([[null, NEW]]))
-  expect([sentTo(), location.hash]).toEqual([['Garden club', 'Pond'], '#/'])
+  expect([sentTo(), location.hash]).toEqual([['Garden club', 'Pond', 'Street party'], '#/'])
+  for (const roomId of [POND, STREET]) expect(await codeThere(roomId)).toEqual([has.get(roomId)![0].eventId, NEW])
 })
 
 it('sends the pictures along, unless they don’t want that', async () => {
@@ -383,6 +514,15 @@ it('leaves one off that they have off, and turns it on only if it’s on nowhere
 it('is the same page for whoever changes the code of their own, so that the chats get it, too', async () => {
   await everywhere()
   await sharedWith(GARDEN)
+  await change(NEW)
+  await until(() => expect(ticked()).toEqual([['Garden clubHas the version you have now.', true]]))
+  await press('Update')
+  await until(async () => expect(await ownCode()).toEqual([[null, NEW]]))
+  expect([sentTo(), page.textContent!.includes('Update “Seeds”?')]).toEqual([['Garden club'], false])
+})
+
+/** On their own page, with other code for what they have. */
+const change = async (source: string) => {
   const chat = makeChat()
   location.hash = screenHref('extensions')
   await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Page /></AppProvider>))
@@ -393,14 +533,30 @@ it('is the same page for whoever changes the code of their own, so that the chat
   await until(() => expect(page.querySelector('textarea')?.value).toBe(OLD))
   await act(async () => {
     const field = page.querySelector('textarea')!
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, NEW)
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, source)
     field.dispatchEvent(new Event('input', {bubbles: true}))
   })
   await press('Next')
-  await until(() => expect(ticked()).toEqual([['Garden clubHas the version you have now.', true]]))
+  return chat
+}
+it('doesn’t keep code as if it still waited once they have it, though a chat didn’t get it', async () => {
+  await everywhere()
+  await sharedWith(GARDEN)
+  const chat = await change(NEW)
+  await until(() => expect(ticked()).toHaveLength(1))
+  expect(chat.drafts.saved('extension').has('own')).toBe(true)
+  unreachable = [GARDEN]
   await press('Update')
-  await until(async () => expect(await ownCode()).toEqual([[null, NEW]]))
-  expect([sentTo(), page.textContent!.includes('Update “Seeds”?')]).toEqual([['Garden club'], false])
+  await until(() => expect(page.textContent).toContain('Garden club couldn’t be updated.'))
+  expect(chat.drafts.saved('extension').has('own')).toBe(false)
+  await press('Edit the code')
+  expect([page.querySelector('textarea')?.value, document.querySelector('dialog')], 'without a question').toEqual([NEW, null])
+})
+it('says that the chats keep the old one if it gets another name', async () => {
+  await everywhere()
+  for (const roomId of [GARDEN, POND]) await sharedWith(roomId)
+  await change(NEW.replace('Seeds', 'Plants'))
+  await until(() => expect(page.textContent).toContain('This replaces “Seeds”, which you have, on all your devices. With another name it’s another extension. Garden club and Pond keep “Seeds”.'))
 })
 
 it('leaves code that waits on their own page alone, and takes it along only to change it', async () => {
