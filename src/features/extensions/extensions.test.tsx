@@ -1081,6 +1081,105 @@ describe('new versions that needn’t ask', () => {
     expect(page.textContent).not.toContain('Yours came without asking')
   })
 
+  it('say beside one only that theirs came like that, and not beside another', async () => {
+    await on()
+    await take()
+    await comes()
+    ;[sources.$3, sources.$4] = [code('Other'), code('Other', 'more()')]
+    const other = one('c', '$3')
+    await roomHas(one('b', '$2'), other)
+    await act(async () => extensions.turnOn(ROOM, other, sources.$3))
+    await roomHas(one('b', '$2'), one('c', '$4'))
+    await act(async () => extensions.follow(ROOM, list))
+    await showPanel()
+    expect(button('Keep mine'), 'of the other one').toBeDefined()
+    expect(page.textContent).not.toContain('Yours came without asking')
+  })
+
+  it.each([
+    ['came without asking', true, 'You’re using the new one. It came without asking.'], ['was turned on on another device', false, 'You’re using the new one.'],
+  ])('say so while somebody reads the one before, if the next one %s', async (_, isTaken, words) => {
+    works()
+    await on()
+    if (isTaken) await take()
+    await roomHas(one('b', '$2'))
+    await act(async () => {
+      extensions.follow(ROOM, list)
+      if (!isTaken) await extensions.turnOn(ROOM, one('b', '$2'), sources.$2)
+      await extensions.own.settled()
+    })
+    await settle()
+    expect(page.querySelector('.newer p')!.textContent).toBe(`The chat got another version while you were reading. What you see is the one before. ${words}`)
+  })
+
+  describe('if what came to another device waits here until they’ve looked at it', () => {
+    /** They had said here that it has to ask. With `keeps`, they kept that one there when the next one came. */
+    const waits = async (now: string, keeps?: string) => {
+      works()
+      await on()
+      ;[sources.$3, over.$3] = ['/** @name Links */ more()', {after: '$2', afterId: '$2'}]
+      const [hash, [mine]] = [await hashOf(sources.$2), account!.items]
+      const came = [{version: '$2', eventId: '$2', nth: mine.changes + 1, hash, by: '@ann:x', name: 'Ann'}]
+      account = {...account!, revision: account!.revision + 1, items: [{...mine, hash, version: '$2', carried: {...mine.carried!, eventId: '$2'}, came, asks: {tablet: 1}, ...(keeps && {kept: keeps}), changes: mine.changes + 30}]}
+      await act(async () => root.render(null))
+      await roomHas(one('b', now))
+      await act(async () => {
+        extensions.follow(ROOM, list)
+        await extensions.own.settled()
+      })
+    }
+    const status = () => page.querySelector('[role=status]')!.textContent
+    const box = () => page.querySelector('[aria-label="The version you have"]')
+
+    it.each([['kept', 'The chat has another version.', '$3'], ['changed', 'This is another version.', undefined]])('show its code and take a yes, while the one that the chat has is %s', async (kind, says, keeps) => {
+      await waits('$3', keeps)
+      if (keeps) {
+        await showBanner()
+        expect(page.textContent, 'they’ve said no to the chat’s').toBe('An extension in this chat is waiting for youTake a look')
+      }
+      await showPanel()
+      expect([extensions.state(ROOM, list[0]), status()]).toEqual([{kind, theirs: {kind: 'waiting'}}, `${says} Yours is waiting for you to look at it.`])
+      expect(box()!.textContent).toContain('Only turn on code by someone you’d trust')
+      passTime(SECOND_TAP_MS)
+      await act(async () => box()!.querySelector<HTMLButtonElement>('[aria-expanded]')!.click())
+      await settle()
+      expect(box()!.querySelector('pre')!.textContent).toBe(sources.$2)
+      await press('Use this version')
+      expect([extensions.state(ROOM, list[0]), box()]).toEqual([{kind, theirs: {kind: 'on', problems: []}}, null])
+      expect(page.textContent).toContain('You’re still using')
+      expect(account!.items[0].offs, 'it was on all the time').toEqual({})
+    })
+
+    it('say what an off does, which the other device hears of', async () => {
+      await waits('$3', '$3')
+      await showPanel()
+      expect([...page.querySelectorAll('section > .answers button')].map(({textContent}) => textContent).slice(-2)).toEqual(['Turn off on all my devices', 'Turn on'])
+      await press('Turn off on all my devices')
+      expect([extensions.own.ofRooms.on(), box()]).toEqual([[], null])
+    })
+
+    it('are on the page as the chat’s own, if that’s the one', async () => {
+      await waits('$2')
+      await showBanner()
+      expect(page.textContent).toBe('An extension in this chat is waiting for youTake a look')
+      await showPanel()
+      expect([status(), box(), button('Turn off on all my devices') !== undefined]).toEqual(['Waiting for you to look at it.', null, true])
+      await press('Turn on')
+      expect(extensions.state(ROOM, list[0]).kind).toBe('on')
+    })
+
+    it('say so if the code can’t be had, and try again', async () => {
+      await waits('$3', '$3')
+      const fails = vi.spyOn(extensions.own, 'codeAsked').mockRejectedValueOnce(new Error('You’re offline.')).mockRejectedValueOnce(new Larger(48_000_000))
+      await showPanel()
+      expect([box()!.textContent!.includes('You’re offline.'), button('Use this version')]).toEqual([true, undefined])
+      await press('Try again')
+      await press('Download')
+      expect(fails.mock.lastCall![1]!.most).toBe(48_000_000)
+      expect(button('Use this version')).toBeDefined()
+    })
+  })
+
   it('show all of the new code where a comparison can’t, and take one “OK” for one', async () => {
     await on()
     sources.$2 = `/** @name Links */ ${'x'.repeat(500)}`
@@ -1301,6 +1400,11 @@ describe('what leads to extensions, and what the pages say while there’s somet
     await showPanel()
     await roomHas()
     says('This chat has none yet.')
+    replaced = ['c']
+    await roomHas(one('b', '$1'))
+    replaced = []
+    await roomHas(...list)
+    expect(page.textContent, 'it has one').not.toContain('This chat has none yet.')
     leave()
   })
 

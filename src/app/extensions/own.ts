@@ -7,7 +7,7 @@ import {LARGE, Larger, sizeOf} from '../../../shared/codeFile'
 import {beginningOf, readClaims} from '../../../shared/extension'
 import {newMessagesFacet} from '../extensionPoints'
 import {dropCode, hasCode, keepCode, PREFIX, readCode} from './code'
-import {hasAgreedCode, hasNews, hasPlace, idOf, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, NOWHERE, plain, previousFor, read, stillAnswering, toStore, UNKNOWN, untold, type Copy, type InsteadOf, type Kept, type Previous} from './kept'
+import {BY_HAND, hasAgreedCode, hasNews, hasPlace, idOf, isOwn, isThere, isUntold, isWaiting, keepsCopy, knownHash, mayRunHere, MOST_UNTOLD, NOWHERE, plain, previousFor, read, stillAnswering, toStore, UNKNOWN, untold, waitsHere, type Copy, type InsteadOf, type Kept, type Previous} from './kept'
 import {createLooks} from './looks'
 import {askedAgain, asTold, isOn, isSame, isTaking, merge, switchedOff, switchedOn, timesOf, wasSwitchedOffSince} from './merge'
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
@@ -33,11 +33,6 @@ const isCostly = () => {
 const LOST = 'The server lost this code. Someone who has it on and may change extensions here can share it again from this page.'
 const CHANGED = 'This changed while you were looking. Take another look.'
 type Carried = NonNullable<OwnExtension['carried']>
-/** After so many versions that nobody looked at, the next one asks. */
-const MOST_UNTOLD = 10
-/** More than devices can have counted by themselves without hearing of a person's no: each version that came, once more for where its code is by now, and that
- *  for the version before them. So the no outweighs whatever came meanwhile (`merge`). */
-const OUTWEIGHS_WHAT_CAME = 2 * (MOST_UNTOLD + 1)
 
 /**
  * The person's own extensions on this device, and what they decided about those of rooms. That counts here at once,
@@ -578,7 +573,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
   /** Of the version that they decided about, whatever the room names now. */
   const stateOf = (roomId: string, decision: Kept): StateOfOne => {
     if (!isOn(decision) || !hasAgreedCode(decision)) return {kind: 'off'}
-    if (decision.unseen || isWaiting(decision)) return {kind: 'new'}
+    if (waitsHere(decision)) return {kind: 'waiting'}
     if (decision.stuck) return {kind: 'stuck'}
     if (!copy.code[decision.hash]) return stateWithout(decision.hash)
     if (safe) return {kind: 'safe'}
@@ -606,7 +601,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     const isDecided = !!decisionOnVersion(roomId, extension)
     decide(idOf(roomId, extension), now => ({
       carried: {roomId, id, eventId}, rooms: [roomId], stuck: false, unseen: false,
-      ...off(now), ...(!isDecided && {from: null, hash: '', at: '', version: undefined, takes: null, changes: now.changes + 1}),
+      ...off(now), ...(!isDecided && {from: null, hash: '', at: '', version: undefined, takes: null, changes: now.changes + BY_HAND}),
     }))
   }
 
@@ -766,7 +761,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
         const theirs = stateOf(roomId, decision)
         if (decision.carried!.eventId === extension.eventId) return theirs
         if (looks.isGoing(decision.id, extension.eventId)) return {kind: 'starting'}
-        return {kind: decision.kept === extension.eventId && mayRunHere(decision) ? 'kept' : 'changed', theirs}
+        return {kind: decision.kept === extension.eventId && (mayRunHere(decision) || theirs.kind === 'waiting') ? 'kept' : 'changed', theirs}
       },
       /** The id of what runs for it there: the person's own of the same code, or itself. */
       worksAs: (roomId: string, extension: RoomExtension): string => {
@@ -813,7 +808,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       },
       /** `source` is what the person was shown. `insteadOf` is one of their own that moves there, and `from` whose message they took it from.
        *  `version` is which one it is (`ExtensionCode`), and `isNext` if that surely comes after the one they have. Without either the next
-       *  one asks again, and so it does once it was off. */
+       *  one asks again, and so it does once it was off. One that waits here is on elsewhere, so a yes to it takes back no “Keep mine”. */
       turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {insteadOf, from = null, version, isNext = false}: {insteadOf?: InsteadOf; from?: OwnExtension['from']; version?: string; isNext?: boolean} = {}): Promise<void> => withCopy(source, (hash, address) => {
         const about = {id: idOf(roomId, {id}), carried: {roomId, id, eventId}, hash, rooms: [roomId]}
         toCopy.add(about.id)
@@ -821,8 +816,12 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           const isSame = now.hash === hash && now.carried?.eventId === eventId
           if (isSame && version && now.version && version !== now.version) throw new Error('The server now calls this message a different version than before. So achat can’t tell which one it is.')
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
-          const isChanged = !isSame || next.version !== now.version || next.takes !== (now.takes ?? null) || now.kept !== undefined
-          return {...about, kept: undefined, at: isSame ? now.at : '', stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...(isChanged && {...next, changes: now.changes + 1})}
+          const kept = isSame && waitsHere(now) ? now.kept : undefined
+          // Once more to the same says little about what they took elsewhere meanwhile, however often they switch it off and on.
+          const isAgain = isSame && !now.came?.some(each => each.version === now.version)
+          // Twice as much after an off, or a “Keep mine” that didn't know of that could bring back what they had switched off.
+          const weight = (isOn(now) ? 1 : 2) * (isAgain ? 1 : BY_HAND)
+          return {...about, kept, at: isSame ? now.at : '', stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...next, changes: now.changes + weight}
         }, {[hash]: address}, {keepFirst: true, insteadOf})
       }),
       turnOff: turnOffIn,
@@ -830,7 +829,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
        *  could come by itself otherwise, made from this one. It also counts on a device that took this one by itself meanwhile. */
       keep: (roomId: string, extension: RoomExtension) => decide(idOf(roomId, extension), now => {
         if (!mayRunHere(now) || now.carried!.eventId === extension.eventId || !hasVersion(roomId, extension)) throw new Error('This has changed meanwhile. Look at it again.')
-        return {...askingAgain(now), kept: extension.eventId, changes: now.changes + OUTWEIGHS_WHAT_CAME}
+        return {...askingAgain(now), kept: extension.eventId, changes: now.changes + BY_HAND}
       }, {}, {keepFirst: true}),
       /** New versions that needn't ask, for one that's on. */
       taking: {

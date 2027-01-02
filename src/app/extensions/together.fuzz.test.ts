@@ -127,8 +127,7 @@ fuzz('two devices that change things at once both end up with all of it', 60, fc
     for (const {own, extensions} of devices) {
       // A yes that comes in an older list has to be asked about: the server could have made that up from old ones.
       const state = extensions.state(ROOM, carried())
-      const waits = ('theirs' in state ? state.theirs : state).kind === 'new'
-      if (!(['failed', 'kept'].includes(expected) && waits)) expect(state.kind).toBe(expected)
+      if (!(expected === 'failed' && state.kind === 'waiting')) expect(state.kind).toBe(expected)
       expect(known(own), 'the same on both').toEqual(known(phone.own))
       for (const id of record.ids()) {
         const one = own.whole().find(each => each.id === id)!
