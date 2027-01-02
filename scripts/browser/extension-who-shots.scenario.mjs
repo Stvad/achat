@@ -112,7 +112,7 @@ export const run = async ({page, homeserver, app, alice, bob, signIn, unlock, st
   })
   await part('turned off', async () => {
     await go('/extensions')
-    await press(button(/^Turn off/))
+    await press(button(/Turn off/))
     await page.waitForTimeout(6000)
     step(`it says: ${await who().innerText()}`)
   })
