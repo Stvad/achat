@@ -23,7 +23,6 @@ export const createTelling = (own: Own, chat: Chat) => {
   const seen = new Map<string, {on: OnThere; isOpened: boolean; isDue: boolean}>()
   const failed = new Set<string>()
   let wasLive = false
-  let isLooking = false
 
   const note = (roomId: string, on: OnThere) => {
     const {on: before = on, isOpened = false, isDue = false} = seen.get(roomId) ?? {}
@@ -37,7 +36,7 @@ export const createTelling = (own: Own, chat: Chat) => {
     if (!room || room.invited || room.replaced || hasUnread(room)) return
     const said = chat.whoHas.in(roomId)
     if (!said) return // once it's known, this is called again
-    seen.get(roomId)!.isDue = false
+    seen.get(roomId)!.isDue = false // first, because telling changes the chat, which calls this
     const mine = said.get(chat.people.me)
     if ([...on].every(([id, eventId]) => (mine?.get(id) ?? null) === eventId)) return
     chat.whoHas.tell(roomId, new Map([...on].flatMap(([id, eventId]) => (eventId ? [[id, eventId]] : [])))).catch(error => {
@@ -49,20 +48,15 @@ export const createTelling = (own: Own, chat: Chat) => {
   return {
     look: () => {
       const inUse = own.ofRooms.inUse()
-      if (isLooking || !inUse.size) return
-      isLooking = true // telling changes the chat, which calls this
-      try {
-        for (const [roomId, on] of inUse) if (on) note(roomId, on)
-        const isLive = own.isFollowing() && chat.live()
-        if (isLive && !wasLive) {
-          for (const roomId of failed) seen.get(roomId)!.isDue = true
-          failed.clear()
-        }
-        wasLive = isLive
-        if (isLive) for (const [roomId, on] of inUse) if (on && seen.get(roomId)!.isDue) tell(roomId, on)
-      } finally {
-        isLooking = false
+      if (!inUse.size) return
+      for (const [roomId, on] of inUse) if (on) note(roomId, on)
+      const isLive = own.isFollowing() && chat.live()
+      if (isLive && !wasLive) {
+        for (const roomId of failed) seen.get(roomId)!.isDue = true
+        failed.clear()
       }
+      wasLive = isLive
+      if (isLive) for (const [roomId, on] of inUse) if (on && seen.get(roomId)!.isDue) tell(roomId, on)
     },
   }
 }

@@ -74,12 +74,12 @@ const press = async (name: string) => {
   await act(async () => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)!.click())
   await settle()
 }
-const count = () => page.querySelector('.who p')?.textContent ?? null
-const names = () => [...page.querySelectorAll('.who-has > li')].map(({textContent}) => textContent)
+const count = () => page.querySelector('.who-uses p')?.textContent ?? null
+const names = () => [...page.querySelectorAll('.uses-which > li')].map(({textContent}) => textContent)
 const show = async () => {
   await hear()
   extensions.follow(GARDEN, list)
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel room={chat.room(GARDEN)!} roomId={GARDEN} argument={null} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Panel roomId={GARDEN} argument={null} onClose={() => {}} /></AppProvider>))
   await settle()
 }
 
@@ -170,11 +170,11 @@ it('tells in the list of versions who has each, and which one the chat has', asy
   said = {'@mira:x': '$3', '@tom:x': '$1', '@ana:x': '$1'}
   await show()
   await press('Versions')
-  const versions = () => [...page.querySelectorAll('.versions > li')].map(each => [each.querySelector('b')!.textContent, / On for (.*?)\./.exec(each.textContent)?.[1]])
-  expect(versions()).toEqual([[`${momentOf(3)}, this chat’s version`, 'Mira'], [momentOf(2), undefined], [momentOf(1), 'Tom and Ana']])
+  const versions = () => [...page.querySelectorAll('.versions > li')].map(each => [each.querySelector('b')!.textContent, each.querySelector('.choices small')?.textContent, / On for (.*?)\./.exec(each.textContent)?.[1]])
+  expect(versions()).toEqual([[momentOf(3), 'This chat’s version', 'Mira'], [momentOf(2), undefined, undefined], [momentOf(1), undefined, 'Tom and Ana']])
   list = [one('$4')]
   await hear()
-  expect(versions().map(([when]) => when), 'another one came meanwhile').toEqual([momentOf(3), momentOf(2), momentOf(1)])
+  expect(versions().map(([, is]) => is), 'another one came meanwhile').toEqual([undefined, undefined, undefined])
 })
 
 it('says before a yes that the chat will see it, and not to those who have it on', async () => {
@@ -183,4 +183,7 @@ it('says before a yes that the chat will see it, and not to those who have it on
   expect(says()).toBe(true)
   await press('Turn on')
   expect(says()).toBe(false)
+  list = [one('$4')]
+  await hear()
+  expect([says(), page.textContent.includes('Only this exact code will run.')], 'about an update').toEqual([false, true])
 })

@@ -74,7 +74,7 @@ const List = ({roomId, extension, who: {on, off, unknown}}: {roomId: string; ext
   const now = on.get(extension.eventId)
   return (
     <>
-      <ul className="who-has">
+      <ul className="uses-which">
         {now && <li><b>This chat’s version:</b> <Names people={now} /></li>}
         {others.sort((one, other) => (times.get(other) ?? 0) - (times.get(one) ?? 0)).map(eventId => {
           const moment = momentOf(times.get(eventId))
@@ -100,7 +100,7 @@ export const WhoHas = ({roomId, extension}: {roomId: string; extension: RoomExte
     if (page) settle(page)
   }, [isShown])
   return isShown && (
-    <div className="who" ref={place}>
+    <div className="who-uses" ref={place}>
       <div className="where">
         <p>{inNumbers(who)}</p>
         <button className="chip" aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide' : 'Who has it'}</button>

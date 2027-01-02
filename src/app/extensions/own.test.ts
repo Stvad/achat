@@ -38,6 +38,44 @@ const sharing = async () => {
   return {phone, tablet}
 }
 
+describe('what’s on of a chat’s extensions', () => {
+  const [poll, seeds] = ['poll', 'seeds'].map(id => ({id, eventId: `$${id}`, addedBy: '@bob:x'}))
+  const inUse = ({own}: Pick<Awaited<ReturnType<ReturnType<typeof account.createDevice>['open']>>, 'own'>) => Object.fromEntries([...own.ofRooms.inUse()].map(([roomId, on]) => [roomId, on && Object.fromEntries(on)]))
+  const open = async () => {
+    const page = await account.createDevice().open()
+    page.extensions.follow(ROOM, [poll, seeds])
+    await page.extensions.turnOn(ROOM, poll, 'poll')
+    return page
+  }
+
+  it('is the version that they have, also after another one came and where theirs is off, without their own', async () => {
+    const page = await open()
+    await page.own.put(put('mine', [OTHER]), 'one')
+    expect(inUse(page)).toEqual({[ROOM]: {poll: '$poll'}})
+    page.extensions.follow(ROOM, [{...poll, eventId: '$newer'}, seeds])
+    page.extensions.turnOff(ROOM, seeds)
+    expect(inUse(page)).toEqual({[ROOM]: {poll: '$poll', seeds: null}})
+    page.extensions.turnOff(ROOM, poll)
+    expect(inUse(page)).toEqual({[ROOM]: {poll: null, seeds: null}})
+  })
+
+  it('leaves out what the chat has no more', async () => {
+    const page = await open()
+    page.extensions.follow(ROOM, [seeds])
+    expect(inUse(page)).toEqual({})
+  })
+
+  it('isn’t known on a device that waits for the account’s list, or for a look at the code', async () => {
+    const first = await open()
+    await settle()
+    expect(first.own.isFollowing()).toBe(true)
+    const page = await account.createDevice().open()
+    expect([page.own.isFollowing(), inUse(page)]).toEqual([false, {}])
+    await page.own.accept(page.own.asking()!, new Set())
+    expect([page.own.isFollowing(), inUse(page)]).toEqual([true, {[ROOM]: null}])
+  })
+})
+
 it('runs what the person turned on, everywhere or only in the rooms they named', async () => {
   const {own, runs} = await account.createDevice().open()
   await own.put(put('all'), 'one')

@@ -98,7 +98,7 @@ it('says nothing while this device doesn’t know what’s on, in a chat that wa
 
 it('waits until the chat is read, except for its threads', () => {
   const {look} = start()
-  for (room of [{...calm, unreadInRoom: 1, quietNews: true}, {...calm, quietNews: true}]) look()
+  for (room of [{...calm, unreadInRoom: 1}, {...calm, quietNews: true}, {...calm, unreadInRoom: 1, newOnlyInThreads: 2}]) look()
   expect(told()).toEqual([])
   room = {...calm, quietNews: true, newOnlyInThreads: 2}
   look()

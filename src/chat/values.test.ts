@@ -405,7 +405,7 @@ it('takes over a value whose key comes after it, which the engine tells only of 
     timeline: {subscribeRoomList: async () => ({subscription: 1}), subscribe: async () => ({subscription: 2, items: []}), unsubscribe: async () => null, roomEventRelations: async () => ({chunk: []})},
     room_state: {eventsRaw: async () => [{event_id: '$create'}], accountData: async () => null},
   })
-  const {values, messages, dispose} = createEngineChat(engine, {userId: ME, deviceId: 'D'})
+  const {values, whoHas, messages, dispose} = createEngineChat(engine, {userId: ME, deviceId: 'D'})
   messages(ROOM)
   values.of(ROOM, 'n')
   await settle()
@@ -417,5 +417,7 @@ it('takes over a value whose key comes after it, which the engine tells only of 
   expect(values.of(ROOM, 'n')).toEqual([])
   tell(2)
   expect(values.of(ROOM, 'n')).toEqual([{personId: BEA, value: 2}])
+  await expect(values.put(ROOM, 'dev.achat.extensions', ''), 'what achat says itself').rejects.toThrow('only for achat itself')
+  expect(whoHas.in(ROOM)).toEqual(new Map())
   dispose()
 })

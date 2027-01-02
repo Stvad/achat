@@ -154,7 +154,7 @@ const One = ({isNow, isOfChat, yours, others, ...inList}: InList & {isNow: boole
   const moment = momentOf(sentAt) ?? 'On an unknown day'
   return (
     <li>
-      <div className="choices"><b id={id}>{moment}{isOfChat && ', this chat’s version'}</b><button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide this version' : 'Show this version'}</button></div>
+      <div className="choices"><b id={id}>{moment}</b>{isOfChat && <small>This chat’s version</small>}<button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide this version' : 'Show this version'}</button></div>
       <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{others.length > 0 && <> On for <Names people={others} />.</>}{codeId !== null && <small className="quiet"> Code ID <code>{shortOf(codeId)}</code></small>}</p>
       {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>
