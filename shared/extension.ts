@@ -85,9 +85,8 @@ export const readClaims = (source: string): {name: string | null; description: s
   return {name: claim('name'), description: claim('description')}
 }
 
+/** The same for all that count as one name. */
+export const keyOfName = (name: string): string => name.normalize('NFC').toLocaleLowerCase('en')
 /** Whether two are the same extension, in whichever version. Anybody can choose any name, so it decides where a version is shown and what it's compared with, and
  *  never what runs. One without a name is never the same as another. */
-export const isSameName = (one: string | null, other: string | null): boolean => {
-  const [a, b] = [one, other].map(name => name?.normalize('NFC').toLocaleLowerCase('en'))
-  return !!a && a === b
-}
+export const isSameName = (one: string | null, other: string | null): boolean => !!one && !!other && keyOfName(one) === keyOfName(other)

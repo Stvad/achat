@@ -8,7 +8,8 @@ import {dropSecondTap, Settled, useSettled} from '@/app/settled'
 import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList, TrustIssue} from '@/chat/api'
 import {checkSize, LARGE, Larger} from '../../../shared/codeFile'
-import {isSameName, readClaims} from '../../../shared/extension'
+import {isSameName, keyOfName, readClaims} from '../../../shared/extension'
+import {listed} from '../listed'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
@@ -389,19 +390,6 @@ const Add = ({unsent, onChange, onDone}: {unsent: Unsent; onChange: (unsent: Uns
   return looking ? review() : write()
 }
 
-/** What the code that they have of a conversation's extension is called, by the id of their decision. Empty as long as it isn't here. */
-export const useNameOfTheirs = (id: string): string => {
-  const {own} = useExtensions()
-  const [name, setName] = useState('')
-  const hash = own.whole().find(each => each.id === id)?.hash
-  useEffect(() => {
-    let left = false
-    if (hash) void own.code(hash).then(source => left || setName(readClaims(source ?? '').name ?? ''))
-    return () => { left = true }
-  }, [own, hash])
-  return name
-}
-
 /** One of a conversation that's on. The conversation may not have it any more, or the person may have left, so it can be turned off
  *  here too. */
 const InRoom = ({carried}: {carried: NonNullable<OwnExtension['carried']>}) => {
@@ -445,12 +433,13 @@ const inGroups = (list: readonly OwnExtension[], inRooms: readonly NonNullable<O
   const all = [...list, ...rooms]
   return all.filter((each, i) => all.findIndex(({name}) => isSameName(name, each.name)) === i || !each.name).map(({id, name}) => {
     const isIt = (each: {id: string; name: string}) => each.id === id || isSameName(each.name, name)
-    return {key: name ? name.normalize('NFC').toLocaleLowerCase('en') : id, name, own: list.filter(isIt), rooms: rooms.filter(isIt)}
+    return {key: name ? keyOfName(name) : id, name, own: list.filter(isIt), rooms: rooms.filter(isIt)}
   })
 }
 
 const WORKING = ['on', 'own', 'starting']
-const MOST_NUMBERS = ['no', 'one', 'two', 'three', 'four']
+/** From two on. */
+const NUMBERS = ['two', 'three', 'four']
 /** Tells two of their own apart that are for the same places. */
 const nthOf = (list: readonly OwnExtension[], {id, rooms}: OwnExtension) => {
   const alike = list.filter(each => JSON.stringify(each.rooms) === JSON.stringify(rooms))
@@ -466,7 +455,7 @@ const WhichVersion = ({name, list}: {name: string; list: readonly OwnExtension[]
   const hasOneOwn = versions.filter(({carried}) => !carried).length === 1
   return (
     <div className="asked" role="group" aria-label="Which version?">
-      <p><b>You have {MOST_NUMBERS[versions.length] ?? versions.length} versions of this. Which one do you want?</b> Until you choose, each goes on where it is.</p>
+      <p><b>You have {NUMBERS[versions.length - 2] ?? versions.length} versions of this. Which one do you want?</b> Until you choose, each goes on where it is.</p>
       <div className="choices">{versions.map(({id, hash, carried, rooms, from}, i) => (
         <button key={id} className="chip" disabled={busy} onClick={event => {
           dropSecondTap(event)
@@ -478,7 +467,6 @@ const WhichVersion = ({name, list}: {name: string; list: readonly OwnExtension[]
   )
 }
 
-const inWords = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 /** One line for each name: where it's on. The rest is behind it. */
 const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Group; isNext: boolean; onReplace: (extension: OwnExtension) => void}) => {
   const {own} = useExtensions()
@@ -494,11 +482,11 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   const [pressed, setOpen] = useState<boolean | null>(null)
   const isOpen = pressed ?? (isNext || isAsking)
   const on = places.filter(({kind}) => WORKING.includes(kind))
-  const namesOf = (isShared: boolean) => inWords([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
+  const namesOf = (isShared: boolean) => listed([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
   const [mine, shared] = [on.some(each => !each.rooms) ? 'everywhere' : namesOf(false) && `in ${namesOf(false)}`, namesOf(true)]
   const trouble = places.find(({kind}) => !OFF.includes(kind) && !WORKING.includes(kind))
   const says = [on.length > 0 && `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.`,
-    trouble ? `${on.length ? `${trouble.rooms ? `In ${inWords(trouble.rooms.map(nameOf))}` : 'Everywhere'}: ` : ''}${WORDS[trouble.kind]}` : !on.length && WORDS[places[0].kind]].filter(Boolean).join(' ')
+    trouble ? `${on.length ? `${trouble.rooms ? `In ${listed(trouble.rooms.map(nameOf))}` : 'Everywhere'}: ` : ''}${WORDS[trouble.kind]}` : !on.length && WORDS[places[0].kind]].filter(Boolean).join(' ')
   /** Chats where theirs is on in place of the chat's. */
   const instead = own.placesOf(name).flatMap(({carried, isOn}) => {
     const theirs = carried && !isOn && list.find(each => own.isOn(each) && (each.rooms?.includes(carried.roomId) ?? true))

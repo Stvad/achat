@@ -23,8 +23,8 @@ import {ForEveryone} from './ForEveryone'
 import {Answering, SentBy} from './Answering'
 import {InMessage} from './InMessage'
 import {OfferButton, useOffer, WhatHappens} from './Offer'
-import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold, useNameOfTheirs} from './Own'
-import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, FromAnother, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, UPDATES_YOURS} from './Shown'
+import {fillIn, OnlyHere, OwnExtensions, OwnNotice, OwnSetting, SCREEN, Untold} from './Own'
+import {aboutTheirs, Claim, Code, CodeField, Danger, DangerAsBefore, FromAnother, isInUse, Named, NO_NAME, NotKept, Notes, OFF, offLabelOf, PANEL, SafeStart, stateOfTheirs, statusOf, StillRuns, StillWaiting, Theirs, timesInWords, UPDATES_YOURS} from './Shown'
 import './extensions.css'
 
 const useCarried = (roomId: string) => useChatData(chat => chat.roomExtensions.list(roomId), [roomId])
@@ -208,7 +208,8 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
 const BetweenVersions = ({roomId, theirs}: {roomId: string; theirs: RoomExtension}) => {
   const extensions = useExtensions()
   const {busy, error, attempt} = useAttempt()
-  const name = useNameOfTheirs(extensions.own.ofRooms.idOf(roomId, theirs))
+  const decision = extensions.own.whole().find(({id}) => id === extensions.own.ofRooms.idOf(roomId, theirs))
+  const name = decision ? extensions.own.nameOf(decision) : ''
   const state = useStill(stateOfTheirs(extensions.state(roomId, theirs)))
   if (!isInUse(state)) return null
   return (
@@ -333,7 +334,7 @@ const RoomExtensions = ({roomId}: {roomId: string}) => {
     <div className="extensions" {...settled}>
       <p>An extension is a small program that changes how achat looks and works. Those of a chat work only there, and only for people who turn them on.{!extensions.own.asking() && ' Your choice counts on all your devices.'}{hasNone && ' This chat has none yet.'}</p>
       <AllThatCame roomId={roomId} />
-      {twice.map(({name, by}) => <p key={name}>This chat has “<Theirs text={name} />” {by.length === 2 ? 'twice' : `${by.length} times`}, shared {by.map((who, i) => <Fragment key={i}>{i > 0 && (i < by.length - 1 ? ', ' : ' and ')}by {who === null ? 'you' : <Theirs text={who} />}</Fragment>)}.</p>)}
+      {twice.map(({name, by}) => <p key={name}>This chat has “<Theirs text={name} />” {timesInWords(by.length)}, shared {by.map((who, i) => <Fragment key={i}>{i > 0 && (i < by.length - 1 ? ', ' : ' and ')}by {who === null ? 'you' : <Theirs text={who} />}</Fragment>)}.</p>)}
       {inOrder.map(extension => between.includes(extension) ? <BetweenVersions key={`between ${extension.id}`} roomId={roomId} theirs={extension} /> :
         <Carried key={extension.id} roomId={roomId} extension={extension} mayChange={mayChange && unsent !== undefined} onReplace={(source = '') => setUnsent({source, replacing: extension.id, onto: extension.eventId})} />)}
       {unsent === undefined ? <StillWaiting {...waiting} /> : mayChange && <button className="secondary" onClick={() => setUnsent({source: '', replacing: null})}>Add an extension</button>}

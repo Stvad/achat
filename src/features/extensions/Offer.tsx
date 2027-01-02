@@ -7,7 +7,7 @@ import {useAttempt} from '../useAttempt'
 import {WhoReads} from '../WhoReads'
 import {InSteps} from './InSteps'
 import {JustChanged, lookIn, offer, type Offered, type There} from './offering'
-import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs, UPDATES_YOURS} from './Shown'
+import {CHECK_FIRST, Code, NO_CODE, PANEL, Theirs, timesInWords, UPDATES_YOURS} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useElsewhere} from './useCodes'
 
@@ -78,7 +78,7 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending}, 
   return (
     <>
       {several.length > 0 && <fieldset disabled={isSending}>
-        <legend>This chat has “<Theirs text={name} />” {several.length === 2 ? 'twice' : `${several.length} times`}. Which one should this replace?</legend>
+        <legend>This chat has “<Theirs text={name} />” {timesInWords(several.length)}. Which one should this replace?</legend>
         {several.map(({id, by}) => <label key={id}><input type="radio" name="replaces" checked={before?.id === id} onChange={() => choose(id)} /><span>{by === null ? 'The one you shared' : <>The one shared by <Theirs text={by} /></>}</span></label>)}
       </fieldset>}
       <p>{same ? 'This chat already has this version, so nothing is sent.'

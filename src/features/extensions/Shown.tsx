@@ -126,6 +126,8 @@ export const statusOf = (state: ExtensionState, {isShown = false, isNext = false
   return `${says} ${aboutTheirs(theirs, isNew ? 'the one before' : undefined)}`
 }
 
+/** How often a chat has one. */
+export const timesInWords = (n: number) => (n === 2 ? 'twice' : `${n} times`)
 /** Where a yes is about more than what's on the page. */
 export const UPDATES_YOURS = 'This updates yours, wherever you have it.'
 
