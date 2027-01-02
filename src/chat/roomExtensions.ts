@@ -3,7 +3,7 @@ import {sizeOf} from '../../shared/codeFile'
 import {readClaims} from '../../shared/extension'
 import type {ChatApi, ExtensionAbout, RoomExtension} from './api'
 import {addressOf, createCodeFiles, fitsInEvent, goOut, parseCodeFile, type CodeFile} from './codeFiles'
-import {fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
+import {contentOf, fields, isClosed, mayBeEncrypted, type ChatCore} from './core'
 import {inDiffs} from './diffs'
 import {hashOf} from './hash'
 import {changeLevels, levelFor} from './levels'
@@ -52,10 +52,16 @@ const bodyOf = (name: string, isNew: boolean) => (isNew ? `Shared the extension 
   : `Shared a new version of the extension “${name}” with this chat. In achat, everyone can look at it and decide whether to update.`)
 /** What's in older messages, which go on counting. */
 const formerBodyOf = (name: string, isNew: boolean) => `${isNew ? 'Added' : 'Changed'} the extension “${name}” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.`
+const WORDS = [bodyOf, formerBodyOf]
+/** Whether it's one of these, whatever the name in it. */
+const isBody = (body: string) => WORDS.some(words => [true, false].some(isNew => {
+  const [before, after] = words('\n', isNew).split('\n')
+  return body.startsWith(before) && body.endsWith(after)
+}))
 const isAsWritten = ({'m.mentions': mentions = {}, ...content}: Record<string, unknown>, source: string): boolean => {
   const {name} = readClaims(source)
   const mentionsNobody = JSON.stringify(mentions) === '{}' // the engine puts that into every message
-  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && [bodyOf, formerBodyOf].some(words => [true, false].some(isNew => content.body === words(name, isNew)))
+  return mentionsNobody && Object.keys(content).every(key => ['msgtype', 'body', FIELD].includes(key)) && content.msgtype === 'm.notice' && name !== null && WORDS.some(words => [true, false].some(isNew => content.body === words(name, isNew)))
 }
 
 interface Carried {
@@ -285,7 +291,7 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
   const files = createCodeFiles(engine)
   const messageOf = async (roomId: string, {id: asked, eventId, addedBy}: RoomExtension): Promise<{about: ExtensionAbout; content: Record<string, unknown>; code: InMessage}> => {
     const found = await timeline.eventSource({room_id: roomId, event_id: eventId, include_original: false})
-    const {sender, content} = JSON.parse(found.source) as {sender?: unknown; content?: Record<string, {id?: unknown; source?: unknown; file?: unknown; name?: unknown; after?: unknown; afterId?: unknown} | undefined>}
+    const {sender, origin_server_ts: at, content} = JSON.parse(found.source) as {sender?: unknown; origin_server_ts?: unknown; content?: Record<string, {id?: unknown; source?: unknown; file?: unknown; name?: unknown; after?: unknown; afterId?: unknown} | undefined>}
     const {id: itsId, source, file: given, name, after: before, afterId} = content?.[FIELD] ?? {}
     const file = parseCodeFile(given)
     const code = isText(source) ? {source} : file && isText(name) ? {file, name} : null
@@ -295,14 +301,19 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     const find = (id: string) => there.find(person => person.id === id)
     const nameOf = (id: string) => find(id)?.name ?? id
     const isEncrypted = rooms().find(({room_id}) => room_id === roomId)?.encrypted
+    const itsName = code.file ? code.name : readClaims(code.source).name
+    const isFirst = id === asked && after === null && itsName !== null && WORDS.some(words => content!.body === words(itsName, true))
     const about = {
-      name: code.file ? code.name : readClaims(code.source).name, hash: code.file ? code.file.hash : await hashOf(code.source), size: code.file ? code.file.size : sizeOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
+      name: itsName, hash: code.file ? code.file.hash : await hashOf(code.source), size: code.file ? code.file.size : sizeOf(code.source), version: await versionOf(id, code, after), after: id === asked ? after : null, afterId: isText(afterId) ? afterId : null, writtenBy: nameOf(sender), writer: {id: sender, mine: sender === core.userId}, addedBy: addedBy === sender ? null : nameOf(addedBy),
       mayStillChange: [sender, addedBy].every(id => (find(id)?.level ?? -Infinity) >= levelNeeded(levels)),
       encrypted: isEncrypted === true,
       trustIssue: trustIssueIn(core, roomId, found, {strict: true}),
+      ...(isFirst && {isFirst}), ...(typeof at === 'number' && {sentAt: at}),
     }
     return {about, content: content!, code}
   }
+  /** By message. */
+  const idsPut = new Map<string, Promise<string | null>>()
   const look: ChatApi['roomExtensions']['look'] = async (roomId, extension) => (await messageOf(roomId, extension)).about
 
   return {
@@ -339,6 +350,16 @@ export const createRoomExtensions = (core: ChatCore): ChatApi['roomExtensions'] 
     current,
     ask: async roomId => toExtensions(await room_state.fullState({room_id: roomId}) as readonly unknown[]),
     look,
+    putBy: ({kind, roomId, eventId, body}) => {
+      if (kind !== 'm.notice' || eventId === null || !isBody(body)) return Promise.resolve(null)
+      const found = idsPut.get(eventId) ?? contentOf(engine, roomId, eventId).then(content => {
+        const {id} = fields(content[FIELD])
+        return isId(id) ? id : null
+      })
+      idsPut.set(eventId, found)
+      found.catch(() => idsPut.delete(eventId))
+      return found
+    },
     isLost: async (roomId, extension) => {
       const {code} = await messageOf(roomId, extension)
       return !!code.file && await engine.hasMedia(addressOf(code.file)) === false

@@ -75,5 +75,12 @@
 .changes del { background: light-dark(#f8dcd6, #54291f); }
 .changes ins::before { content: '+'; }
 .changes del::before { content: '−'; }
+.code-id p { margin: 0; }
+.code-id code, .versions code { overflow-wrap: anywhere; }
+.versions, .version { display: grid; gap: .75rem; min-width: 0; margin: 0; }
+.versions { padding: 0; list-style: none; }
+.versions > li { display: grid; gap: .3rem; min-width: 0; }
+.versions p { margin: 0; }
+.version { padding-left: .8rem; border-left: 3px solid var(--line); }
 .taking { display: grid; gap: .3rem; }
 .people-told { margin: 0; padding-left: 1.2rem; }

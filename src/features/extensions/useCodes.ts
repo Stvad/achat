@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {useChatData, useExtensions, useWholeChat} from '@/app/context'
 import type {OwnExtension} from '@/chat/api'
+import {codeIdOf} from './codeId'
 import {inTime, SOON_MS} from './inTime'
 
 /** Reads something about each of these, again when they're others, or for another `version`. Undefined until all of it is there, and null for what
@@ -28,6 +29,17 @@ const useEach = <Read,>(wanted: readonly string[], read: (one: string) => Promis
 export const useCodes = (hashes: readonly string[]) => {
   const {own} = useExtensions()
   return useEach(hashes.filter(own.hasCode), own.code)
+}
+/** By hash, because long code takes a while to read and count. */
+const codeIds = new Map<string, string>()
+/** The code IDs of the person's own code, by its hash. */
+export const useCodeIds = (hashes: readonly string[]) => {
+  const {own} = useExtensions()
+  return useEach(hashes.filter(own.hasCode), async hash => {
+    const source = codeIds.has(hash) ? null : await own.code(hash)
+    if (source !== null) codeIds.set(hash, await codeIdOf(source))
+    return codeIds.get(hash) ?? null
+  })
 }
 /** The code that they agreed to of one that they have, to compare another version with. Null if there's none here. */
 export const useAgreed = (id: string | undefined): string | null | undefined => {

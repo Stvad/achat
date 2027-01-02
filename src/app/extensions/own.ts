@@ -13,7 +13,7 @@ import {askedAgain, asTold, isOn, isSame, isTaking, merge, switchedOff, switched
 import {forgetOldDecisions, oldDecisions, oldKeyOf} from './oldDecisions'
 import type {Runner, Wanted} from './runner'
 import type {ExtensionState, StateOfOne} from './running'
-import {readTaken, type Asked} from './taking'
+import {readTaken, versionBefore, type Asked} from './taking'
 
 export type {InsteadOf} from './kept'
 
@@ -746,6 +746,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
     /** Those that a room carries, by what the person decided about them. */
     ofRooms: {
       idOf,
+      versionBefore,
       /** Those that are on, in which room, without what a room surely doesn't have any more. */
       on: (): readonly Carried[] => onInRooms().filter(carried => !isGone(carried)),
       /** What the room has in its place by now, if that's known: it can be a newer version. */

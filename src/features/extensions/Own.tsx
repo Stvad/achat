@@ -29,6 +29,7 @@ import {unsentCode, useUnsentCode} from './unsent'
 import {useIsUnverified} from './useIsUnverified'
 import {useOrder} from './useOrder'
 import {fromOf, isFromSame} from './versions'
+import {CodeId} from './VersionList'
 
 export const SCREEN = 'extensions'
 /** Where code waits that isn't added yet. */
@@ -96,6 +97,7 @@ const One = ({extension, extension: {id, name, from, rooms, hash}, isNext, onRep
       <ChangeForWhom rooms={rooms} mayBeNoticed={own.answers.rooms(id).length > 0} disabled={busy} isOn={isOn} onChange={chosen => void attempt(async () => own.setRooms(id, chosen))} onOffer={() => setOffering(true)} />
       <Answering key={hash} id={id} name={name} only={rooms?.length === 1 ? rooms[0] : null} />
       {code !== null && <Code source={code} isFolded={isNew} mayFold />}
+      {code !== null && <CodeId source={code} />}
       <Progress transfer={transfer} />
       {error && <p className={large === null ? 'error' : 'quiet'} role="alert">{error} {large !== null && <button className="chip" disabled={busy} onClick={() => void show(large)}>Download</button>}</p>}
       <div className="choices">

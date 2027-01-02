@@ -8,16 +8,20 @@ export type Asked = Pick<ChatApi, 'roomExtensions' | 'identities'>
 /** How many versions may have come since this device last looked. Each is read. */
 const MOST_BETWEEN = 20
 
-/** Whether it comes after the version that they have. The hashes say so, whoever wrote what's in between: the server can name an
- *  older version again, and any message for any id. */
+/** The version that this one took the place of. The hashes say so: the server can name an older version again, and any message for any id. Null if there's
+ *  none, or if it's surely another one that the message has now. */
+export const versionBefore = async <About extends ExtensionAbout>(read: (eventId: string) => Promise<About>, {after, afterId}: Pick<ExtensionAbout, 'after' | 'afterId'>): Promise<About | null> => {
+  if (after === null || afterId === null) return null
+  const before = await read(afterId)
+  return before.version === after ? before : null
+}
+
+/** Whether it comes after the version that they have, whoever wrote what's in between. */
 const comesAfter = async (read: (eventId: string) => Promise<ExtensionAbout>, now: ExtensionAbout, version: string): Promise<boolean> => {
-  let one = now
-  for (let n = 0; n <= MOST_BETWEEN && one.after !== null; n++) {
+  let one: ExtensionAbout | null = now
+  for (let n = 0; n <= MOST_BETWEEN && one; n++) {
     if (one.after === version) return true
-    if (one.afterId === null) return false
-    const before = await read(one.afterId)
-    if (before.version !== one.after) return false
-    one = before
+    one = await versionBefore(read, one)
   }
   return false
 }

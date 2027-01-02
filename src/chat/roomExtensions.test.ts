@@ -9,6 +9,7 @@ import {createRoomSettings} from './roomSettings'
 
 const ROOM = '!a:x'
 const TYPE = 'dev.achat.room.extension'
+const FIELD = 'dev.achat.extension'
 const pointer = (id: string, event: unknown = '$1', sender = '@ann:x') => ({type: TYPE, state_key: id, sender, content: {event}})
 const member = (user_id: string, power_level: number) => ({user_id, display_name: user_id.slice(1, 4), power_level, membership: 'join', avatar_url: null})
 const code = {id: 'a', eventId: '$1', addedBy: '@ann:x'}
@@ -689,6 +690,43 @@ it('knows a message that’s nothing but what achat writes, from any that was pa
   for (const body of sentBefore) expect(await isAsWritten({...second, body}), body).toBe(true)
   const others = [{body: sentBefore[0].replace('Links', 'Other')}, {body: 'Look at this'}, {'m.mentions': {user_ids: ['@ann:x']}}, {msgtype: 'm.text'}, {forwarded: {by: '@bob:x'}}, {format: 'org.matrix.custom.html', formatted_body: 'x'}, {body: (first.body as string).replace('Links', 'Other')}]
   for (const other of others) expect(await isAsWritten({...first, ...other}), JSON.stringify(other)).toBe(false)
+})
+
+it('says when a version was sent, and that it’s the first only if its message says so', async () => {
+  const named = '/** @name Links */'
+  const {extensions, fullState, sendEvent, sendRawEvent} = start()
+  takesWhatIsSent({sendEvent, fullState})
+  const {id} = await extensions.put(ROOM, {name: 'Links', source: named})
+  await extensions.put(ROOM, {name: 'Links', source: named}, id)
+  const [first, second] = (sendRawEvent.mock.calls as unknown as [{content: Record<string, unknown>}][]).map(([{content}]) => content)
+  const about = async (content: Record<string, unknown>, over: object = {}) => {
+    const {isFirst, sentAt} = await start({event: {content, ...over}}).extensions.look(ROOM, {...code, id})
+    return [isFirst, sentAt]
+  }
+  expect(await about(first, {origin_server_ts: 7})).toEqual([true, 7])
+  expect(await about({...first, body: 'Added the extension “Links” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.'}, {origin_server_ts: 'x'})).toEqual([true, undefined])
+  expect(second.body).toContain('Shared a new version of')
+  const {after: _, ...unnamed} = second[FIELD] as Record<string, unknown> // eslint-disable-line @typescript-eslint/no-unused-vars
+  for (const content of [second, {...second, [FIELD]: unnamed}, {...second, body: first.body}, {...first, [FIELD]: {...first[FIELD] as object, id: 'other'}}]) expect(await about(content)).toEqual([undefined, undefined])
+})
+
+it('knows which extension a message put there, without asking about any that says something else', async () => {
+  const body = 'Shared a new version of the extension “Links” with this chat. In achat, everyone can look at it and decide whether to update.'
+  const former = 'Changed the extension “Links” of this conversation. Everyone who uses achat can look at its code and turn it on for themselves.'
+  const ask = async (message: object = {}, field: unknown = {id: 'a', source: 'x'}) => {
+    const {extensions, eventSource} = start({event: {content: {[FIELD]: field}}})
+    const about = {kind: 'm.notice', roomId: ROOM, eventId: '$1', body, ...message}
+    const found = [await extensions.putBy(about), await extensions.putBy(about)]
+    return [...found, eventSource.mock.calls.length]
+  }
+  expect([await ask(), await ask({body: former})]).toEqual([['a', 'a', 1], ['a', 'a', 1]])
+  for (const other of [{body: 'Shared a picture'}, {kind: 'm.text'}, {eventId: null}]) expect(await ask(other), JSON.stringify(other)).toEqual([null, null, 0])
+  for (const field of [null, 7, {id: 7}, {id: 'not one'}]) expect(await ask({}, field)).toEqual([null, null, 1])
+  const {extensions, eventSource} = start({event: {content: {[FIELD]: {id: 'a'}}}})
+  eventSource.mockRejectedValueOnce(new Error('offline'))
+  const about = {kind: 'm.notice', roomId: ROOM, eventId: '$1', body}
+  await expect(extensions.putBy(about)).rejects.toThrow('offline')
+  expect(await extensions.putBy(about), 'asked again').toBe('a')
 })
 
 it('goes by one’s own change also while it can’t be read back, and looks again', async () => {

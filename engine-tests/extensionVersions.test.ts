@@ -1,5 +1,6 @@
 // A conversation's extension gets a new version. Whoever has it on is asked, or, if they chose that for this person, has it at once and is told. When achat isn't sure enough
 // for that is in src/app/extensions/taking.test.ts, and what's shown in src/features/extensions/extensions.test.tsx.
+import {createHash} from 'node:crypto'
 import {expect, it} from 'vitest'
 import {deviceOf, people, soon, untilItKnows} from './achat.ts'
 import {extend, linking} from './extending.ts'
@@ -61,4 +62,16 @@ it('asks the other one and leaves him his until he takes it, comes without askin
   robin.own.ofRooms.keep(garden, robin.only(garden))
   expect([robin.stateIn(garden), links()[1]]).toEqual(['kept', [`${HREF}3`]])
   expect(robin.ran).not.toContain(cake('4').source)
+
+  // The list of versions goes back from the last one to the first.
+  const {roomExtensions} = robins.chat
+  const now = robin.only(garden)
+  const look = (eventId: string) => roomExtensions.look(garden, {...now, eventId})
+  const walked = [await look(now.eventId)]
+  for (let before; (before = await robin.own.ofRooms.versionBefore(look, walked.at(-1)!)); ) walked.push(before)
+  expect(walked.map(({hash, isFirst = false}) => [hash, isFirst])).toEqual(['4', '3', '2', '1'].map(n => [createHash('sha256').update(cake(n).source).digest('hex'), n === '1']))
+  const times = walked.map(({sentAt}) => sentAt!)
+  expect(times).toEqual(times.map(Number).sort((a, b) => b - a))
+  const messages = robins.chat.messages(garden).filter(({kind}) => kind === 'm.notice')
+  expect(await Promise.all(messages.map(roomExtensions.putBy))).toEqual([first.id, first.id, first.id, first.id])
 })
