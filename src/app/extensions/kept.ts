@@ -56,6 +56,8 @@ export interface Copy {
    *  extensions don't have their name, and one that an older achat changed can have that of another version. Not told to other devices: it would count as a
    *  change, and weigh as much as a decision. */
   known: Readonly<Record<string, Known>>
+  /** The rooms where the person decided here what's on, and the room hasn't been told yet (`telling.ts`). */
+  toTell: readonly string[]
 }
 /** After so many versions that nobody looked at, the next one asks. */
 export const MOST_UNTOLD = 10
@@ -63,7 +65,7 @@ export const MOST_UNTOLD = 10
  *  there, which is each version, and for each and the one before them where its code is by now. So what only came never outweighs it. */
 export const BY_HAND = 2 * (MOST_UNTOLD + 1)
 export const NOWHERE: readonly string[] = []
-const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, pictures: {}, leftOver: [], known: {}}
+const NOTHING: Omit<Copy, 'device'> = {follows: null, notNow: null, extensions: [], code: {}, longCode: {}, pictures: {}, leftOver: [], known: {}, toTell: []}
 /** Long code stands apart. An achat from before there was any would try to save it, fail, and then tell the other devices nothing any more, not even an off. */
 export const toStore = (copy: Copy): string => JSON.stringify({...copy, code: Object.fromEntries(Object.entries(copy.code).filter(([hash]) => !copy.longCode[hash]))})
 
@@ -90,6 +92,8 @@ export const untold = ({came = []}: Pick<OwnExtension, 'came'>) => came.filter((
 export const hasNews = (extension: Pick<OwnExtension, 'came'>) => untold(extension).length > 0
 /** Whether nobody has looked yet at the code that it has. */
 export const isUntold = (extension: Pick<OwnExtension, 'came' | 'hash'>) => untold(extension).some(({hash}) => hash === extension.hash)
+/** Of one of a room: the message with the version that they have on, whether or not it runs on this device. Null if none is. */
+export const onThere = (extension: Kept | undefined) => (extension?.carried && isOn(extension) && hasAgreedCode(extension) ? extension.carried.eventId : null)
 export const isWaiting = (extension: Kept) => extension.waits !== null && extension.waits === extension.hash && (isUntold(extension) || !extension.version)
 /** Whether it doesn't run here before they've looked at it, though it may on another device. */
 export const waitsHere = (extension: Kept) => extension.unseen || isWaiting(extension)

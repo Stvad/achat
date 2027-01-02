@@ -1,11 +1,15 @@
-import {beforeEach, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {refusal, tooOften} from '@/chat/engine.testing'
 import {createTelling} from './telling'
 
 const [GARDEN, BALCONY, ME] = ['!garden:x', '!balcony:x', '@me:x']
+const MINUTE_MS = 60_000
 type On = Record<string, string | null>
 
-/** What the person decided, by room. */
-let decided: Record<string, On | null>
+/** What's on by what the person decided, by room. */
+let inUse: Record<string, On | null>
+/** Where they decided it on this device, and that's not told yet. It outlasts achat. */
+let toTell: string[]
 let opened: string[]
 let isFollowing: boolean
 let isLive: boolean
@@ -15,57 +19,82 @@ let room: typeof calm | null
 /** What the conversations know of this person, by room. Null while that isn't known. */
 let said: Record<string, On> | null
 const tell = vi.fn(async (roomId: string, on: ReadonlyMap<string, string>) => { said = {...said, [roomId]: Object.fromEntries(on)} })
+const whoHasIn = vi.fn((roomId: string) => said && new Map(said[roomId] ? [[ME, toMap(said[roomId]) as ReadonlyMap<string, string>]] : []))
 const toMap = (on: On) => new Map(Object.entries(on))
+const ends: (() => void)[] = []
 
-const start = () => createTelling(
-  {isFollowing: () => isFollowing, ofRooms: {inUse: () => new Map(Object.entries(decided).map(([roomId, on]) => [roomId, on && toMap(on)])), opened: () => new Map(opened.map(roomId => [roomId, []]))}},
-  {
-    live: () => isLive, room: () => room as never, people: {me: ME}, reading: {sharing: () => ({reading, typing: true})},
-    whoHas: {in: roomId => said && new Map(said[roomId] ? [[ME, toMap(said[roomId]) as ReadonlyMap<string, string>]] : []), tell},
-  },
-)
+const start = () => {
+  ends.splice(0).forEach(end => end())
+  const {look, end} = createTelling(
+    {isFollowing: () => isFollowing, ofRooms: {
+      inUse: () => new Map(Object.entries(inUse).map(([roomId, on]) => [roomId, on && toMap(on)])), opened: () => new Map(opened.map(roomId => [roomId, []])),
+      toTell: () => toTell, told: roomId => { toTell = toTell.filter(other => other !== roomId) },
+    }},
+    {live: () => isLive, room: () => room as never, people: {me: ME}, reading: {sharing: () => ({reading, typing: true})}, whoHas: {in: whoHasIn, tell}},
+  )
+  ends.push(end)
+  return {look, end}
+}
+const pass = (ms = 0) => vi.advanceTimersByTimeAsync(ms)
 const told = () => tell.mock.calls.map(([roomId, on]) => [roomId, Object.fromEntries(on)])
+/** Here, by hand. */
+const decide = (roomId: string, on: On) => {
+  inUse = {...inUse, [roomId]: on}
+  toTell = [...new Set([...toTell, roomId])]
+}
 
 beforeEach(() => {
-  tell.mockClear()
+  vi.useFakeTimers()
+  vi.clearAllMocks()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  ;[decided, opened, isFollowing, isLive, reading, room, said] = [{[GARDEN]: {seeds: '$1', poll: null}}, [GARDEN], true, true, true, calm, {}]
+  ;[inUse, toTell, opened, isFollowing, isLive, reading, room, said] = [{[GARDEN]: {seeds: '$1', poll: null}}, [], [GARDEN], true, true, true, calm, {}]
+})
+afterEach(() => {
+  ends.splice(0).forEach(end => end())
+  vi.useRealTimers()
 })
 
-it('tells a chat that’s opened what’s on, once, and nothing if it knows that', () => {
+it('tells a chat that’s opened what’s on, once, and nothing if it knows that', async () => {
   const {look} = start()
   look()
+  look()
+  await pass()
   look()
   expect(told()).toEqual([[GARDEN, {seeds: '$1'}]])
   start().look() // as after a restart, or on another device
   expect(told()).toHaveLength(1)
 })
 
-it('tells nothing of a chat that wasn’t opened, until something is decided there', () => {
-  opened = []
+it('tells a chat that wasn’t opened only what was decided here, also for the first time', async () => {
+  ;[opened, inUse] = [[], {[GARDEN]: {seeds: '$1'}}]
   const {look} = start()
+  look()
+  inUse = {[GARDEN]: {seeds: '$2'}} // on another device, which tells it
   look()
   expect(told()).toEqual([])
-  decided = {...decided, [GARDEN]: {seeds: '$2', poll: null}}
+  decide(BALCONY, {seeds: '$2'})
   look()
-  expect(told()).toEqual([[GARDEN, {seeds: '$2'}]])
+  await pass()
+  expect([told(), toTell]).toEqual([[[BALCONY, {seeds: '$2'}]], []])
 })
 
-it('tells of another version, of an off and of one more', () => {
+it('tells of what changes by itself, or on another device, in a chat that was opened', async () => {
   const {look} = start()
   for (const on of [{seeds: '$1'}, {seeds: '$2'}, {seeds: null}, {seeds: null, poll: '$3'}] as On[]) {
-    decided = {[GARDEN]: on}
+    inUse = {[GARDEN]: on}
     look()
+    await pass()
   }
   expect(told()).toEqual([{seeds: '$1'}, {seeds: '$2'}, {}, {poll: '$3'}].map(on => [GARDEN, on]))
 })
 
 it('says nothing where none was ever on, and where one is only gone', () => {
-  decided = {[GARDEN]: {seeds: null}}
+  decide(GARDEN, {seeds: null})
   const {look} = start()
   look()
+  expect(toTell, 'nothing is left to tell').toEqual([])
   said = {[GARDEN]: {seeds: '$1', poll: '$2'}}
-  decided = {[BALCONY]: {}, [GARDEN]: {poll: '$2'}}
+  inUse = {[BALCONY]: {}, [GARDEN]: {poll: '$2'}}
   look()
   expect(told()).toEqual([])
 })
@@ -86,9 +115,11 @@ it('waits for the connection, the account’s list, and what the chat knows', ()
 
 it('says nothing while this device doesn’t know what’s on, in a chat that was left, and in one that’s closed', () => {
   const {look} = start()
-  decided = {[GARDEN]: null}
+  decide(GARDEN, {seeds: '$1'})
+  const now = inUse
+  inUse = {[GARDEN]: null}
   look()
-  decided = {[GARDEN]: {seeds: '$1'}}
+  inUse = now
   for (room of [null, {...calm, invited: true}, {...calm, replaced: true}]) look()
   expect(told()).toEqual([])
   room = calm
@@ -105,40 +136,139 @@ it('waits until the chat is read, except for its threads', () => {
   expect(told()).toEqual([[GARDEN, {seeds: '$1'}]])
 })
 
-it('doesn’t tell by itself for whoever reads in private, only once they decide something', () => {
+it('tells for whoever reads in private only what they decide, and not what comes by itself once they open the chat', async () => {
   reading = false
   const {look} = start()
   look()
+  inUse = {[GARDEN]: {seeds: '$2', poll: null}}
+  look()
+  reading = true // what was read before that stays their own business
+  look()
   expect(told()).toEqual([])
-  decided = {[GARDEN]: {seeds: '$2', poll: null}}
+  reading = false
+  decide(GARDEN, {seeds: '$2', poll: '$3'})
   look()
-  expect(told()).toEqual([[GARDEN, {seeds: '$2'}]])
+  await pass()
+  expect(told()).toEqual([[GARDEN, {seeds: '$2', poll: '$3'}]])
 })
 
-it('tells what was decided without a connection, also for whoever reads in private', () => {
+it('doesn’t tell what came by itself any more once they read in private', () => {
+  const {look} = start()
+  room = {...calm, unreadInRoom: 1}
+  look()
+  ;[room, reading] = [calm, false]
+  look()
+  expect(told()).toEqual([])
+})
+
+it('tells after a restart what was decided before, also for whoever reads in private', async () => {
   ;[reading, isLive] = [false, false]
-  const {look} = start()
-  look()
-  decided = {[GARDEN]: {seeds: null, poll: '$4'}}
-  look()
+  said = {[GARDEN]: {seeds: '$1'}}
+  decide(GARDEN, {seeds: null})
+  start().look()
   isLive = true
-  look()
-  expect(told()).toEqual([[GARDEN, {poll: '$4'}]])
+  start().look()
+  await pass()
+  expect([told(), toTell]).toEqual([[[GARDEN, {}]], []])
 })
 
-it('tries again once there’s a connection again, and not before', async () => {
-  tell.mockRejectedValueOnce(new Error('offline'))
+it('tells what they decide while it’s telling the one before', async () => {
+  const sending = Promise.withResolvers<void>()
+  tell.mockReturnValueOnce(sending.promise)
+  const {look} = start()
+  decide(GARDEN, {seeds: '$1'})
+  look()
+  decide(GARDEN, {seeds: null})
+  look()
+  expect(told()).toEqual([[GARDEN, {seeds: '$1'}]])
+  said = {[GARDEN]: {seeds: '$1'}}
+  sending.resolve()
+  await pass()
+  expect([told().slice(1), toTell]).toEqual([[[GARDEN, {}]], []])
+})
+
+it('tells many chats one after the other, and asks only a few at once what they know', async () => {
+  const many = Array.from({length: 12}, (_, i) => `!${i}:x`)
+  many.forEach(id => decide(id, {seeds: '$1'}))
+  said = null
+  const {look} = start()
+  opened = []
+  look()
+  expect(new Set(whoHasIn.mock.calls.map(([id]) => id)).size).toBe(5)
+  said = {}
+  look()
+  await pass()
+  expect(told()).toHaveLength(1)
+  await pass(5000)
+  expect(told()).toHaveLength(2)
+  await pass(50_000)
+  expect([told().map(([id]) => id), toTell]).toEqual([many, []])
+})
+
+it('tries again, rarer each time and not for ever, and sooner with a new connection', async () => {
+  tell.mockRejectedValue(new Error('in vain'))
   const {look} = start()
   look()
-  await Promise.resolve()
+  await pass()
   look()
+  await pass(MINUTE_MS - 1)
   expect(told()).toHaveLength(1)
+  await pass(1)
+  expect(told()).toHaveLength(2)
   isLive = false
   look()
   isLive = true
   look()
+  await pass()
   look()
-  expect(told()).toEqual([[GARDEN, {seeds: '$1'}], [GARDEN, {seeds: '$1'}]])
+  expect(told()).toHaveLength(3)
+  await pass(600 * MINUTE_MS)
+  expect(told()).toHaveLength(5)
+  isLive = false
+  look()
+  isLive = true
+  look()
+  expect(told(), 'not once more').toHaveLength(5)
+  decide(GARDEN, {seeds: '$7'})
+  look()
+  expect(told().at(-1), 'but what’s decided since').toEqual([GARDEN, {seeds: '$7'}])
+  tell.mockReset().mockImplementation(async () => {})
+})
+
+it('leaves it where the server says no, and waits as long as it says', async () => {
+  tell.mockRejectedValueOnce(tooOften(20_000)).mockRejectedValueOnce(refusal(403))
+  const {look} = start()
+  look()
+  await pass(19_999)
+  look()
+  expect(told()).toHaveLength(1)
+  await pass(1)
+  expect(told()).toHaveLength(2)
+  await pass(600 * MINUTE_MS)
+  expect(told()).toHaveLength(2)
+})
+
+it('tells it once more where nobody knows whether the one before got there', async () => {
+  tell.mockRejectedValueOnce(new Error('No answer in time.'))
+  decide(GARDEN, {seeds: '$1'})
+  const {look} = start()
+  look()
+  await pass()
+  decide(GARDEN, {seeds: null})
+  look()
+  await pass()
+  expect(told()).toEqual([[GARDEN, {seeds: '$1'}], [GARDEN, {}]])
+})
+
+it('ends with achat', async () => {
+  tell.mockRejectedValueOnce(new Error('in vain'))
+  const {look, end} = start()
+  look()
+  await pass()
+  end()
+  look()
+  await pass(600 * MINUTE_MS)
+  expect(told()).toHaveLength(1)
 })
 
 it('can be called by what it changes itself', () => {

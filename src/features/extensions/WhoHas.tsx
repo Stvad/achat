@@ -2,8 +2,7 @@ import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
 import {settle} from '@/app/settled'
 import type {RoomExtension, RoomPerson} from '@/chat/api'
-import {listed} from '../listed'
-import {plainly} from '../whom'
+import {whom} from '../whom'
 import {Theirs} from './Shown'
 import {useSentAt} from './useCodes'
 import {momentOf} from './versions'
@@ -17,9 +16,8 @@ interface Who {
   /** Nothing is known of them. They may have it on in an achat from before it told. */
   unknown: readonly RoomPerson[]
 }
-/** In big chats, a list of names tells nobody anything. */
-const MOST_NAMES = 20
-const LONGEST_NAME = 200 // with the id, where they could be mistaken for someone else
+/** In big chats, a list of names tells nobody anything. And anybody can say that they have any version. */
+const [MOST_NAMES, MOST_VERSIONS] = [20, 10]
 
 /** Who is in the chat, without those who haven't joined. Null until that's known, or while `isWanted` isn't set. */
 const usePeople = (roomId: string, isWanted: boolean): readonly RoomPerson[] | null => {
@@ -27,8 +25,13 @@ const usePeople = (roomId: string, isWanted: boolean): readonly RoomPerson[] | n
   const [people, setPeople] = useState<readonly RoomPerson[] | null>(null)
   useEffect(() => {
     if (!isWanted) return
-    let left = false
-    const load = () => void chat.people.inRoom(roomId).then(all => left || setPeople(all.filter(({invited}) => !invited)), error => console.warn('Who is in the room isn’t known', error))
+    let [left, asked, answered] = [false, 0, 0]
+    const show = (nth: number, all: readonly RoomPerson[]) => {
+      if (left || nth < answered) return
+      answered = nth
+      setPeople(all.filter(({invited}) => !invited))
+    }
+    const load = () => void chat.people.inRoom(roomId).then(show.bind(null, ++asked), error => console.warn('Who is in the room isn’t known', error))
     load()
     const stop = chat.people.watch(roomId, load)
     return () => {
@@ -38,27 +41,41 @@ const usePeople = (roomId: string, isWanted: boolean): readonly RoomPerson[] | n
   }, [chat, roomId, isWanted])
   return people
 }
-/** Who has a chat's extension on, as each person's achat says of them. Of oneself it's what was decided, which the chat may not have heard yet. Null while it isn't known. */
+/** Who has a chat's extension on, as each person's achat says of them. Of oneself it's what was decided, which the chat may not have heard yet, unless this device waits for a
+ *  word about that. Null while it isn't known. */
 export const useWhoHas = (roomId: string, {id}: Pick<RoomExtension, 'id'>): Who | null => {
   const {own} = useExtensions()
   const said = useChatData(chat => chat.whoHas.in(roomId), [roomId])
   const people = usePeople(roomId, said !== null)
-  const mine = own.ofRooms.inUse().get(roomId)?.get(id) ?? null
+  const here = own.ofRooms.inUse().get(roomId)
+  const [isUnsure, mine] = [here === null, here?.get(id) ?? null]
   return useStill(useMemo(() => {
     if (!said || !people) return null
-    const versionOf = ({id: personId, me}: RoomPerson) => (me ? mine : said.get(personId)?.get(id) ?? null)
+    const versionOf = ({id: personId, me}: RoomPerson) => (me && !isUnsure ? mine : said.get(personId)?.get(id) ?? null)
+    const isKnown = ({id: personId, me}: RoomPerson) => (me && !isUnsure) || said.has(personId)
     const others = people.filter(person => versionOf(person) === null)
     return {
       people, on: Map.groupBy(people.filter(person => versionOf(person) !== null), person => versionOf(person)!),
-      off: others.filter(({id: personId, me}) => me || said.has(personId)), unknown: others.filter(({id: personId, me}) => !me && !said.has(personId)),
+      off: others.filter(isKnown), unknown: others.filter(person => !isKnown(person)),
     }
-  }, [said, people, mine, id]))
+  }, [said, people, isUnsure, mine, id]))
 }
 
-export const Names = ({people}: {people: readonly RoomPerson[]}) => {
-  const all = people.toSorted((one, other) => Number(other.me) - Number(one.me)).map(({me, name}) => (me ? 'you' : plainly(name, LONGEST_NAME)))
+/** What to call somebody, with the id where that isn't all of the name that the chat shows: another one could be left with the same. */
+const calledIn = (person: RoomPerson) => {
+  const {name, id} = whom(person)
+  return id !== undefined && name !== person.name ? `${name} (${id})` : name
+}
+/** Each apart, because a name can look like several, or like the rest of a sentence. */
+const Names = ({people}: {people: readonly RoomPerson[]}) => {
+  const all = people.toSorted((one, other) => Number(other.me) - Number(one.me))
   const more = all.length - MOST_NAMES
-  return <Theirs text={listed(more > 1 ? [...all.slice(0, MOST_NAMES), `${more} others`] : all)} />
+  return (
+    <ul className="names">
+      {all.slice(0, more > 1 ? MOST_NAMES : Infinity).map(person => <li key={person.id}>{person.me ? 'You' : <Theirs text={calledIn(person)} />}</li>)}
+      {more > 1 && <li className="more">and {more} others</li>}
+    </ul>
+  )
 }
 
 const inNumbers = ({people, on, unknown}: Who): string => {
@@ -68,20 +85,22 @@ const inNumbers = ({people, on, unknown}: Who): string => {
 }
 
 const List = ({roomId, extension, who: {on, off, unknown}}: {roomId: string; extension: RoomExtension; who: Who}) => {
-  const others = [...on.keys()].filter(eventId => eventId !== extension.eventId)
-  const sentAt = useSentAt(roomId, extension, others)
-  const times = new Map(others.map(eventId => [eventId, sentAt?.get(eventId) ?? undefined]))
+  const others = [...on].filter(([eventId]) => eventId !== extension.eventId).sort(([, one], [, other]) => other.length - one.length)
+  const [some, rest] = [others.slice(0, MOST_VERSIONS), others.slice(MOST_VERSIONS)]
+  const sentAt = useSentAt(roomId, extension, some.map(([eventId]) => eventId))
+  const at = (eventId: string) => sentAt?.get(eventId) ?? 0
   const now = on.get(extension.eventId)
   return (
     <>
       <ul className="uses-which">
-        {now && <li><b>This chat’s version:</b> <Names people={now} /></li>}
-        {others.sort((one, other) => (times.get(other) ?? 0) - (times.get(one) ?? 0)).map(eventId => {
-          const moment = momentOf(times.get(eventId))
-          return <li key={eventId}><b>{moment ? `Version from ${moment}:` : 'Another version:'}</b> <Names people={on.get(eventId)!} /></li>
+        {now && <li><b>This chat’s version</b><Names people={now} /></li>}
+        {some.toSorted(([one], [other]) => at(other) - at(one)).map(([eventId, people]) => {
+          const moment = momentOf(at(eventId))
+          return <li key={eventId}><b>{moment ? `Version from ${moment}` : 'Another version'}</b><Names people={people} /></li>
         })}
-        {off.length > 0 && <li><b>Not on:</b> <Names people={off} /></li>}
-        {unknown.length > 0 && <li><b>Not known:</b> <Names people={unknown} /><small>They haven’t turned on an extension here yet, or use another app or an older achat.</small></li>}
+        {rest.length > 0 && <li><b>Other versions</b><Names people={rest.flatMap(([, people]) => people)} /></li>}
+        {off.length > 0 && <li><b>Not on</b><Names people={off} /></li>}
+        {unknown.length > 0 && <li><b>Not known</b><Names people={unknown} /><small>Their achat hasn’t said. They may not have turned one on here, or use another app.</small></li>}
       </ul>
       <p className="quiet">Each person’s achat tells this chat by itself. Nobody can check whether it’s true.</p>
     </>

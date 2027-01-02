@@ -18,7 +18,8 @@ const RELATION = 'm.replace'
 const READS_NOTHING = {[MARK]: {}}
 const PAGE = 100
 const [LONGEST_NAME, LONGEST_VALUE] = [100, 1000]
-/** What achat says itself begins with this (`whoHas.ts`). No extension may set or read it, or one could pass its own words off as achat's. */
+/** What achat says itself begins with this (`whoHas.ts`). No extension may set or read it, or one could pass its own words off as achat's. Of each person, only their own word
+ *  counts, and nobody passes it on for them. */
 const OURS = 'dev.achat.'
 const isOurs = (name: unknown) => typeof name === 'string' && name.startsWith(OURS)
 const LONGEST_OF_OURS = 4000
@@ -76,25 +77,27 @@ export const learnFrom = (values: Values, event: unknown) => {
   for (const [name, byPerson] of Object.entries(fieldsOf(fieldsOf(content).values))) {
     if (!isName(name)) continue
     for (const [person, text] of Object.entries(fieldsOf(byPerson))) {
-      const found = read(name, text)
+      const found = person === sender || !isOurs(name) ? read(name, text) : null
       if (found) learn(values, name, person, {...found, isOwnWord: person === sender})
     }
   }
 }
 
 const lengthOf = (text: string) => new TextEncoder().encode(text).length
-/** All of one's own, and of what's known of others the newest that fits, so that nobody can fill it up for the rest. */
+/** All of one's own, and of what's known of others the newest that fits, so that nobody can fill it up for the rest. What achat says itself takes no room from extensions. */
 export const toContent = (values: Values, me: string): Raw => {
-  const all = [...values].flatMap(([name, byPerson]) => [...byPerson].map(([person, known]) => ({name, person, known, isMine: person === me})))
+  const all = [...values].flatMap(([name, byPerson]) => [...byPerson].flatMap(([person, known]) => (person !== me && isOurs(name) ? [] : [{name, person, known, rank: person !== me ? 2 : isOurs(name) ? 1 : 0}])))
   const content: Record<string, Record<string, string>> = {}
   let bytes = 0
-  for (const {name, person, known, isMine} of all.toSorted((one, other) => Number(other.isMine) - Number(one.isMine) || other.known.at - one.known.at)) {
+  for (const {name, person, known, rank} of all.toSorted((one, other) => one.rank - other.rank || other.known.at - one.known.at)) {
     const text = written(known)
-    bytes += lengthOf(JSON.stringify([name, person, text])) + 10
-    if (bytes > MOST_BYTES) {
-      if (isMine) throw new Error('Your extensions keep too much in this chat already.')
+    const length = lengthOf(JSON.stringify([name, person, text])) + 10
+    if (bytes + length > MOST_BYTES) {
+      if (rank === 1) continue
+      if (rank === 0) throw new Error('Your extensions keep too much in this chat already.')
       break
     }
+    bytes += length
     // Also for a name such as `__proto__`.
     if (!Object.hasOwn(content, name)) Object.defineProperty(content, name, {value: {}, enumerable: true})
     Object.defineProperty(content[name], person, {value: text, enumerable: true})
@@ -122,6 +125,8 @@ interface Room {
   values: Values
   /** Whether that's all there is, as far as the server says. */
   isKnown: boolean
+  /** This device can't read what this person set last, which may be more than it knows of. */
+  isOwnLocked: boolean
   looking: Promise<void> | null
   failures: number
   /** After a failure, before it's tried again by itself. */
@@ -167,7 +172,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
         // The newest first, and each has all of its sender's own.
         const isOwnLocked = given.filter(({sender}) => sender === userId).slice(0, 1).some(isLocked)
         events.forEach(event => learnFrom(room.values, event))
-        if (isNewest() && (wait === null || !isOwnLocked)) Object.assign(room, {isKnown: true, failures: 0})
+        if (isNewest() && (wait === null || !isOwnLocked)) Object.assign(room, {isKnown: true, isOwnLocked, failures: 0})
         show(room)
         if (wait === null || !given.some(isLocked)) return
         await new Promise<void>(resolve => after(wait, resolve))
@@ -190,7 +195,7 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
 
   let hears: Promise<unknown> | null = null
   const follow = (roomId: string): Room => {
-    const room = rooms.get(roomId) ?? {values: new Map(), isKnown: false, looking: null, failures: 0, isWaiting: false, own: new Map(), next: null, last: Promise.resolve(), shown: null}
+    const room = rooms.get(roomId) ?? {values: new Map(), isKnown: false, isOwnLocked: false, looking: null, failures: 0, isWaiting: false, own: new Map(), next: null, last: Promise.resolve(), shown: null}
     rooms.set(roomId, room)
     hears ??= widgets.setWidgetFeed({enabled: true}).catch(error => {
       hears = null
@@ -227,6 +232,11 @@ export const createValues = (core: ChatCore): ChatApi['values'] & {opened(roomId
     try {
       while (!room.isKnown) await (room.looking ?? look(roomId, room)) // or it could go back to something older
       if (isOver) throw new Error('achat was closed or signed out.')
+      // It would take the place of that one, and what's only in there would be lost. What the person does is worth that, but not what achat tells by itself.
+      if (room.isOwnLocked && sent.every(([name]) => isOurs(name))) {
+        room.isKnown = false // the key may come
+        throw new Error('This device can’t read yet what you share in this chat.')
+      }
       const values: Values = new Map([...room.values].map(([name, byPerson]) => [name, new Map(byPerson)]))
       for (const [name, {value}] of sent) {
         const byPerson = values.get(name) ?? new Map<string, Known>()

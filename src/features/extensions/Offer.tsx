@@ -91,7 +91,7 @@ export const WhatHappens = ({offering: {room, there, error, choose, isSending, s
         <legend>This chat has “<Theirs text={name} />” {timesInWords(several.length)}. Which one should this replace?</legend>
         {several.map(each => ({...each, day: dayOf(each)})).map(({id, by, day}) => <label key={id}><input type="radio" name="replaces" checked={before?.id === id} onChange={() => choose(id)} /><span>{by === null ? 'The one you shared' : <>The one shared by <Theirs text={by} /></>}{day}</span></label>)}
       </fieldset>}
-      <p>{same ? 'This chat already has this version, so nothing is sent.'
+      <p>{same ? 'This chat already has this version, so no message is sent.'
         : before ? <><b>This replaces the version that’s there</b>{before.by !== null && <>, shared by <Theirs text={before.by} /></>}. Everyone who uses it is asked about the new one, except people who update without asking.</>
           : `The chat gets a message.${several.length ? '' : ' Each person decides whether to turn it on.'}`}</p>
       <p>For you it’s on there right away.{elsewhere === 'stays' ? ' Yours stays as it is.' : elsewhere && ` ${UPDATES_YOURS}`}</p>

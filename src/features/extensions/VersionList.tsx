@@ -1,6 +1,6 @@
 import {useEffect, useId, useRef, useState} from 'react'
 import {useChatData, useExtensions, useStill, useWholeChat} from '@/app/context'
-import type {ExtensionAbout, RoomExtension, RoomPerson} from '@/chat/api'
+import type {ExtensionAbout, RoomExtension} from '@/chat/api'
 import {LARGE, Larger} from '../../../shared/codeFile'
 import {isSameCode, isSameName, readClaims, versionBefore} from '../../../shared/extension'
 import {useAttempt} from '../useAttempt'
@@ -12,7 +12,7 @@ import {Claim, Code, OFF, Theirs} from './Shown'
 import {Progress, useTransfer} from './transfer'
 import {useCodeIds} from './useCodes'
 import {momentOf} from './versions'
-import {Names, useWhoHas} from './WhoHas'
+import {useWhoHas} from './WhoHas'
 
 interface Version extends ExtensionAbout {
   eventId: string
@@ -146,8 +146,8 @@ const Opened = ({roomId, extension, version, before: listed, read}: InList) => {
     </>
   )
 }
-/** `others` are those who have it on, as their achat says. */
-const One = ({isNow, isOfChat, yours, others, ...inList}: InList & {isNow: boolean; isOfChat: boolean; yours: string; others: readonly RoomPerson[]}) => {
+/** `others` is how many have it on, besides oneself. */
+const One = ({isNow, isOfChat, yours, others, ...inList}: InList & {isNow: boolean; isOfChat: boolean; yours: string; others: number}) => {
   const [isOpen, setOpen] = useState(false)
   const id = useId()
   const {sentAt, writtenBy, writer, addedBy, codeId, trustIssue} = inList.version
@@ -155,7 +155,7 @@ const One = ({isNow, isOfChat, yours, others, ...inList}: InList & {isNow: boole
   return (
     <li>
       <div className="choices"><b id={id}>{moment}</b>{isOfChat && <small>This chat’s version</small>}<button className="chip" aria-expanded={isOpen} aria-describedby={id} onClick={() => setOpen(!isOpen)}>{isOpen ? 'Hide this version' : 'Show this version'}</button></div>
-      <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{others.length > 0 && <> On for <Names people={others} />.</>}{codeId !== null && <small className="quiet"> Code ID <code>{shortOf(codeId)}</code></small>}</p>
+      <p>Sent by <Theirs text={writtenBy} />{writtenBy !== writer.id && <> <small className="quiet"><Theirs text={writer.id} /></small></>}.{trustIssue && <> <span className={trustIssue.level === 'warning' ? 'error' : 'quiet'}>{trustIssue.text}.</span></>}{isNow && addedBy !== null && <> According to the server, <Theirs text={addedBy} /> shared it here.</>}{yours && <b>{yours}</b>}{others > 0 && ` On for ${others === 1 ? 'one other person' : `${others} others`} here, as their achat says.`}{codeId !== null && <small className="quiet"> Code ID <code>{shortOf(codeId)}</code></small>}</p>
       {isOpen && <div className="version"><Opened {...inList} /></div>}
     </li>
   )
@@ -169,7 +169,7 @@ const List = ({roomId, extension, ofChat}: {roomId: string; extension: RoomExten
   return (
     <>
       {encrypted === false && <p className="quiet">This chat isn’t encrypted, so its server could have changed who these are from, and the code.</p>}
-      <ol className="versions" aria-label="Versions">{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} before={found[nth + 1]} isNow={nth === 0} isOfChat={version.eventId === ofChat} yours={yoursOf(version)} others={who?.on.get(version.eventId)?.filter(({me}) => !me) ?? []} read={read} />)}</ol>
+      <ol className="versions" aria-label="Versions">{found.map((version, nth) => <One key={nth} roomId={roomId} extension={extension} version={version} before={found[nth + 1]} isNow={nth === 0} isOfChat={version.eventId === ofChat} yours={yoursOf(version)} others={who?.on.get(version.eventId)?.filter(({me}) => !me).length ?? 0} read={read} />)}</ol>
       {isReading || (end === 'first' && isOneMissing === undefined) ? <p className="quiet" role="status">Loading…</p>
         : end === 'first' ? <p className="quiet">{isOneMissing ? 'You have or had a version here that isn’t in this list.' : 'Its message says that it’s the first one.'}</p>
           : end === null ? <div className="choices"><button className="chip" onClick={() => void more()}>Show more</button></div>

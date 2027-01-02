@@ -140,6 +140,7 @@ export const statusOf = (state: ExtensionState, {isShown = false, isNext = false
 export const timesInWords = (n: number) => (n === 2 ? 'twice' : `${n} times`)
 /** Wherever somebody turns on what a chat has. What they have just for themselves isn't told. */
 export const TOLD = 'Everyone in this chat can see that you have it on, and which version.'
+export const TOLD_THERE = 'Everyone there can see that you have it on, and which version.'
 /** Where a yes is about more than what's on the page. */
 export const UPDATES_YOURS = 'This updates yours, wherever you have it.'
 

@@ -381,7 +381,7 @@ it('says who can read it in a chat that isn’t encrypted, and where the chat’
   expect(ticked()[0][0]).toBe('Garden clubHas the version you have now. It isn’t encrypted: everyone there and its server can read it.')
   expect(page.textContent).not.toContain('is on right away')
   await tick('Balcony')
-  expect([ticked()[1][0], page.textContent!.includes('For you, the one in Balcony is on right away.')]).toEqual(['BalconyHas another version, from Tom. You haven’t said yes to that one.', true])
+  expect([ticked()[1][0], page.textContent!.includes('For you, the one in Balcony is on right away. Everyone there can see that you have it on, and which version.')]).toEqual(['BalconyHas another version, from Tom. You haven’t said yes to that one.', true])
   await press('Update')
   await until(async () => expect(await codeThere(BALCONY)).toEqual([has.get(BALCONY)![0].eventId, NEW]))
 })

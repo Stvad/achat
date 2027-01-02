@@ -13,12 +13,12 @@ it('reads for each person what they have on, and nothing where nobody can know',
   expect(whoHas.in(ROOM), 'the same until something changes').toBe(whoHas.in(ROOM))
 })
 
-it('tells it in an order that depends on nothing else', async () => {
+it('tells it, also that nothing is on', async () => {
   const put = vi.fn(async () => {})
   const {tell} = createWhoHas({of: () => null, put})
   await tell(ROOM, new Map([['seeds', '$1'], ['poll', '$2']]))
   await tell(ROOM, new Map())
-  expect(put.mock.calls).toEqual([[ROOM, 'dev.achat.extensions', 'poll $2 seeds $1'], [ROOM, 'dev.achat.extensions', '']])
+  expect(put.mock.calls).toEqual([[ROOM, 'dev.achat.extensions', 'seeds $1 poll $2'], [ROOM, 'dev.achat.extensions', '']])
 })
 
 it('leaves out what can’t be one', () => {

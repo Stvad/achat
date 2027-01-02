@@ -384,7 +384,45 @@ it('gives extensions all but what achat says itself, which can be longer', async
   await expect(values.put(ROOM, ours, `${long}x`)).rejects.toThrow('at most 4000 characters')
   expect(sent()).toEqual([])
   await given.put(ROOM, 'n', 2)
-  expect(sent(), 'and hands it on').toEqual([{n: {[ME]: 2, [BEA]: 1}, [ours]: {[BEA]: long}}])
+  expect(sent(), 'and nobody passes it on for somebody').toEqual([{n: {[ME]: 2, [BEA]: 1}}])
+})
+
+it('takes only from each person themselves what achat says of them', async () => {
+  const ours = 'dev.achat.extensions'
+  const {of} = open([event(BEA, {[ours]: {[BEA]: 'a $1', [CEM]: 'a $1', [ME]: 'a $1'}}, 9), event(CEM, {[ours]: {[CEM]: 'a $2'}})])
+  of()
+  await settle()
+  expect(of(ours)).toEqual([[BEA, 'a $1'], [CEM, 'a $2']])
+})
+
+it('keeps what achat says out where extensions need the room', async () => {
+  const ours = 'dev.achat.extensions'
+  const full = Object.fromEntries(Array.from({length: 43}, (_, i) => [`v${i}`, {[ME]: 'x'.repeat(1000)}]))
+  const {values, sent} = open([event(ME, full), event(BEA, {n: {[BEA]: 1}})])
+  const [theirs, achats] = [values.put(ROOM, 'n', 1), values.put(ROOM, ours, 'x'.repeat(4000))]
+  await Promise.all([theirs, achats])
+  expect(sent()[0]).toEqual({...Object.fromEntries(Object.keys(full).map(name => [name, {[ME]: 'x'.repeat(1000)}])), n: {[ME]: 1, [BEA]: 1}})
+})
+
+it('lets achat say nothing while one’s own can’t be read, because it would take the place of that', async () => {
+  const ours = 'dev.achat.extensions'
+  const locked = {type: 'm.room.encrypted', sender: ME, content: {}}
+  const {values, sent, roomEventRelations} = open([locked])
+  const refused = expect(values.put(ROOM, ours, 'a $1')).rejects.toThrow('can’t read yet')
+  await vi.advanceTimersByTimeAsync(5000)
+  await refused
+  expect(sent()).toEqual([])
+  roomEventRelations.mockResolvedValue({chunk: [event(ME, {n: {[ME]: 50}})]})
+  await vi.advanceTimersByTimeAsync(5000)
+  await values.put(ROOM, ours, 'a $1')
+  expect(sent(), 'once the key is there').toEqual([{n: {[ME]: 50}, [ours]: {[ME]: 'a $1'}}])
+  roomEventRelations.mockResolvedValue({chunk: [locked]})
+  values.opened(ROOM)
+  void values.put(ROOM, ours, 'b $1').catch(() => {})
+  const pressed = values.put(ROOM, 'n', 51)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await pressed
+  expect(sent().at(-1), 'what the person does goes out, with that').toEqual({n: {[ME]: 51}, [ours]: {[ME]: 'b $1'}})
 })
 
 it('sends nothing after signing out', async () => {

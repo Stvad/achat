@@ -8,7 +8,7 @@ import {readers} from '../WhoReads'
 import {lookInChat, lookInChats, type ChatToo, type Mine} from './chatsToo'
 import {SendPictures} from './Pictures'
 import {Send} from './Send'
-import {PANEL, Theirs, UPDATES_YOURS} from './Shown'
+import {PANEL, Theirs, TOLD_THERE, UPDATES_YOURS} from './Shown'
 
 const ORDER: readonly ChatToo['is'][] = ['mine', 'other', 'twice', 'unknown', 'closed', 'same']
 /** Undefined until it's known which chats have one with this name, and what. Nothing as long as `mine` is null. */
@@ -86,7 +86,7 @@ export const ChatsToo = ({chats: {all, chosen, tick, again}, has, isThere, name,
           {each.is === 'other' && <Look roomId={each.roomId} />}
         </div>
       ))}</fieldset>}
-      {comesOn.length > 0 && <p>For you, the one in <Theirs text={listed(comesOn.map(({roomId}) => nameOf(roomId)))} /> is on right away.</p>}
+      {comesOn.length > 0 && <p>For you, the one in <Theirs text={listed(comesOn.map(({roomId}) => nameOf(roomId)))} /> is on right away. {TOLD_THERE}</p>}
       {open.length > 0 && <p>The code goes out in your name to each chat you tick. People who update without asking get it before they’ve seen it. Check it for private things first.</p>}
       {open.length > 0 && writer !== null && <p>They’ll see that you shared it, but not that it came from <Theirs text={writer} />.</p>}
       {open.length > 0 && pictures.length > 0 && <SendPictures isOn={sendsPictures} disabled={disabled} onChange={onSendPictures} />}

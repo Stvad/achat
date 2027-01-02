@@ -348,7 +348,7 @@ const Add = ({roomId, unsent, unsent: {source, replacing, onto}, isKept, onChang
           <Code source={source} isFolded />
           <Danger />
           {offered ? <WhatHappens offering={offering} offered={offered} writer={null} />
-            : <p>This sends the code to the chat as a message. Everyone there can look at it and decide. {staysOff ? 'For you it stays off.' : 'For you it’s on right away.'}{!staysOff && isElsewhereOther && ` ${UPDATES_YOURS}`}</p>}
+            : <p>This sends the code to the chat as a message. Everyone there can look at it and decide. {staysOff ? 'For you it stays off.' : 'For you it’s on right away.'}{!staysOff && `${isElsewhereOther ? ` ${UPDATES_YOURS}` : ''} ${TOLD}`}</p>}
           {isTwin && <p><b>This chat has another one called “<Theirs text={name!} />”.</b> If you go on, it has two with that name.</p>}
           {(error || offering.error) && <p className="error" role="alert">{error || offering.error}</p>}
           <Progress transfer={offered ? offering.transfer : transfer} />
