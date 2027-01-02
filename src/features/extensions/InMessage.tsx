@@ -72,7 +72,7 @@ const Shown = ({brought, message, message: {roomId, eventId}, pictures, look}: {
 }
 const InMessageCard = ({brought, message, message: {roomId, eventId}}: {brought: Brought; message: Message}) => {
   const [ref, pictures] = useInMessagePictures(message)
-  return <div ref={ref}><Shown brought={brought} message={message} pictures={<Pictures pictures={pictures.slice(0, 1)} isSmall />} look={eventId === null ? null : lookHref(roomId, eventId)} /></div>
+  return <div ref={ref}><Shown brought={brought} message={message} pictures={<Pictures pictures={pictures} isSmall />} look={eventId === null ? null : lookHref(roomId, eventId)} /></div>
 }
 
 const [LOOK_MS, AGAIN_MS, LONGEST_WAIT_MS] = [20_000, 5000, 300_000]
@@ -122,7 +122,7 @@ const InChat = ({message, message: {roomId, eventId}, id}: {message: Message; id
   }, [roomExtensions, roomId, now])
   if (!now || about?.of !== now || about.found.name === null) return null
   const {name, hash, pictures = []} = about.found
-  return <Shown brought={{name, isSame: its => its === hash, inChat: roomId}} message={message} pictures={<Pictures pictures={pictures.slice(0, 1)} isSmall />} look={panelHref(roomId, PANEL)} />
+  return <Shown brought={{name, isSame: its => its === hash, inChat: roomId}} message={message} pictures={<Pictures pictures={pictures} isSmall />} look={panelHref(roomId, PANEL)} />
 }
 const InNotice = ({message}: {message: Message}) => {
   const {roomExtensions} = useWholeChat()

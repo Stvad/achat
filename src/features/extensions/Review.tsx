@@ -101,7 +101,7 @@ const Add = ({name, proposal: {source, rooms, forWhom: chosen, here, onlyIn}, wh
     })
   }
   return (
-    <section key="add">
+    <section>
       <ToDecide rows={rowsOpen} decision={<>
         {edit(isBusy)}
         {warnings}
@@ -198,5 +198,5 @@ export const Review = ({name, proposal, isSent, onEdit, back, onLeave, onChange,
   const parts: Parts = {name, proposal, whose, from, pictures, brought, warnings, isSent, hold, onLeave}
   const edit = (isBusy: boolean) => isSent && <div className="choices"><button className="chip" disabled={isBusy} onClick={onEdit}>Edit the code</button></div>
   return had ? <Update key="update" {...parts} {...{source, had, have: have ?? null, isOneStep, isMine: from?.mine === true}} besides={isSent ? from?.besides : null} edit={edit} back={back} onKept={onKept} onDone={(id, event) => onDone(id, event, false)} />
-    : <Add key="add" {...parts} mine={mine} edit={edit} back={back} onChange={change => onChange({...proposal, ...change})} onAdded={(id, event) => onDone(id, event, true)} onShared={onShared} />
+    : <Add {...parts} mine={mine} edit={edit} back={back} onChange={change => onChange({...proposal, ...change})} onAdded={(id, event) => onDone(id, event, true)} onShared={onShared} />
 }

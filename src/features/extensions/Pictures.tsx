@@ -30,11 +30,11 @@ const One = ({picture, picture: {w, h, caption}, label, isSmall}: {picture: Exte
   )
 }
 
-/** What the author shows of it, which can be anything. So it never stands among achat's own words, and is only ever drawn as a picture. */
+/** What the author shows of it, which can be anything. So it never stands among achat's own words, and is only ever drawn as a picture. With `isSmall` it's only the first. */
 export const Pictures = ({pictures, isSmall = false}: {pictures: readonly ExtensionPicture[]; isSmall?: boolean}) => pictures.length > 0 && (
   <figure className="extension-pictures" data-small={isSmall || undefined}>
     <figcaption>Pictures from the author{pictures.some(({isEarlier}) => isEarlier) && <> <b>From an earlier version</b></>}</figcaption>
-    <ul>{pictures.map((picture, i) => <One key={`${i} ${picture.hash}`} picture={picture} isSmall={isSmall} label={(picture.caption && plainly(picture.caption, MOST_OF_ALT)) || `Picture ${i + 1} of ${pictures.length} from the author`} />)}</ul>
+    <ul>{(isSmall ? pictures.slice(0, 1) : pictures).map((picture, i) => <One key={`${i} ${picture.hash}`} picture={picture} isSmall={isSmall} label={(picture.caption && plainly(picture.caption, MOST_OF_ALT)) || (isSmall ? 'Picture from the author' : `Picture ${i + 1} of ${pictures.length} from the author`)} />)}</ul>
   </figure>
 )
 

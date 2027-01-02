@@ -9,6 +9,7 @@ import {useLasting} from '@/app/useLasting'
 import type {ChatApi, OwnExtension, OwnExtensionList} from '@/chat/api'
 import {checkSize, LARGE, Larger} from '../../../shared/codeFile'
 import {isSameName, readClaims} from '../../../shared/extension'
+import {listed} from '../listed'
 import {useRoomNames} from '../roomNames'
 import {useAttempt} from '../useAttempt'
 import {plainly} from '../whom'
@@ -344,7 +345,6 @@ const WhichVersion = ({name}: {name: string}) => {
   )
 }
 
-const inWords = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
 /** One line for each name: where it's on. The rest is behind it. */
 const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Group; isNext: boolean; onReplace: (extension: OwnExtension, source: string) => void}) => {
   const {own} = useExtensions()
@@ -359,7 +359,7 @@ const Line = ({group: {name, own: list, rooms}, isNext, onReplace}: {group: Grou
   const [pressed, setOpen] = useState<boolean | null>(null)
   const isOpen = pressed ?? (isNext || isAsking)
   const on = places.filter(({kind}) => !OFF.includes(kind))
-  const namesOf = (isShared: boolean) => inWords([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
+  const namesOf = (isShared: boolean) => listed([...new Set(on.filter(each => each.isShared === isShared).flatMap(each => each.rooms ?? []))].map(nameOf))
   const [mine, shared] = [on.some(each => !each.rooms) ? 'everywhere' : namesOf(false) && `in ${namesOf(false)}`, namesOf(true)]
   const trouble = on.find(({kind}) => !['on', 'own', 'starting'].includes(kind))
   const says = !on.length ? WORDS[places[0].kind] : `On ${mine ? `${mine}${shared && `, and shared with ${shared}`}` : `in ${shared}`}.${trouble ? ` ${WORDS[trouble.kind]}` : ''}`
