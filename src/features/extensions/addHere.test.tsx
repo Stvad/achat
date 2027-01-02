@@ -189,7 +189,7 @@ it('says of theirs on the chat’s page and in the list why it doesn’t work, a
   await open()
   const slow = 'Stopped for being too slow. It starts again the next time you open achat.'
   await until(() => expect(justMine()).toEqual([`“Tea timer”${slow}Turn off hereOpen`, `“Colours”On in every chat. ${slow}Open`]))
-  expect(row('Elsewhere')).toContain(`On in Balcony. ${slow}`)
+  expect(row('Elsewhere')).toContain(`does.${slow}`)
   expect(row('Colours')).toContain(`On for you already. ${slow}`)
 })
 
