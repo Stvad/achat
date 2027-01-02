@@ -58,7 +58,7 @@ export const createExtensions = ({runtime, userId, safe = isSafeStart(), load}: 
         if (now !== before) follow(roomId, now)
       })
       const telling = createTelling(own, chat)
-      const endings = [own.connect(chat), chat.subscribe(followRooms), chat.subscribe(telling.look), runner.subscribe(telling.look), telling.end]
+      const endings = [own.connect(chat), chat.subscribe(followRooms), chat.subscribe(telling.look), telling.end]
       return () => endings.forEach(end => end())
     },
     /** Call when a room opens, and whenever what it carries changes. */

@@ -211,6 +211,8 @@ it('tries again, rarer each time and not for ever, and sooner with a new connect
   look()
   await pass()
   look()
+  look()
+  expect(vi.getTimerCount(), 'one clock for all').toBe(1)
   await pass(MINUTE_MS - 1)
   expect(told()).toHaveLength(1)
   await pass(1)

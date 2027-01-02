@@ -132,6 +132,15 @@ it('goes along with what changes', async () => {
   list = [one('$4')]
   await hear()
   expect(names()).toEqual([`Version from ${momentOf(3)}: Mira`, 'Not on: You'])
+  const [early, late] = [Promise.withResolvers<RoomPerson[]>(), Promise.withResolvers<RoomPerson[]>()]
+  vi.spyOn(chat.people, 'inRoom').mockReturnValueOnce(early.promise).mockReturnValueOnce(late.promise)
+  moved()
+  moved()
+  late.resolve([ME, person('Mira'), person('Tom')])
+  await settle()
+  early.resolve([ME, person('Mira')])
+  await settle()
+  expect(count(), 'an older answer comes last').toBe('On for 1 of 3 people here.')
 })
 
 it('says so if it’s on for all or for nobody, and doesn’t take what’s unknown for an off', async () => {
@@ -189,6 +198,8 @@ it('goes by what the chat knows of oneself while this device waits for a word ab
 it('tells in the list of versions how many have each, and which one the chat has', async () => {
   said = {'@mira:x': '$3', '@tom:x': '$1', '@ana:x': '$1'}
   await show()
+  await act(async () => extensions.turnOn(GARDEN, one('$1'), code(1)))
+  await settle()
   await press('Versions')
   const versions = () => [...page.querySelectorAll('.versions > li')].map(each => [each.querySelector('b')!.textContent, each.querySelector('.choices small')?.textContent, / On for (.*?) here, as their achat says\./.exec(each.textContent)?.[1]])
   expect(versions()).toEqual([[momentOf(3), 'This chat’s version', 'one other person'], [momentOf(2), undefined, undefined], [momentOf(1), undefined, '2 others']])
