@@ -54,11 +54,11 @@ export const createRepository = () => {
     }
     const [, from, to] = /^compare\/(\w+)\.\.\.(\w+)$/.exec(path) ?? []
     if (from) {
-      const [base, more] = [git(['merge-base', from, to]), linesOf(git(['rev-list', `${from}..${to}`]))]
-      return Response.json({merge_base_commit: {sha: base}, files: between(base, to), total_commits: more.length, commits: more.map(sha => ({commit: {message: git(['log', '-1', '--format=%B', sha])}}))})
+      const base = git(['merge-base', from, to])
+      return Response.json({merge_base_commit: {sha: base}, files: between(base, to)})
     }
     if (method === 'PUT' && path === 'pulls/1/merge') {
-      const sha = mergeInto(main, body.sha, `${body.commit_title}\n\n${body.commit_message}`, body.merge_method === 'squash' ? [main] : undefined)
+      const sha = mergeInto(main, body.sha, `${body.commit_title}\n\n${body.commit_message}`, body.merge_method === 'merge' ? undefined : [main])
       return sha ? Response.json({merged: !!refs.set(MAIN, sha)}) : Response.json({}, {status: 405})
     }
     throw new Error(`Not faked: ${method} ${path}`)
@@ -75,8 +75,8 @@ export const createRepository = () => {
     fetch: (url: string, {method = 'GET', body}: RequestInit = {}) => Promise.resolve(answer(url.replace(/^.*\/repos\/[^/]+\/[^/]+\//, ''), method, body ? JSON.parse(String(body)) as Record<string, string> : {})),
     changes: async (sha: string) => await github.changes({number: 1, sha}) as Changes,
     /** As with the owner's passkey, after they saw `changes`. */
-    approve: (sha: string, {asOne}: Changes, title = 'A change') =>
-      github.merge({number: 1, sha, title} as Pull, {isApproved: true, mayChangeWorkflows: false, asOne, counts: () => Promise.resolve(true)}),
+    approve: (sha: string) =>
+      github.merge({number: 1, sha, title: 'A change'} as Pull, {isApproved: true, mayChangeWorkflows: false, counts: () => Promise.resolve(true)}),
     remove: () => rmSync(folder, {recursive: true, force: true}),
   }
 }
