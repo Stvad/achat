@@ -89,6 +89,10 @@ export const cutShort = (line: string, longest: number): string => {
   const characters = [...line]
   return characters.length > longest ? `${characters.slice(0, longest).join('').trimEnd()}…` : line
 }
+const [LONGEST_TITLE, LONGEST_DESCRIPTION] = [150, 300]
+const shownWords = (value: unknown, longest: number) => cutShort((typeof value === 'string' && plainLine(value)) || '', longest)
+/** What's shown of the words in a link's preview, and sent of them. Empty if there are none. */
+export const previewWords = ({title, description}: {title: unknown; description: unknown}) => ({title: shownWords(title, LONGEST_TITLE), description: shownWords(description, LONGEST_DESCRIPTION)})
 const captionFrom = ({caption, html}: Pick<Said, 'caption' | 'html'>) => {
   if (caption === null || typeof html !== 'string') return caption
   return shownIn(html).trim() && onOneLine(shownIn(html, '…'))

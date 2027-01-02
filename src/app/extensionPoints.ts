@@ -370,6 +370,29 @@ export interface BeforeSending {
 }
 export const beforeSendingFacet = Object.assign(listFacet<BeforeSending>('before-sending', 'person', {words: asks(text, '')}), {isReadPerRoom: true} as const)
 
+/** Goes along with a text that somebody sends, such as the preview of a link in it. Asked right when it goes, so it can only give what's here by
+ *  then. Not for changes to a message. */
+export interface SentAlong {
+  id: string
+  add(body: string, at: TextBox): Pick<OutgoingText, 'linkPreview'>
+}
+export const sentAlongFacet = listFacet<SentAlong>('sent-along', 'none', {add: asks(value => value as ReturnType<SentAlong['add']>, {})})
+
+/** A site that answers questions about its pages with JSON, for the previews of links that one sends. achat reads the page itself of any other, if the
+ *  site lets other pages do that, and most don't. The answer has to allow it, too (CORS). */
+export interface LinkSite {
+  id: string
+  /** Matched against the whole address. */
+  pattern: Pick<RegExp, 'exec'>
+  /** What to ask instead. `$1` stands for the first part in brackets of `pattern`, and `$url` for the whole address. */
+  ask: string
+  /** Where in the answer each of these is, such as `owner.avatar_url`. */
+  title?: string
+  description?: string
+  picture?: string
+}
+export const linkSitesFacet = listFacet<LinkSite>('link-sites', 'person', {pattern, ask: text, title: maybe(text), description: maybe(text), picture: maybe(text)})
+
 /** Something at the beginning of the bar at a message under a mouse, before its actions (`inBar`), such as a few emoji. Only for what an
  *  action can't be: buttons that depend on the message. Return null when there's nothing. */
 export interface MessageBarStart {

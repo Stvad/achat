@@ -11,6 +11,7 @@ import {chromium} from 'playwright'
 import {createPhone, decrypt, readVapid} from '../worker/decrypt.testing.ts'
 import {notify} from '../worker/matrixPush.ts'
 import {createVapidKey, vapidPublicKey} from '../worker/webpush.ts'
+import {headersFor} from './headers.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
 import {packedIn, packedName} from './packed.mjs'
@@ -171,6 +172,13 @@ const run = async () => {
     assert.equal(found.length, 1, `and so does the one for ${start}`)
     assert.match((await fetch(`${url}/assets/${found[0]}`)).headers.get('content-security-policy'), /, connect-src 'none'$/)
   }
+  // That a looser rule for one file leaves all others as they are, on Cloudflare's own software.
+  const names = readdirSync('dist/assets')
+  assert.equal(names.filter(name => name.startsWith('linkReader-')).length, 1, 'the rule in public/_headers goes by this name')
+  for (const path of ['/', '/sw.js', ...names.filter(name => /\.js$/.test(name)).map(name => `/assets/${name}`)]) {
+    assert.equal((await fetch(url + path)).headers.get('content-security-policy'), headersFor(path)['content-security-policy'], path)
+  }
+  step('only the worker for links may ask other addresses')
   const [engine, ...others] = packedIn('dist')
   assert.deepEqual([/^sable_wasm_bg-/.test(engine), others], [true, []], 'the Worker goes by this name')
   const packed = {'accept-encoding': 'br'}

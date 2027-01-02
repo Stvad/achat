@@ -6,6 +6,7 @@ import {extname, join} from 'node:path'
 import {buffer, text} from 'node:stream/consumers'
 import * as sdk from 'matrix-js-sdk'
 import {RustBackupManager} from 'matrix-js-sdk/lib/rust-crypto/backup.js'
+import {headersFor} from '../headers.mjs'
 import {freePort} from '../homeserver.mjs'
 import {packedName} from '../packed.mjs'
 import {lateHere, lateRequests} from './lateness.mjs'
@@ -116,10 +117,10 @@ export const serveApp = async homeserver => {
   const note = noteHere()
   let [refused, answerPush, folder] = [null, null, 'dist']
   const answers = new Map()
-  const headers = readFileSync('public/_headers', 'utf8')
-  const permissions = /Permissions-Policy: (.*)/.exec(headers)[1]
-  const csp = /Content-Security-Policy: (.*)/.exec(headers)[1]
-    .replace('connect-src', `connect-src ${homeserver}`)
+  const headersOf = pathname => {
+    const {'content-security-policy': policy, 'permissions-policy': permissions} = headersFor(pathname)
+    return {'content-security-policy': policy.replace("connect-src 'self' https://matrix.org", `$& ${homeserver}`), 'permissions-policy': permissions}
+  }
   const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
     '.png': 'image/png', '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json'}
   const port = await freePort()
@@ -143,7 +144,7 @@ export const serveApp = async homeserver => {
     const isThere = existsSync(file) && statSync(file).isFile()
     const isPacked = !isThere && existsSync(packedName(file)) // worker/packed.ts
     if (answer === null || (!isThere && !isPacked && typeof answer !== 'string')) return response.writeHead(404, {'cache-control': 'no-store'}).end()
-    response.writeHead(200, {'content-type': types[isThere || isPacked ? extname(file) : '.html'] ?? 'application/octet-stream', ...(isPacked && typeof answer !== 'string' && {'content-encoding': 'br', 'content-length': statSync(packedName(file)).size}), 'content-security-policy': csp, 'permissions-policy': permissions})
+    response.writeHead(200, {'content-type': types[isThere || isPacked ? extname(file) : '.html'] ?? 'application/octet-stream', ...(isPacked && typeof answer !== 'string' && {'content-encoding': 'br', 'content-length': statSync(packedName(file)).size}), ...headersOf(pathname)})
     if (typeof answer === 'string') return response.end(answer)
     createReadStream(isPacked ? packedName(file) : file).pipe(response)
   }).listen(port, '127.0.0.1')

@@ -6,8 +6,8 @@ import {messageExtrasFacet, messageRenderersFacet} from '@/app/extensionPoints'
 import type {LinkPreview, Message, QuotedPicture} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
-import {linkPreviewsFeature} from './linkPreviews'
-import {textFeature} from './text'
+import {textFeature} from '../text'
+import {linkPreviewsFeature} from '.'
 
 const runtime = resolveFacetRuntimeSync(linkPreviewsFeature)
 const [{Component: Cards}] = runtime.read(messageExtrasFacet)
