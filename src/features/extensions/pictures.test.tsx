@@ -211,10 +211,19 @@ describe('pictures of a conversation’s extension', () => {
   })
 })
 
+/** In “Your extensions”, each is one line until it's pressed. */
+const unfold = async () => {
+  await until(() => expect(page.querySelector('.extension-line')).toBeTruthy())
+  passTime(SECOND_TAP_MS)
+  for (const line of page.querySelectorAll<HTMLButtonElement>('.extension-line[aria-expanded=false]')) await act(async () => line.click())
+  await settle()
+}
+
 describe('sharing', () => {
   const turnOn = async () => {
     await addFrom(CODE, 'Look at this extension')
     await press('Turn on')
+    await unfold()
     HTMLDialogElement.prototype.showModal = function () { this.open = true }
     HTMLDialogElement.prototype.close = function () { this.open = false }
   }
@@ -250,6 +259,7 @@ describe('sharing', () => {
     lost = inMessage.map(({hash}) => hash)
     await draw(null)
     await draw(<Page argument={null} />)
+    await unfold()
     await begin('Send a copy')
     await press('Send')
     expect([sendText.mock.calls.length, send.mock.calls.length]).toEqual([2, 0])

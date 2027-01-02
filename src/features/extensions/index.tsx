@@ -121,7 +121,7 @@ const Carried = ({roomId, extension, mayChange, onReplace}: {roomId: string; ext
   const turnOn = () => attempt(async () => {
     const {writer, writtenBy: name} = shown!.code
     // One's own message says nothing about whose code it is: it can be pasted.
-    await extensions.turnOn(roomId, extension, source!, {from: writer.mine ? null : fromOf({id: writer.id, name}, {...shown!.code, isUnverified}), version: source === shown!.code.source ? shown!.code.version : undefined, isNext: before?.isNext})
+    await extensions.turnOn(roomId, extension, source!, {from: writer.mine ? null : fromOf({id: writer.id, name}, {...shown!.code, isUnverified}), version: source === shown!.code.source ? shown!.code.version : undefined, isNext: before?.isNext, ...(source === shown!.code.source && pictures.length && {pictures})})
     setShown(now => now && {...now, approved: source, swapped: false})
   })
   const keep = () => attempt(async () => extensions.own.ofRooms.keep(roomId, extension))

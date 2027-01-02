@@ -947,10 +947,13 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
       /** `source` is what the person was shown, and `from` whose message they took it from. It's a yes for all places where they have one with its name.
        *  `version` is which one it is (`ExtensionCode`), and `isNext` if that surely comes after the one they have. Without either the next
        *  one asks again, and so it does once it was off. */
-      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {from = null, version, isNext = false}: {from?: OwnExtension['from']; version?: string; isNext?: boolean} = {}): Promise<void> => withCopy(source, async (hash, address) => {
+      turnOn: (roomId: string, {id, eventId}: RoomExtension, source: string, {from = null, version, isNext = false, pictures}: {from?: OwnExtension['from']; version?: string; isNext?: boolean; pictures?: readonly ExtensionPicture[]} = {}): Promise<void> => withCopy(source, async (hash, address) => {
         const about = {id: idOf(roomId, {id}), carried: {roomId, id, eventId}, hash, rooms: [roomId]}
         const name = readClaims(source).name ?? ''
         const yes = await forAll({name, hash, from, at: crypto.randomUUID()}, about.id)
+        // For their own one, which gets this version, too. Without any, those of the one before stay there, as what they are.
+        const had = named(name).find(each => isOwn(each) && copy.pictures[each.hash])?.hash
+        const shown = pictures ?? copy.pictures[hash] ?? (had ? asEarlier(copy.pictures[had]) : undefined)
         toCopy.add(about.id)
         decide(about.id, now => {
           const isSame = now.hash === hash && now.carried?.eventId === eventId
@@ -958,7 +961,7 @@ export const createOwn = ({userId, runner, safe, isOver}: {userId: string; runne
           const next = {version: version ?? (isSame ? now.version : undefined), takes: isOn(now) && (isSame || (version && isNext)) ? now.takes ?? null : null}
           const isChanged = !isSame || next.version !== now.version || next.takes !== (now.takes ?? null) || now.kept !== undefined
           return {...about, kept: undefined, at: isSame ? now.at : '', stuck: false, stuckIn: now.stuckIn === hash ? null : now.stuckIn, unseen: false, waits: null, ...on(now), ...toldOf(now, each => each.hash === hash), ...(!isSame && {from}), ...(isChanged && {...next, name, changes: now.changes + 1})}
-        }, {[hash]: address}, {keepFirst: true, yes})
+        }, {[hash]: address}, {keepFirst: true, yes, pictures: shown && {[hash]: shown}})
       }),
       turnOff: turnOffIn,
       /** No to the version that the room has, which the person was shown, and only to that one. Theirs goes on, and new ones have to ask again: another
