@@ -98,11 +98,26 @@ const isTurnedOff = async ({account}: Engine['rpc']): Promise<boolean> => {
   return dig(await account.data({event_type: 'm.org.matrix.custom.backup_disabled'}), 'disabled') === true
 }
 
+/** The engine's own key, which encrypts the reminders and own extensions. */
+const ENGINE_KEY = 'dev.zirco.msc4483.account_data.key'
+/** Whether the account's recovery key opens that too. One doesn't that another app made, or that was made while the engine couldn't read its key. */
+const opensEngineKey = async ({account}: Engine['rpc']): Promise<boolean> => {
+  const [current, secret] = await Promise.all(['m.secret_storage.default_key', ENGINE_KEY].map(type => account.data({event_type: type})))
+  const id = dig(current, 'key')
+  return typeof id === 'string' && dig(secret, 'encrypted', id) !== undefined
+}
+/** Once they have shown that they have the recovery key. If it doesn't open everything, they still need another.
+ *  The note stays if nobody can say, so one lost answer isn't enough for that. */
+const forgetIfComplete = async ({engine, session}: Me) => {
+  const isComplete = () => opensEngineKey(engine.rpc)
+  if (isKeyUnsaved(session.user_id) && await isComplete().catch(isComplete).catch(() => false)) forgetUnsavedKey()
+}
+
 /** Verifies this device and connects the key backup, given a recovery key or passphrase. Changes nothing
  *  about the backup: if that isn't `opened`, only the person can decide on a new one. */
 export const unlockWithRecoveryKey = async (me: Me, key: string): Promise<Backup> => {
   const backup = await recover(me.engine, key, false)
-  if (backup === 'opened' || backup === 'off') forgetUnsavedKey() // they have one that works
+  if (backup === 'opened' || backup === 'off') await forgetIfComplete(me)
   // With the key, the account has signed this device. The server drops the signature of one that it doesn't know yet, and nothing sends that again.
   // Whatever goes wrong here, the messages are open already.
   const identity = await onceKnown(() => askForIdentity(me).catch(() => null)).catch(() => null)
@@ -115,7 +130,8 @@ const PAUSE_MS = 4000
 
 /** Turns the backup on. If this recovery key doesn't open it, that takes a new one. The server keeps
  *  the old one, but nothing uses it any more. */
-export const turnOnBackup = async ({engine, session}: Me, key: string): Promise<void> => {
+export const turnOnBackup = async (me: Me, key: string): Promise<void> => {
+  const {engine, session} = me
   const {encryption, account} = engine.rpc
   const wasUnsaved = isKeyUnsaved(session.user_id)
   /** Whether this device can read the backup, and what the account keeps for the recovery key, sealed as it is. */
@@ -136,7 +152,8 @@ export const turnOnBackup = async ({engine, session}: Me, key: string): Promise<
       await new Promise(resolve => setTimeout(resolve, PAUSE_MS * (1 + 3 * Math.random())))
       if (!(await turnOn())) throw new Error('The backup isn’t on yet. Try again in a moment.')
     }
-    forgetUnsavedKey()
+    if (wasUnsaved) await forgetIfComplete(me)
+    else forgetUnsavedKey()
   } catch (error) {
     const now = await look().catch(() => null)
     const isAsBefore = now && !now.opens && now.kept === before.kept
@@ -211,7 +228,7 @@ const readAccount = (me: Me, {waitsMs = OWN_KEYS_MS} = {}) => onceKnown(() => lo
 
 const HAS_KEYS = 'Your account already has encryption keys, perhaps made on another device just now. Nothing was changed.'
 const NOT_ALL_HERE = 'This device doesn’t have all of your account’s keys, so it can’t make a new recovery key. Nothing was changed.'
-const DOESNT_WORK = 'This key doesn’t open your account. Another of your devices may have made a newer one. Use that, or go back and make another here.'
+const DOESNT_WORK = 'This key doesn’t open everything in your account. If another of your devices has made a newer one, use that. Otherwise go back and make another here.'
 
 const makeKey = ({session}: Me, make: () => Promise<string>): Promise<string> => {
   noteUnsavedKey(session.user_id)
@@ -247,8 +264,8 @@ export const replaceRecoveryKey = async (me: Me): Promise<string> => {
   return makeKeyForWhatIsHere(me)
 }
 
-/** What a recovery key has to open. The last is the engine's own, and encrypts the reminders. */
-const SECRETS = ['m.cross_signing.master', 'm.cross_signing.self_signing', 'm.cross_signing.user_signing', 'm.megolm_backup.v1', 'dev.zirco.msc4483.account_data.key']
+/** What a recovery key has to open. */
+const SECRETS = ['m.cross_signing.master', 'm.cross_signing.self_signing', 'm.cross_signing.user_signing', 'm.megolm_backup.v1', ENGINE_KEY]
 
 /** Rejects unless the key opens the account as it is now. Being told that it was made isn't enough:
  *  of two devices that make one at the same moment, both are told so. */

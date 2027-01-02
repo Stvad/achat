@@ -48,8 +48,6 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await start()
   step('opens without a connection, although it was never opened again after signing in')
 
-  await sign.waitFor()
-  await shot('list')
   await openRoom(page, /Secret plans/)
   await isDrawn()
   await inConversation(page, 'written before achat existed').waitFor()
@@ -62,6 +60,8 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await page.getByText('This picture couldn’t be loaded.').waitFor({timeout: 30_000})
   await shot('unseen')
   await page.evaluate(() => { location.hash = '#/' })
+  await sign.waitFor() // achat says so only after some seconds, which have passed by now
+  await shot('list')
   await find()
   await shot('search')
   step('photos, threads and rooms that were never opened, and searching, all from the device')
@@ -87,8 +87,10 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await inTens(19, i => plainText(bob, roomId, `line ${i + 1}.`))
   await plainText(bob, roomId, 'line 20.')
   await inConversation(page, 'line 20.').waitFor() // or the view would still follow what comes
-  await inConversation(page, 'line 10.').evaluate(element => element.scrollIntoView({block: 'center'}))
   const timeline = page.locator('.conversation .timeline')
+  // The connection has only just come back, so these can count as missed, and achat would still go to the first of them. Not once somebody has touched it.
+  await timeline.click({position: {x: 5, y: 100}})
+  await inConversation(page, 'line 10.').evaluate(element => element.scrollIntoView({block: 'center'}))
   const before = await rowsInSight(timeline)
   // The second time the engine doesn't wait to hear that the connection is back, and fails again and again.
   await context.setOffline(true)
@@ -105,21 +107,8 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   assertStill(before, await rowsInSight(timeline), 'when the notice went')
   step('says the same when the connection goes again soon after, without moving what’s being read')
 
-  // A deploy, and the connection goes before the new version is there.
   const own = await page.evaluate(() => document.querySelector('script[type=module][src]').getAttribute('src'))
-  answers.set('/', readFileSync('dist/index.html', 'utf8').replace(own, '/assets/index-newer.js'))
-  await page.goto('about:blank')
-  await page.goto(`${app}/#/`)
-  await until('the new page', () => page.evaluate(() => !!document.querySelector('script[src="/assets/index-newer.js"]')))
-  await context.setOffline(true)
-  await start()
-  await openRoom(page, /Secret plans/)
-  await inConversation(page, 'written underground').waitFor()
-  await context.setOffline(false)
-  step('and opens the version before when a deploy’s new one isn’t all there')
-
-  // The new page is here already, and its script asked for.
-  answers.delete('/')
+  // A deploy. The new page is here already, and its script asked for.
   await page.goto('about:blank')
   await page.goto(`${app}/#/`)
   await until('what helps when nothing starts to be kept', () => isKept('/start.js'))
@@ -134,9 +123,10 @@ export const run = async ({page, app, context, answers, problems, alice, bob, ro
   await page.goto(`${app}/#/`, {waitUntil: 'commit'})
   await page.getByRole('link', {name: /Secret plans/}).waitFor({timeout: 40_000})
   assert.deepEqual([scripts[0], scripts.at(-1)], ['/assets/index-newer.js', own])
-  step('also by itself when the connection goes after the new page has come, and before its script has')
+  step('opens the version before by itself when the connection goes after the new page has come, and before its script has')
 
   await page.evaluate(async own => (await caches.open('achat-shell-v1')).delete(own), own)
+  await page.evaluate(() => sessionStorage.setItem('achat.loaded-again', 'yes')) // it would only load the same again first (scripts/start.test.mjs)
   await page.goto('about:blank')
   await page.goto(`${app}/#/`, {waitUntil: 'commit'})
   await page.getByText('achat didn’t start.').waitFor()

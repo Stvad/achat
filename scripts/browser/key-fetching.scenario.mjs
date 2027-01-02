@@ -1,8 +1,10 @@
-// A message whose key comes while achat is closed: the service worker gets the key itself (public/sw/fetchKey.js), changes nothing in the
-// key store, and the notification that says “New message” then says the text. In Chromium with real pushes and notifications.
+// Signing in as on matrix.org, with a login that runs out, and then a message whose key comes while achat is closed: the service worker gets
+// the key itself (public/sw/fetchKey.js), changes nothing in the key store, and the notification that says “New message” then says the text.
+// In Chromium with real pushes and notifications.
 import assert from 'node:assert/strict'
-import {inConversation, leaveAchat, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
+import {hold, inConversation, leaveAchat, openRoom, openSettings, pretendPush, until, untilAllSent} from './fixture.mjs'
 import {getToKnow, keyStore, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
+import {toThePageForSigningIn} from './matrixOrg.mjs'
 
 /** The usual one shows no notifications. */
 export const channel = 'chromium'
@@ -13,10 +15,20 @@ export const prepare = async (context, about) => {
 }
 
 export const run = async world => {
-  const {page, context, browserName, app, bob, roomId, answers, gate, step, shot} = world
+  const {page, context, browserName, app, alice, bob, roomId, answers, gate, step} = world
   if (browserName === 'chromium') await context.grantPermissions(['notifications'])
+  await toThePageForSigningIn(world)
   serveWorker(answers)
   const auth = await signInWithTokens(world)
+  assert.equal(new URL(page.url()).hash, '', 'the code must leave the address bar')
+  assert.equal(await page.evaluate(() => localStorage.getItem('achat.oauth-pending')), null)
+  await openRoom(page, /Secret plans/)
+  await inConversation(page, 'written before achat existed').waitFor()
+  await page.getByRole('link', {name: 'Back to rooms'}).click()
+  await (await openSettings(page)).getByText(alice.getUserId()).waitFor()
+  await page.goBack()
+  await page.getByRole('link', {name: /Secret plans/}).waitFor()
+  step('a sign-in finished on the server’s page is taken over, and lasts')
   const say = sayer(world)
   const beside = await context.newPage()
   await beside.goto(`${app}/icon-192.png`)
@@ -26,7 +38,9 @@ export const run = async world => {
 
   await leaveAchat(page, gate)
   let before = await beside.evaluate(keyStore)
-  assert.equal(await text(await say('one, with a new key')), 'one, with a new key')
+  const one = await say('one, with a new key')
+  assert.equal(await text(one), 'one, with a new key')
+  assert.equal(await text({...one, onlyCertain: true}), 'one, with a new key', 'it’s certain who wrote it, by what the engine has stored')
   assert.equal(await text(await say('two, with the same', {isNew: false})), 'two, with the same')
   auth.expireAll()
   const three = await say('three, once the login has run out')
@@ -66,8 +80,28 @@ export const run = async world => {
   assert.equal(await beside.evaluate(keyStore), before)
   assert.equal(auth.refusals, 0)
   step('achat then gets all keys itself, and it works after an answer, too')
-  if (browserName !== 'chromium') return
+  if (browserName === 'chromium') await announce(world, {auth, beside, say})
 
+  await leaveAchat(page, gate)
+  await beside.goto(`${app}/icon-192.png`)
+  const [goOn, sofar] = [hold(auth, 'askedHeld'), auth.asked]
+  const reading = read(await say('while achat is signed out'))
+  await until('the server to be asked', () => auth.asked > sofar)
+  const took = await beside.evaluate(async () => {
+    const {name} = (await indexedDB.databases()).find(({name}) => name.endsWith('::matrix-sdk-crypto'))
+    const started = performance.now()
+    await new Promise(resolve => { indexedDB.deleteDatabase(name).onsuccess = resolve })
+    return performance.now() - started
+  })
+  goOn()
+  assert.ok(took < 3000, `deleting the keys had to wait for ${took} ms`)
+  assert.equal((await reading).text, undefined)
+  assert.equal(await beside.evaluate(async () => (await indexedDB.databases()).some(({name}) => name.endsWith('::matrix-sdk-crypto'))), false)
+  step('the keys can be deleted while the server is being asked, as by signing out, and don’t come back')
+}
+
+/** With a real push. Leaves achat open. */
+const announce = async ({page, context, app, roomId, step, shot}, {auth, beside, say}) => {
   const devtools = await context.newCDPSession(beside)
   const registered = new Promise(resolve => devtools.on('ServiceWorker.workerVersionUpdated', ({versions}) => {
     const active = versions.find(({status}) => status === 'activated')

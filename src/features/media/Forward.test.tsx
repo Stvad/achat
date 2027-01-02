@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {answer} from '@/app/ask.testing'
 import {AppProvider, composersOf, ThreadProvider} from '@/app/context'
 import type {ChatApi, Message, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
@@ -208,13 +209,18 @@ it.each([
   ['hidden words', 'it was him', 'it was <span data-mx-spoiler>him</span>'],
   ['code, which a quote has no room for', '```\nx\n```', '<pre><code>x\n</code></pre>'],
 ])('asks before a text goes that would lose %s', async (_, body, html) => {
-  const ask = vi.fn(() => false)
-  vi.stubGlobal('confirm', ask)
-  await change([{...text, body, content: {html}}])
+  const losing = [{...text, body, content: {html}}]
+  await change(losing)
   await pickB()
-  expect([ask.mock.calls.length, composersOf(chat).read('b').text, location.hash]).toEqual([1, '', FROM])
-  ask.mockReturnValue(true)
+  expect(await answer('Cancel')).toMatch(/^Forward this message without some of its formatting\?/)
+  expect([composersOf(chat).read('b').text, location.hash]).toEqual(['', FROM])
   await pickB()
+  await change([]) // its sender deletes it
+  await answer('Forward anyway')
+  expect([composersOf(chat).read('b').text, location.hash]).toEqual(['', FROM])
+  await change(losing)
+  await pickB()
+  await answer('Forward anyway')
   expect(composersOf(chat).read('b').text).toBe(quoted(body))
 })
 

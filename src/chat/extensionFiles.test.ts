@@ -41,7 +41,7 @@ it('refuses a file whose code calls itself something else than the message does'
   await chat.send(ROOM, {source: CODE, words: 'An extension'})
   const sent = messages.get('$1')!
   messages.set('$1', {...sent, [FIELD]: {...sent[FIELD] as object, name: 'Loud'}})
-  await expect(chat.load(message())).rejects.toThrow('isn’t what its message says')
+  await expect(chat.load(message())).rejects.toThrow('doesn’t match its message')
 })
 
 it('has none in other files and messages, and asks about each only once', async () => {

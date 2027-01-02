@@ -20,6 +20,7 @@ import {applyDiffs} from './diffs'
 import {createDrafts} from './drafts'
 import {follow} from './follow'
 import {guardSending} from './guardSending'
+import {createConfirmed} from './confirmed'
 import {createHappenings} from './happenings'
 import {createHistory} from './history'
 import {createIdentities} from './identities'
@@ -31,10 +32,12 @@ import {mixedUpAmong} from './lookalike'
 import {alone, isMessage, repliesTo, toDeleted, toMessage, type OwnMessage} from './message'
 import {createNotifications} from './notifications'
 import {createProvenRead} from './provenRead'
+import {createOneMessage} from './oneMessage'
 import {createOutbox} from './outbox'
 import {createDeliveries} from './deliveries'
 import {createUploads} from './uploads'
 import {createExtensionFiles} from './extensionFiles'
+import {createExtensionPictures} from './extensionPictures'
 import {createOwnExtensions} from './ownExtensions'
 import {createPeople} from './people'
 import {createPictures} from './pictures'
@@ -45,6 +48,7 @@ import {createReactionRule} from './reactionRule'
 import {createReactions} from './reactions'
 import {createJoinedLate} from './joinedLate'
 import {createLastSaid} from './lastSaid'
+import {createLinkPreviews} from './linkPreviews'
 import {createLive} from './live'
 import {createModerating} from './moderating'
 import {createReached} from './reached'
@@ -56,6 +60,7 @@ import {createReplaced} from './replaced'
 import {createLoadedPictures} from './reminderPictures'
 import {createReminders} from './reminders'
 import {createRoomExtensions} from './roomExtensions'
+import {createOwnLinkPreviews, previewParams} from './ownLinkPreviews'
 import {createOwnProfile} from './ownProfile'
 import {createRoomSettings} from './roomSettings'
 import {createSearch} from './search'
@@ -67,20 +72,27 @@ import {createThreadList, createThreads, NO_THREAD, summarizeThreads, type Threa
 import {createUnreadReactions} from './unreadReactions'
 import {createUnsentRooms} from './unsentRooms'
 import {createUnstarted} from './unstarted'
-import {createValues} from './values'
+import {createValues, withoutOurs} from './values'
+import {createWhoHas} from './whoHas'
 import {createVerification} from './verification'
 import {createVerifyPerson} from './verifyPerson'
 import {openTimeline, placeOf, roomOf, type Timeline} from './timeline'
 
 const NOTIFY_MS = 200
-/** Rooms and threads kept up to date after leaving them, so going back is instant. */
+/** Rooms, threads and older places kept up to date after leaving them, so going back is instant. */
 const KEPT_OPEN = 5
+/** One thread of each room doesn't count: on a wide screen it can be beside that room each time, and would take the place of another room. */
+const isMoreThanKept = (places: readonly string[]) => {
+  const isThread = (place: string) => place !== roomOf(place) && !place.startsWith(placeAround(roomOf(place), ''))
+  return places.length - new Set(places.filter(isThread).map(roomOf)).size > KEPT_OPEN
+}
 const NOTHING: readonly never[] = []
 
 export const createEngineChat = (engine: Engine, session: {userId: string; deviceId: string}): ChatApi & {dispose(): void} => {
   const {rpc} = engine
   const listeners = new Set<() => void>()
   const endings: (() => void)[] = []
+  const stateListeners: Parameters<ChatCore['onState']>[0][] = []
   const gapListeners: ((roomId: string) => void)[] = [roomId => open.forEach((timeline, place) => place.startsWith(`${roomId} `) && timeline.catchUp())]
   let version = 0
   /** What `messages` and `happenings` returned for a room or thread (`placeOf`), until something in it changes. */
@@ -102,8 +114,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       scheduled = undefined
       notifiedAt = Date.now()
       version++
+      const tellThese = tellResolved // one who listens can change something, and then there's another
       listeners.forEach(listener => listener())
-      tellResolved()
+      tellThese()
     }, atOnce ? 0 : Math.max(0, notifiedAt + NOTIFY_MS - Date.now()))
     return told
   }
@@ -197,7 +210,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       }
       if (around === null && open.get(place)) reached.learn(roomId, threadId, open.get(place)!.items)
       return changed(place, atOnce)
-    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), putRight: items => lockedValues(roomId, items), hear: items => heard(roomId, items)})
+    }, threadId, {startedOver: () => gapListeners.forEach(act => act(roomId)), arrive: sentAs.follow(), state: (...told) => { if (threadId === null) stateListeners.forEach(act => act(roomId, ...told)) }, putRight: items => lockedValues(roomId, items), hear: items => heard(roomId, items)})
     const timeline = threadId === null ? own : withStart(own, threadId, () => open.get(roomId)?.items ?? [])
     open.set(place, timeline)
     if (threadId === null) {
@@ -206,8 +219,8 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     }
     // Not kept after a failure, so the next look tries again.
     timeline.opened.catch(() => open.get(place) === timeline && open.delete(place))
-    const [oldest] = open.keys()
-    if (open.size > KEPT_OPEN) {
+    while (isMoreThanKept([...open.keys()])) {
+      const [oldest] = open.keys()
       open.get(oldest)!.close()
       open.delete(oldest)
       readers.delete(oldest)
@@ -234,7 +247,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
 
   /** Can send whatever happens, which only what's needed to verify someone may. */
   const unguarded: ChatCore = {
-    engine, changed, ...session, rooms: () => rooms, listed, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act),
+    engine, changed, ...session, rooms: () => rooms, listed, onDispose: act => endings.push(act), onGap: act => gapListeners.push(act), onState: act => stateListeners.push(act),
     item: ({roomId, threadId, eventId}) => {
       if (eventId === null) return null
       const places = [placeOf(roomId, null), placeOf(roomId, threadId), ...[...open.keys()].filter(place => place.startsWith(placeAround(roomId, '')))]
@@ -277,12 +290,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   // Null means the engine doesn't know yet.
   const isEncrypted = (roomId: string) => rooms.find(({room_id}) => room_id === roomId)?.encrypted !== false
   const late = createLateReactions(core)
+  const confirms = createConfirmed(core, roomId => void changed(roomId))
   const loadedPictures = createLoadedPictures()
   const replies = createReplies(core, {
     isLoaded: (roomId, eventId) => !!open.get(roomId)?.items.some(item => item.event_id === eventId), // without opening it, because the room list asks too
     read: (roomId, item) => readerOf(roomId).own(item),
     isEncrypted,
   })
+  const linkPreviews = createLinkPreviews(core)
   const since = createThreadsSince(core, session.deviceId)
   const live = createLive(core)
   const reading = createReading(core, openIn, (roomId, threadId) => open.get(placeOf(roomId, threadId)), {threadsSince: since, onThreadRead: roomId => news.refresh(roomId), isBefore: (eventId, other) => news.isBefore(eventId, other), missedIn: live.missedIn})
@@ -356,9 +371,9 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     const messages = handOut(assemble(items.filter(isHere).flatMap(item => {
       const eventId = item.event_id ?? ''
       const message = own(item) ?? (begun.has(eventId) || eventId === threadId ? deleted(item) : null)
-      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], read: reached.of(roomId, threadId, item), isChanging: edits.isWaiting(eventId)}} : []
+      return message ? {own: message, others: {replyTo: replies.quoteIn(roomId, item, loaded), linked: replies.linkedIn(roomId, item, loaded), linkPreviews: linkPreviews.of(roomId, item), thread: begun.get(eventId) ?? null, seenBy: seen.get(eventId) ?? [], read: reached.of(roomId, threadId, item), isChanging: edits.isWaiting(eventId)}} : []
     })))
-    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(around === null ? calls.in(roomId, items, timeline.reachedStart) : calls.in(roomId, items, timeline.reachedStart, false).map(item => ({...item, id: idAround(item.id, around)})), new Set(messages.map(({id}) => id)), encrypted)) : NOTHING}
+    const now = {encrypted, messages, happenings: threadId === null ? handOut(happenings(around === null ? calls.in(roomId, items, timeline.reachedStart) : calls.in(roomId, items, timeline.reachedStart, false).map(item => ({...item, id: idAround(item.id, around)})), new Set(messages.map(({id}) => id)), ({event_id: id}) => encrypted && id !== null && confirms(roomId, id, 'm.room.encryption'))) : NOTHING}
     shown.set(place, now)
     return now
   }
@@ -388,6 +403,7 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
   const outbox = createOutbox(core, {...loaded, edits})
   const uploads = createUploads(core, loaded)
   const deliveries = createDeliveries(core, loaded)
+  const extensionFiles = createExtensionFiles(core)
   const chat: Omit<ChatApi, 'threads'> = {
     subscribe,
     version: () => version,
@@ -399,13 +415,19 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
       return room && isShown(room) ? handOut(summaryOf(room)) : null
     },
     ...viewOf(NO_THREAD),
+    oneMessage: createOneMessage(core, (roomId, eventId) => {
+      const place = [...open.keys()].find(place => (place === roomId || place.startsWith(placeOf(roomId, '$'))) && open.get(place)!.items.some(({event_id}) => event_id === eventId))
+      const item = place !== undefined && open.get(place)!.items.find(({event_id}) => event_id === eventId)
+      return item ? readerOf(roomId).own(edits.shown(item)) : null
+    }),
     around: createAround(() => whole, aroundIn => viewOf(NO_THREAD, aroundIn), lookAround),
     sendText: async (roomId, text) => {
       const {mentions, ...outgoing} = toOutgoing(text)
-      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions)})
+      await core.engine.rpc.messages.send({room_id: roomId, ...outgoing, ...(text.plain && {formatted: null}), ...answerTo(text, mentions), ...previewParams(text.linkPreview)})
     },
     media: (message, onNotYet) => waitForFile(engine, message, onNotYet),
     attachments: createAttachments(core, uploads.handOver, loadedPictures),
+    linkPreviews: createOwnLinkPreviews(core),
     places: createPlaces(core),
     drafts,
     replies: replies.api,
@@ -447,12 +469,14 @@ export const createEngineChat = (engine: Engine, session: {userId: string; devic
     roomExtensions: createRoomExtensions(core),
     replaced,
     ownExtensions: createOwnExtensions(core),
-    extensionFiles: createExtensionFiles(core),
+    extensionFiles,
+    extensionPictures: createExtensionPictures(core, extensionFiles),
     arrivals: createArrivals(core),
     answers: createAnswers(unguarded, checkMayWrite),
     ownProfile: createOwnProfile(core),
     roomSettings: createRoomSettings(core),
-    values,
+    values: withoutOurs(values),
+    whoHas: createWhoHas(values),
     search: createSearch(core),
     shared: createShared(core),
     spaces: createSpaces(core),

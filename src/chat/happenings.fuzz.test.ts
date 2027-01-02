@@ -31,7 +31,7 @@ const events = fc.array(event, {maxLength: 15}).map(all => all.map((over, i) => 
 const messagesOf = (items: readonly TimelineItemView[]) => new Set(items.filter(({content}) => content.kind === 'message').map(({id}) => id))
 
 fuzz('names people on one short line, and nobody as you or as somebody else', 400, fc.property(events, items => {
-  const found = createHappenings(ME)(items, messagesOf(items), true)
+  const found = createHappenings(ME)(items, messagesOf(items), () => true)
   const called = new Map<string, string>()
   for (const {person, by, name, at} of found) {
     expect(new Date(at).getTime()).not.toBeNaN()
@@ -53,7 +53,7 @@ fuzz('names people on one short line, and nobody as you or as somebody else', 40
 fuzz('puts each after a message that’s shown, in their order', 300, fc.property(events, items => {
   const shown = messagesOf(items)
   const at = (id: string | null) => items.findIndex(one => one.id === id)
-  const found = createHappenings(ME)(items, shown, true)
+  const found = createHappenings(ME)(items, shown, () => true)
   expect(found.map(({id}) => at(id))).toEqual(found.map(({id}) => at(id)).toSorted((a, b) => a - b))
   for (const {id, after} of found) expect(after).toBe(items.slice(0, at(id)).findLast(one => shown.has(one.id))?.id ?? null)
 }))

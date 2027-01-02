@@ -9,9 +9,9 @@ const offs = fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.tuple(count, c
 const counts = fc.dictionary(fc.constantFrom('phone', 'tablet'), fc.integer({min: 1, max: 2}))
 const state: fc.Arbitrary<OwnExtension> = fc.record({
   id: fc.constant('one'), carried: fc.constantFrom(null, {roomId: '!a', id: 'x', eventId: '$1'}, {roomId: '!a', id: 'x', eventId: '$2'}), name: fc.constantFrom('a', 'b'), from: fc.constantFrom(null, {id: '@a:x', name: 'A', isChanged: false, isSure: true}, {id: '@a:x', name: 'A', isChanged: false, isSure: true, sentAt: 7}, {id: '@a:x', name: 'A', isChanged: true, isSure: false}), hash: fc.constantFrom('x', 'y'), at: fc.constantFrom('x', 'y'), rooms: fc.constantFrom(null, ['!a']), removed: fc.boolean(), changes: count, offs,
-  version: fc.constantFrom(undefined, 'v', 'w'), people: fc.constantFrom(null, ['@a:x'], ['@a:x', '@b:x']), knew: counts, asks: counts, came: fc.uniqueArray(fc.record({version: fc.constantFrom('u', 'v', 'w'), eventId: fc.constantFrom('$1', '$2'), nth: fc.constantFrom(2, 9, 10), isTold: fc.boolean()}), {maxLength: 3, selector: ({version}) => version}),
-}).map(({version, people, knew, asks, came, ...rest}) => ({
-  ...rest, ...(version && {version}), ...(people && {takes: {people, offs: timesOf(rest.offs), asks: knew}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came: came.map(({version: which, eventId, nth, isTold}) => (isTold ? asTold : (one: CameVersion) => one)({version: which, eventId, nth, hash: 'x', by: '@a:x', name: 'A'})).sort((x, y) => x.nth - y.nth || (x.version < y.version ? -1 : 1))}),
+  version: fc.constantFrom(undefined, 'v', 'w'), kept: fc.constantFrom(undefined, '$2', '$3'), people: fc.constantFrom(null, ['@a:x'], ['@a:x', '@b:x']), knew: counts, asks: counts, came: fc.uniqueArray(fc.record({version: fc.constantFrom('u', 'v', 'w'), eventId: fc.constantFrom('$1', '$2'), nth: fc.constantFrom(2, 9, 10), isTold: fc.boolean()}), {maxLength: 3, selector: ({version}) => version}),
+}).map(({version, kept, people, knew, asks, came, ...rest}) => ({
+  ...rest, ...(version && {version}), ...(kept && {kept}), ...(people && {takes: {people, offs: timesOf(rest.offs), asks: knew}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came: came.map(({version: which, eventId, nth, isTold}) => (isTold ? asTold : (one: CameVersion) => one)({version: which, eventId, nth, hash: 'x', by: '@a:x', name: 'A'})).sort((x, y) => x.nth - y.nth || (x.version < y.version ? -1 : 1))}),
 }))
 
 fuzz('gives all devices the same, whatever they hear first and how often', 300, fc.property(state, state, state, (a, b, c) => {
@@ -61,6 +61,13 @@ it('brings what an achat doesn’t know that has only seen the rest back to it',
   for (const both of [merge(mine, theirs), merge(theirs, mine)]) expect(both).toEqual(mine)
   expect([isTaking(mine), isSame(mine, theirs)]).toEqual([true, false])
 })
+
+fuzz('keeps that they keep theirs if another achat, which doesn’t know of that, says the same without it, and only what was decided later ends it', 200, fc.property(state, fc.boolean(), (a, isAhead) => {
+  const mine = {...a, kept: '$2'}
+  const {kept: _, ...without} = mine // eslint-disable-line @typescript-eslint/no-unused-vars
+  const theirs: OwnExtension = {...without, changes: a.changes + (isAhead ? 1 : 0)}
+  expect([isSame(mine, theirs), merge(mine, theirs).kept, merge(theirs, mine).kept]).toEqual([false, ...Array<unknown>(2).fill(isAhead ? undefined : '$2')])
+}))
 
 fuzz('no version that came is lost, and one that they’ve been told of stays told', 300, fc.property(state, state, (a, b) => {
   const {came = []} = merge(a, b)

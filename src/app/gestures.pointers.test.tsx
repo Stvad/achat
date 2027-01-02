@@ -45,6 +45,20 @@ it.each([['before', 400], ['after', 460]])('opens once where the browser says it
   expect(onHold).toHaveBeenCalledTimes(2)
 })
 
+it('doesn’t also press what was held, where the browser makes a click of lifting the finger, but does the next time', async () => {
+  const link = element.querySelector('a')!
+  const click = async () => {
+    const event = new MouseEvent('click', {bubbles: true, cancelable: true})
+    await act(async () => void link.dispatchEvent(event))
+    return event.defaultPrevented
+  }
+  await act(async () => void link.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch', isPrimary: true, pointerId: 1, clientX: 5})))
+  vi.advanceTimersByTime(1000)
+  expect(onHold).toHaveBeenCalledOnce()
+  await pointer('pointerup', 1, 5)
+  expect([await click(), await click()]).toEqual([true, false])
+})
+
 it('takes no notice of a mouse, which seems to move when the page scrolls under it', async () => {
   await pointer('pointerdown', 1, 5)
   await pointer('pointermove', 2, 40)

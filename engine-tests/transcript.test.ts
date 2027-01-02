@@ -10,7 +10,7 @@ import {people, soon} from './achat.ts'
 
 const {sendVoice} = fixture as {sendVoice(client: MatrixClient, roomId: string): Promise<{event_id: string}>}
 
-it('is on the message as it was heard, in open rooms and encrypted ones, and that’s still a voice message', async () => {
+it('is on the message as it was heard, in open rooms and encrypted ones, that’s still a voice message, and it can be taken away again', async () => {
   const {alice, bob, open, newRoom} = await people()
   await bob.setDisplayName('Claude')
   const {room_id: workshop} = await alice.createRoom({name: 'Workshop', invite: [bob.getUserId()!]})
@@ -36,15 +36,19 @@ it('is on the message as it was heard, in open rooms and encrypted ones, and tha
       expect(found).toBeDefined()
       return found!
     })
-    return {edit, shown: message()!.caption}
+    return {edit, shown: message()!.caption, message}
   }
 
   const words = 'Hey Claude, make the dates 2 *times* as bold.'
   for (const room of [workshop, locked]) {
-    const {edit, shown} = await transcribe(room, words)
+    const {edit, shown, message} = await transcribe(room, words)
     expect(shown).toBe(words)
     expect(edit).toMatchObject({msgtype: 'm.audio', 'm.new_content': {msgtype: 'm.audio', body: words, 'org.matrix.msc3245.voice': {}, filename: 'Voice message.ogg'}})
     expect(edit['m.new_content'], 'nobody typed those asterisks').not.toHaveProperty('formatted_body')
     expect(JSON.stringify(edit), 'nobody is mentioned').not.toContain(bob.getUserId()!)
+    await chat.changes.setCaption(message()!, null)
+    await soon(() => expect(bob.getRoom(room)!.findEventById(message()!.eventId!)?.getContent()).toMatchObject({msgtype: 'm.audio', body: 'Voice message.ogg', 'org.matrix.msc3245.voice': {}}))
+    expect(JSON.stringify(bob.getRoom(room)!.findEventById(message()!.eventId!)?.getContent())).not.toContain('Claude')
+    await soon(() => expect(message()!.caption).toBeNull())
   }
 })

@@ -56,7 +56,7 @@ it('has one of her own on each device that she let have it, and both follow each
   hers.own.setRooms(id, null)
   await soon(() => expect(links()).toEqual([[FIRST], [FIRST]]))
 
-  // As “Send it to somebody” does, who gets exactly what was shown (src/features/extensions/send.test.tsx).
+  // As “Send a copy” does, who gets exactly what was shown (src/features/extensions/send.test.tsx).
   const message = messageWith(cake(FIRST).source)!
   await again.chat.sendText(workshop, {body: message})
   await soon(() => expect(eventsIn(bob, workshop).map(event => event.getContent().body)).toContain(message))

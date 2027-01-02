@@ -60,6 +60,16 @@ it('covers what’s sent during the download, but nothing from before the answer
   vi.useRealTimers()
 })
 
+it('goes on with that message and the next ones also if its room was left during the download', async () => {
+  let finish = () => {}
+  model.prepare = () => new Promise(resolve => { finish = () => resolve(true) })
+  await show()
+  await press('Add automatically')
+  await act(async () => root.render(null))
+  await act(async () => finish())
+  expect([device.current().automatic, accepted.mock.calls.length]).toEqual([true, 1])
+})
+
 it('stays off when someone signs out during the download', async () => {
   let fail = () => {}
   model.prepare = () => new Promise((_, reject) => { fail = () => reject(new Error('Disposed.')) })

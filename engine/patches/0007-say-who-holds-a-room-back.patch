@@ -120,7 +120,7 @@ index 54b877cf5a67f6f921bdc1b008b5d6f7a005be01..be549a596ac5b4cf0118a8e97c94b184
          items: Vec<SidebarItemView>,
      },
 diff --git a/crates/sable-core/src/watchers.rs b/crates/sable-core/src/watchers.rs
-index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3b89292b8 100644
+index 25ed8f43d438088844771af260fd63e349676f61..c6b7e384c1a541d5a061f75dacc22777e70c2bb4 100644
 --- a/crates/sable-core/src/watchers.rs
 +++ b/crates/sable-core/src/watchers.rs
 @@ -5,6 +5,7 @@
@@ -193,7 +193,7 @@ index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3
  fn track_sending(
      core: &Arc<Core>,
      sending: &mut std::collections::HashMap<ruma::OwnedTransactionId, crate::ForegroundWork>,
-@@ -321,29 +377,40 @@
+@@ -325,29 +381,40 @@
          use tokio::sync::broadcast::error::RecvError;
  
          self.watch_upload_progress();
@@ -243,7 +243,7 @@ index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3
                          Err(RecvError::Closed) => break,
                      },
                      error = errors.recv() => match error {
-@@ -353,33 +420,74 @@
+@@ -357,33 +424,74 @@
                              {
                                  core.set_sync_fresh(false);
                              }
@@ -336,7 +336,7 @@ index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3
      pub(crate) async fn watch_notifications(&self) {
          let client = self.client();
          let (sender, mut pending) = tokio::sync::mpsc::unbounded_channel();
-@@ -936,20 +1044,20 @@
+@@ -941,16 +1049,17 @@
          if !notifications::notifies(&actions) || self.core.is_read_room(room.room_id()) {
              return;
          }
@@ -344,25 +344,30 @@ index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3
 +        // Also for what has been read by now: whoever listens decides whether that matters.
 +        let notification = match event {
              RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
--                let Some((event_id, sent)) = self.alertable_event(&raw, room).await else {
-+                let Some(event_id) = self.alertable_event(&raw, room) else {
+-                let Some(event) = self.alertable_event(&raw, room).await else {
++                let Some(event) = self.alertable_event(&raw, room) else {
                      return;
                  };
--                let notification = notifications::foreground_notification(
-+                notifications::foreground_notification(
-                     &self.notifications,
-                     room,
-                     &event_id,
-                     every_encrypted,
-                     &self.core.core().nicknames(),
-                 )
--                .await;
--                (notification, Some(sent))
-+                .await
+                 let nicknames = self.core.core().nicknames();
+                 let synced =
+                     notifications::synced_notification(room, &raw, &event, &actions, &nicknames)
+                         .await;
+-                let notification = match synced {
++                match synced {
+                     Some(notification) => Some(notification),
+                     None => {
+                         notifications::fetched_notification(
+@@ -962,8 +1071,7 @@
+                         )
+                         .await
+                     }
+-                };
+-                (notification, Some(event.origin_server_ts()))
++                }
              }
              RawAnySyncOrStrippedTimelineEvent::Stripped(raw) => {
                  let Ok(AnyStrippedStateEvent::RoomMember(event)) = raw.deserialize() else {
-@@ -968,28 +1076,23 @@
+@@ -982,16 +1090,11 @@
                          .nicknames()
                          .apply_notification(notification);
                  }
@@ -380,22 +385,16 @@ index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3
          {
              self.core
                  .emit_if_current(CoreEvent::Notification { notification });
-         }
+@@ -999,7 +1102,7 @@
      }
  
--    /// The event id and send time of a timeline event that should alert, if any.
+     /// The timeline event, if it should alert.
 -    async fn alertable_event(
-+    /// The event id of a timeline event that should alert, if any.
 +    fn alertable_event(
          &mut self,
          raw: &Raw<AnySyncTimelineEvent>,
          room: &matrix_sdk::Room,
--    ) -> Option<(OwnedEventId, MilliSecondsSinceUnixEpoch)> {
-+    ) -> Option<OwnedEventId> {
-         if matrix_calls::notify::is_call_event_type(raw)
-             || matrix_calls::notify::is_call_membership_event_type(raw)
-         {
-@@ -1001,7 +1104,6 @@
+@@ -1015,7 +1118,6 @@
              || Some(event.sender()) == self.client.user_id()
              || notifications::is_accepted_invite(&event, room.own_user_id())
              || notifications::is_backfill(now, event.origin_server_ts())
@@ -403,16 +402,7 @@ index 06c6fdc31c1b212a38599de8b31b35eff7e2d202..70562b1ea6408ea43a5901b4b51910a3
              || !first_alert(
                  &mut self.alerted_events,
                  now,
-@@ -1011,7 +1113,7 @@
-         {
-             return None;
-         }
--        Some((event.event_id().to_owned(), event.origin_server_ts()))
-+        Some(event.event_id().to_owned())
-     }
- }
- 
-@@ -1067,6 +1169,41 @@
+@@ -1081,6 +1183,41 @@
  
      const ALICE: &str = "@alice:example.org";
  

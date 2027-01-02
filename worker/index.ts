@@ -1,8 +1,9 @@
 import {serve} from '../merge/serve'
 import type {Answer} from './answer'
-import {CHECK_UP, checkUp, extensionHandedIn, extensionWanted, isForClaude, lookSoon, openDoor, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, workshopIs, type ClaudeEnv} from './claude/index'
+import {CHECK_UP, checkUp, extensionHandedIn, extensionPictureHandedIn, extensionWanted, isForClaude, lookSoon, openDoor, pictureWanted, pushed, roomPicture, roomRead, sessionCalled, webhook, workshopIs, type ClaudeEnv} from './claude/index'
 import {lost, received, sendPings, subscribe, unsubscribe} from './deliveryTest'
 import {notify} from './matrixPush'
+import {isPacked, sendPacked} from './packed'
 import {EVERY_MINUTE, forgetDevice, sendDueReminders, syncReminders} from './reminders'
 import {vapidPublicKey} from './webpush'
 
@@ -75,6 +76,7 @@ const answer = async (request: Request, env: Env, context: Context, {origin, pat
   if (pathname === '/claude/picture') return pictureWanted(env, request)
   if (pathname === '/claude/extension') return extensionWanted(env, request)
   if (pathname === '/claude/extension/new') return extensionHandedIn(env, request)
+  if (pathname === '/claude/extension/picture/new') return extensionPictureHandedIn(env, request)
   // Browsers always send Origin with a POST, so another site can't act through someone's browser.
   if (request.headers.get('origin') !== origin) return {status: 403}
   const body = await readBody(request, pathname === REMINDERS ? MAX_REMINDERS : MAX_BODY)
@@ -97,7 +99,7 @@ const respond = async (request: Request, env: Env, context: Context): Promise<Re
     return door && url.host === new URL(door.page).host ? serve(door, url.pathname.slice(MERGE.length), request, env.ASSETS) : missing()
   }
   if (!/^\/(push|_matrix\/push|claude)\//.test(url.pathname)) {
-    const file = await env.ASSETS.fetch(request)
+    const file = await (isPacked(url.pathname) ? sendPacked(request, env.ASSETS) : env.ASSETS.fetch(request))
     if (file.status !== 404) return file
     // The service worker takes what another app shares (public/sw.js). It's gone if somebody has deleted the site's data.
     return url.pathname === '/share' ? missing('Open achat once, and share it again.') : missing()

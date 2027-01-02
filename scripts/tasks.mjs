@@ -2,10 +2,10 @@
 import {spawn} from 'node:child_process'
 import {stripVTControlCharacters} from 'node:util'
 
-/** How many tests ran, as Vitest says it at the end. */
-const countIn = output => stripVTControlCharacters(output).match(/^ *Tests {2}.*/gm) ?? []
+/** How many tests ran, as Vitest says it at the end, and what GitHub shows with the run. */
+export const worthSaying = output => stripVTControlCharacters(output).match(/^(?: *Tests {2}|::warning::).*/gm) ?? []
 
-/** Prints what a task said only if it failed. Otherwise only how many tests that were. */
+/** Prints what a task said only if it failed. Otherwise only `worthSaying`. */
 export const run = (name, ...args) =>
   new Promise(resolve => {
     const started = performance.now()
@@ -15,7 +15,7 @@ export const run = (name, ...args) =>
     child.stderr.on('data', chunk => (output += chunk))
     child.on('close', code => {
       console.log(`${[name, ...args].join(' ')} ${code === 0 ? 'passed' : 'FAILED'} (${((performance.now() - started) / 1000).toFixed(1)}s)`)
-      for (const text of code === 0 ? countIn(output) : [output]) console.log(text)
+      for (const text of code === 0 ? worthSaying(output) : [output]) console.log(text)
       resolve({name, ok: code === 0})
     })
   })

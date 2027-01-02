@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {isSomebodyThere, THERE_MS} from '@/app/attendance'
 import {FakeAudio} from './audio.testing'
 import {createPlayer, type Track} from './player'
 
@@ -204,4 +205,15 @@ it('takes a recording for visible as long as one of the places that show it is',
   expect(player.isVisible('a')).toBe(true)
   player.setVisible('a', false, room)
   expect(player.isVisible('a')).toBe(false)
+})
+
+it('doesn’t count whoever only listens as being there: what comes may be seen by nobody', async () => {
+  const {player} = setUp()
+  dispatchEvent(new Event('pointerdown'))
+  player.toggle(track('a'))
+  await settle()
+  expect([player.of('a').state, isSomebodyThere()]).toEqual(['playing', true])
+  const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + THERE_MS)
+  expect([player.of('a').state, isSomebodyThere()]).toEqual(['playing', false])
+  later.mockRestore()
 })

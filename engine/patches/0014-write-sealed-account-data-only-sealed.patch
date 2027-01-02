@@ -1,6 +1,7 @@
 `account.set_sealed_data` only writes what it has sealed.
 
-Ours. It answers `document_locked` and sends nothing when this device has no key for it, or can't read that key. Reading stays
+Ours. It answers `document_locked` and sends nothing when this device has no key for it. 0016 says what it does when it can't
+read that key. Reading stays
 as it is, also of what isn't sealed. achat then says that the recovery key is needed (`saveSealed` in src/chat/sealed.ts). Profile overrides, which achat
 doesn't use, are written by the same function.
 

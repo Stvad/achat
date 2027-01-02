@@ -32,6 +32,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+const IS_UNKNOWN_THERE = 'doesn’t say that it belongs to this one'
 const BEA = {id: '@bea:x.org', name: 'Bea', me: false, picture: null}
 const NEXT = {address: '!new', via: ['x.org']}
 const CLOSED: Replacement = {next: NEXT, by: BEA, joined: false, confirmed: false}
@@ -79,7 +80,7 @@ it('says who closed the room and where it leads before anyone joins, then takes 
   const {joining, carry, composers, press} = await show(CLOSED)
   expect(page.querySelector('textarea')).toBeNull()
   for (const words of ['Bea', '@bea:x.org', 'Garden 2', '!new', '3 people', 'half a thought']) expect(page.textContent).toContain(words)
-  expect(page.textContent).not.toContain('ncrypted')
+  expect(page.querySelector('.new-room p')!.textContent, 'and nothing of its encryption').toBe('Garden 2!new3 people')
   expect(joining.join).not.toHaveBeenCalled()
   await press('Join')
   expect(joining.join).toHaveBeenCalledWith(NEXT)
@@ -131,13 +132,13 @@ it('warns when the new room isn’t encrypted, and doesn’t offer to join a spa
 
 it('says which room it opens when you’re in it already, and if that one doesn’t know of this', async () => {
   const {joining, composers, press} = await show({...CLOSED, joined: true}, {room: {...NEW, name: 'Work', encrypted: false}})
-  for (const words of ['doesn’t say that it belongs to this one', 'Work', '!new', 'Not encrypted']) expect(page.textContent).toContain(words)
+  for (const words of [IS_UNKNOWN_THERE, 'Work', '!new', 'Not encrypted']) expect(page.textContent).toContain(words)
   await press('Open')
   expect([location.hash, composers.read('!new').text]).toEqual([roomHref('!new'), 'half a thought'])
   expect([joining.look.mock.calls.length, joining.join.mock.calls.length]).toEqual([0, 0])
   await act(async () => root.render(null))
   await show({...CLOSED, joined: true, confirmed: true})
-  expect(page.textContent).not.toContain('doesn’t say')
+  expect(page.textContent).not.toContain(IS_UNKNOWN_THERE)
 })
 
 it('leads nowhere when the one who closed it named no room, and still shows the draft', async () => {
@@ -158,7 +159,7 @@ it('looks again where it leads once there’s a connection', async () => {
 
 it('warns that the new room doesn’t belong to this one only once that’s known', async () => {
   await show({...CLOSED, joined: true, confirmed: null})
-  expect(page.textContent).not.toContain('doesn’t say that it belongs')
+  expect(page.textContent).not.toContain(IS_UNKNOWN_THERE)
 })
 
 it('doesn’t go by itself to a room that doesn’t say it belongs to this one, but warns first', async () => {
@@ -167,7 +168,7 @@ it('doesn’t go by itself to a room that doesn’t say it belongs to this one, 
   expect([isLeft(), button('Open')], 'not known yet').toEqual([false, undefined])
   await come(false)
   expect(isLeft()).toBe(false)
-  expect(page.textContent).toContain('doesn’t say that it belongs')
+  expect(page.textContent).toContain(IS_UNKNOWN_THERE)
   expect([composers.read('!old').text, composers.read('!new').text, carry.mock.calls.length]).toEqual(['half a thought', '', 0])
   await press('Open')
   expect([isLeft(), composers.read('!new').text]).toEqual([true, 'half a thought'])

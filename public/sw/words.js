@@ -201,8 +201,7 @@
     return {text, left}
   }
   /** What there's room for under what's `above`: the newest whole, if it can be, and as much as possible of those before it. Empty lines go once
-   *  it doesn't all fit. While they're there, messages are set apart, too, or one would seem to end in the middle. `shown` is how many messages
-   *  that says something of. */
+   *  it doesn't all fit. While they're there, messages are set apart, too, or one would seem to end in the middle. */
   const toBody = (all, named, above = []) => {
     const messages = all.map(one => ({...one, who: nameOf(one.who)})) // the version before this didn't cut them
     const choose = (all, areApart) => {
@@ -221,7 +220,7 @@
     }
     const airy = choose(messages, messages.some(({text}) => text?.includes('\n\n')))
     const {chosen, areApart} = airy.isWhole ? airy : choose(messages.map(one => ({...one, text: one.text?.replaceAll('\n\n', '\n')})))
-    return {body: [...above, ...write(chosen, named, areApart)].join('\n'), shown: chosen.reduce((sum, {count = 1}) => sum + count, 0)}
+    return [...above, ...write(chosen, named, areApart)].join('\n')
   }
 
   const SHORT = 80

@@ -16,6 +16,7 @@ import {bring, type Extension} from './extensions/offer'
 import type {Extensions} from './extensions/running'
 import {RoomList} from './RoomList'
 import {RoomPicker} from './RoomPicker'
+import {provideLeftBeside, roomHref, threadHref} from './route'
 import {takeFocus} from './shortcuts/focus'
 import {typeInto} from './typing.testing'
 
@@ -311,5 +312,27 @@ it('keeps a room that was left behind for a newer one only while something waits
   await act(async () => typeInto(page.querySelector('input')!, 'lak'))
   expect(names()).toEqual(['Lake'])
   await act(async () => root.unmount())
+  vi.unstubAllGlobals()
+})
+
+it('the second half of a double click doesn’t close what came back with the conversation, and later clicks there do', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const attic = room('Attic', 3)
+  const end = provideLeftBeside(() => threadHref(attic.id, '$t'))
+  history.pushState(null, '', roomHref(attic.id))
+  dispatchEvent(new HashChangeEvent('hashchange'))
+  const cameAt = performance.now()
+  const chat = standIn({rooms: () => [attic], outbox: {failed: () => []}})
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><RoomList selected={attic.id} /></AppProvider>))
+  /** Whether that leads to where the link says. */
+  const click = async (after: number) => {
+    const event = Object.defineProperty(new MouseEvent('click', {bubbles: true, cancelable: true}), 'timeStamp', {value: cameAt + after})
+    await act(async () => void document.querySelector(`a[href="${roomHref(attic.id)}"]`)!.dispatchEvent(event))
+    return !event.defaultPrevented
+  }
+  expect([await click(200), await click(1000)]).toEqual([false, true])
+  await act(async () => root.unmount())
+  end()
   vi.unstubAllGlobals()
 })

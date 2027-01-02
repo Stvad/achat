@@ -137,11 +137,12 @@ it('keeps what was found if looking again fails', async () => {
 })
 
 it('doesn’t claim that nothing is there while the index hasn’t answered', async () => {
+  const doubt = 'some may be missing'
   known = false
   await search('lake')
-  expect(page.textContent).not.toContain('may be missing')
+  expect(page.textContent).not.toContain(doubt)
   await answer(0)
-  expect(page.textContent).toContain('may be missing')
+  expect(page.textContent).toContain(doubt)
 })
 
 it('leaves out further pages of an earlier search', async () => {

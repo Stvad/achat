@@ -1,6 +1,7 @@
 import type {CameVersion, ChatApi, OwnExtension} from './api'
 import {addressOf, createCodeFiles, fitsInEvent, parseCodeFile} from './codeFiles'
 import type {ChatCore} from './core'
+import {parsePictures, withPictures} from './extensionPictures'
 import {hashOf} from './hash'
 import {fieldsOf} from './raw'
 import {askSealed, saveSealed} from './sealed'
@@ -47,13 +48,13 @@ const isCame = (value: unknown): value is CameVersion => {
 }
 /** What's only about one of a room. What makes no sense in `takes` is left out, and then new versions ask. Undefined if it isn't known how
  *  often they had to, or what came: it could run without anybody hearing of it. */
-const parseOfRoom = ({version, takes, asks: askedAgain = {}, came = []}: Partial<Record<keyof OwnExtension, unknown>>): Pick<OwnExtension, 'version' | 'takes' | 'asks' | 'came'> | undefined => {
+const parseOfRoom = ({version, takes, asks: askedAgain = {}, came = [], kept}: Partial<Record<keyof OwnExtension, unknown>>): Pick<OwnExtension, 'version' | 'takes' | 'asks' | 'came' | 'kept'> | undefined => {
   const asks = parseCounts(askedAgain)
   if (!asks || !Array.isArray(came) || !came.every(isCame)) return undefined
   const {people, ...counts} = (takes ?? {}) as Record<string, unknown>
   const [offs, asked] = [parseCounts(counts.offs), parseCounts(counts.asks)]
   const isWhole = Array.isArray(people) && people.length > 0 && people.every(isText) && offs && asked
-  return {...(isText(version) && {version}), ...(isWhole && {takes: {people, offs, asks: asked}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came})}
+  return {...(isText(version) && {version}), ...(isWhole && {takes: {people, offs, asks: asked}}), ...(Object.keys(asks).length > 0 && {asks}), ...(came.length > 0 && {came}), ...(isText(kept) && {kept})}
 }
 const parseItem = (value: unknown): OwnExtension | null => {
   const {id, carried: about, name, from, hash, at, rooms, removed, changes, offs: switchedOff} = (value ?? {}) as Partial<Record<keyof OwnExtension, unknown>>
@@ -80,17 +81,18 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
   const entry = async ({at, hash}: Pick<OwnExtension, 'at' | 'hash'>) => {
     const {state, content, can_seal} = await askSealed(account, codeAt(at))
     if (state === 'locked' || !can_seal) throw new Error(LOCKED) // it may be there
-    const {source, file} = fieldsOf(state === 'sealed' ? content : null)
-    if (isText(source)) return await hashOf(source) === hash ? {source} : null
+    const {source, file, pictures: shown} = fieldsOf(state === 'sealed' ? content : null)
+    const pictures = parsePictures(shown)
+    if (isText(source)) return await hashOf(source) === hash ? {source, pictures} : null
     const kept = parseCodeFile(file)
-    return kept?.hash === hash ? {file: kept} : null
+    return kept?.hash === hash ? {file: kept, pictures} : null
   }
   return {
     list: saved.whole,
     update: saved.update,
     load: async (from, following) => {
       const kept = await entry(from)
-      if (!kept) throw new Error('Its code hasn’t arrived on this device yet.')
+      if (!kept) throw new Error('This device doesn’t have its code yet.')
       return kept.file ? files.load(kept.file, following) : kept.source
     },
     isKept: async from => {
@@ -98,15 +100,17 @@ export const createOwnExtensions = (core: ChatCore): ChatApi['ownExtensions'] =>
       // Not knowing isn't a no, or each start without a good connection would upload it again.
       return !!kept && (!kept.file || await core.engine.hasMedia(addressOf(kept.file)) !== false)
     },
-    save: async (at, source, following) => {
+    pictures: async from => (await entry(from))?.pictures ?? null,
+    save: async (at, source, following, pictures) => {
       checkLength(source)
       const place = codeAt(at)
       let asked = await askSealed(account, place)
-      if (!isLong(source)) return saveSealed(account, place, {source}, asked, LOCKED)
+      const shown = pictures ?? parsePictures(fieldsOf(asked.state === 'sealed' ? asked.content : null).pictures)
+      if (!isLong(source)) return saveSealed(account, place, withPictures({source}, shown), asked, LOCKED)
       if (!asked.can_seal) throw new Error(LOCKED) // before minutes of uploading
       const file = await files.keep(source, true, following)
       asked = await askSealed(account, place)
-      await saveSealed(account, place, {file}, asked, LOCKED)
+      await saveSealed(account, place, withPictures({file}, shown), asked, LOCKED)
     },
     forget: async at => void await account.setData({event_type: codeAt(at), content: {}}), // Matrix can't delete it
     dropUnreadable: saved.dropUnreadable,

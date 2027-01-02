@@ -12,7 +12,7 @@ import {reactionsFeature} from '.'
 import {defaultReaction, forgetDefaultReaction, saveDefaultReaction} from './defaultReaction'
 import {saveSkinTone} from './skinTone'
 
-vi.mock('./EmojiPicker', () => ({default: ({onPick}: {onPick: (emoji: string) => void}) => <button onClick={() => onPick('👍')}>thumbs up</button>}))
+vi.mock('./EmojiPicker', () => ({default: ({onPick, byKeyboard}: {onPick: (emoji: string) => void; byKeyboard?: boolean}) => <><input type="search" autoFocus={byKeyboard} /><button onClick={() => onPick('👍')}>thumbs up</button></>}))
 
 const toggle = vi.fn<(message: Message, key: string) => Promise<void>>(async () => {})
 const canReact = vi.fn(() => true)
@@ -147,6 +147,7 @@ it('is chosen and turned off in Settings', async () => {
   expect(page.textContent).toContain('react with ❤️')
   await press('Change')
   await vi.waitFor(() => expect(page.textContent).toContain('thumbs up'))
+  expect(document.activeElement, 'a phone would show its keyboard over the emoji').not.toBe(page.querySelector('input'))
   await press('thumbs up')
   expect(defaultReaction()).toBe('👍')
   expect(page.textContent).toContain('react with 👍')

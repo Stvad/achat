@@ -36,7 +36,7 @@ it('has a long one of her own on each of her devices, without a connection too, 
   const there = extend(opened)
   const asked = await soon(() => there.own.asking() ?? Promise.reject(new Error('Nothing is asked')))
   tablet.phone.network.between = async (request, send) => isGone(request) || send(request)
-  await expect(there.own.codeAsked(asked.items[0])).rejects.toThrow('isn’t on the server any more')
+  await expect(there.own.codeAsked(asked.items[0])).rejects.toThrow('doesn’t have its code any more')
   tablet.phone.network.between = null
   expect(await there.own.codeAsked(asked.items[0])).toBe(long('1').source)
   await there.own.accept(asked, new Set([asked.items[0].id]))
@@ -80,7 +80,7 @@ it('reaches the others of an encrypted conversation as a file that the server ca
   await tablet.unlock()
   const there = extend(tablet)
   const asked = await soon(() => there.own.asking() ?? Promise.reject(new Error('Nothing is asked')))
-  await soon(() => expect(tablet.chat.roomExtensions.look(room, {id: asked.items[0].carried!.id, eventId, addedBy: ''})).rejects.toThrow('can’t be read'))
+  await soon(() => expect(tablet.chat.roomExtensions.look(room, {id: asked.items[0].carried!.id, eventId, addedBy: ''})).rejects.toThrow('achat can’t read its code'))
   expect(await there.own.codeAsked(asked.items[0])).toBe(long('1').source)
   await there.own.accept(asked, new Set([asked.items[0].id]))
   await there.enter(room)

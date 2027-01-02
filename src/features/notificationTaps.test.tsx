@@ -52,8 +52,8 @@ it('says what the page itself said, which can differ from what the browser says'
     expect.stringMatching(/: achat came up after 0\.3\u00A0s/),
     expect.stringMatching(/achat didn’t come up.*Not visible for the browser, and the page didn’t answer\. Visible for the browser after 4 ms, and the page was an older one or still starting$/),
     expect.stringMatching(/: achat came up after 0\.0\u00A0s, but couldn’t show the right chat/),
-    expect.stringMatching(/: achat came up after 0\.0\u00A0s, but not in the right chat.* had drawn after 40 ms, at first in another chat$/),
-    expect.stringMatching(/: achat came up after 0\.0\u00A0s, in the right chat.* had drawn after 40 ms, at first in another chat, in the right chat after 90 ms$/),
+    expect.stringMatching(/: achat came up after 0\.0\u00A0s, but not in the right chat.* had drawn after 40 ms, at first elsewhere$/),
+    expect.stringMatching(/: achat came up after 0\.0\u00A0s, in the right chat.* had drawn after 40 ms, at first elsewhere, in the right chat after 90 ms$/),
     expect.stringMatching(/: achat was on the screen, in the right chat.*and the page answered after 5 ms and had drawn after 40 ms, in the right chat after 41 ms$/),
     expect.stringMatching(/: achat didn’t come up.*and the page answered after 5 ms and drew nothing$/),
   ])

@@ -9,7 +9,7 @@ const KEPT = /\/account_data\/(dev\.achat\.reminders)$/
 const PATIENCE_MS = 12_000
 
 /** A network that wants people to sign in first answers with a page of its own, and a proxy can say that something isn't there. */
-const jsonIn = (text: string): {errcode?: unknown} | null => {
+export const jsonIn = (text: string): {errcode?: unknown} | null => {
   try {
     const said: unknown = JSON.parse(text)
     return typeof said === 'object' ? said : null

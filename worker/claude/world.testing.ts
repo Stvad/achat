@@ -171,6 +171,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     retargetedBy: 'base_ref_changed',
     /** Events before that one. GitHub sends the first hundred. */
     otherEvents: 0,
+    /** The page of events that GitHub answers with something that is no list. */
+    oddEventsPage: null as number | null,
     checksStartedAt: null as string | null,
   }
 
@@ -286,12 +288,18 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     if (path.endsWith('/upload')) return json({content_uri: 'mxc://x/picture'})
     throw new Error(`Not faked: ${method} ${path}`)
   }
+  /** Where the page that `path` asks for begins and ends. */
+  const rangeOf = (path: string): [number, number] => {
+    const asked = new URLSearchParams(path.split('?')[1])
+    const [size, page] = [Number(asked.get('per_page')), Number(asked.get('page'))]
+    return [(page - 1) * size, page * size]
+  }
   const github = (method: string, path: string, init: RequestInit) => {
     const {pull} = world
     /** What merging `pull` into that commit of the main branch would change. */
     const changesTo = (main?: string) => (main === world.main ? world.files : main === before?.main ? before?.files : undefined)
     if (world.githubError) return json({}, world.githubError)
-    if (/^issues\/\d+\/events\?/.test(path)) return json([...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(0, 100))
+    if (/^issues\/\d+\/events\?/.test(path)) return json(path.endsWith(`&page=${world.oddEventsPage}`) ? {} : [...Array.from({length: world.otherEvents}, () => ({event: 'labeled', created_at: '2026-12-25T00:00:00Z'})), ...world.retargetedAt ? [{event: world.retargetedBy, created_at: world.retargetedAt}] : []].slice(...rangeOf(path)))
     if (path.startsWith('pulls?')) return json([...world.strangers, ...world.others, ...pull ? [{...pull, mergeable: undefined}] : []])
     if (path.startsWith('actions/workflows/deploy.yml/runs?')) {
       const {contains = true, sha = contains ? 'deployed' : 'before', ...run} = world.deploy ?? {}
@@ -319,7 +327,8 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       return isThere && !world.keepsPreviews ? new Response(null, {status: 204}) : json({}, 502)
     }
     if (path === 'merges' && method === 'POST') {
-      const {base, head} = JSON.parse(String(init.body)) as {base: string; head: string}
+      const {base, head, commit_message: words} = JSON.parse(String(init.body)) as {base: string; head: string; commit_message: string}
+      if (/#\d/.test(words)) world.otherEvents++ // GitHub notes at a pull request that a commit names it
       if (world.failedMerges > 0) {
         world.failedMerges--
         return json({}, 502)
@@ -342,7 +351,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const workflow = world.files.find(({filename, previous_filename: before}) => [filename, before].some(name => name?.startsWith('.github/workflows/')))
       if ((workflow || world.hasOldWorkflow) && !isWide) return json({message: `refusing to allow a GitHub App to create or update workflow \`${workflow?.filename ?? '.github/workflows/check.yml'}\` without \`workflows\` permission`}, 403)
       if (!workflow && !world.hasOldWorkflow && isWide) throw new Error('This needs no such token')
-      if (method_ !== 'squash') throw new Error('A session’s own commits must not get into the main branch')
+      if (method_ !== 'merge') throw new Error('What was built on its commits wouldn’t fit any more')
       world.titles.push(title)
       world.commitWords.push(words)
       if (world.mergedBefore) Object.assign(pull!, MERGED)
@@ -406,7 +415,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
     CLAUDE_SETTINGS: JSON.stringify({homeserver: 'https://hs.x', room: ROOM, claude: CLAUDE, owner: OWNER, admins: [ADMIN], dailyLimit, ownerSkipsApproval}),
     CLAUDE_MATRIX_TOKEN: 'matrix', CLAUDE_TASK_URL: 'https://task.x/fire', CLAUDE_TASK_TOKEN: 'task', GITHUB_APP: JSON.stringify({id: 5, installation: 7, key: APP_KEY.privateKey}), GITHUB_WEBHOOK_SECRET: SECRET, MERGE_PAGE: PAGE,
   }
-  const post = async (path: string, body: string, headers: Record<string, string> = {}, over: object = {}) => {
+  const post = async (path: string, body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}, over: object = {}) => {
     const later: Promise<unknown>[] = []
     const request = new Request(`https://achat.example${path}`, {method: 'POST', body, headers: {'content-type': 'application/json', ...headers}})
     const response = await worker.fetch(request, {...env, ...over}, {waitUntil: work => void later.push(work)})
@@ -424,6 +433,11 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
   const handIn = async (code: string, {key = world.briefs.at(-1)!.chat_key as string, size = Buffer.byteLength(code), hash = createHash('sha256').update(code).digest('hex')} = {}) => {
     const response = await post('/claude/extension/new', code, {authorization: `Bearer ${key}`, 'achat-size': String(size), 'achat-hash': hash})
     return response.ok ? {...await response.json() as {id: number}, size, start: code.slice(0, 100)} : response.status
+  }
+  /** The same with a picture of it. */
+  const handInPicture = async (picture: Uint8Array<ArrayBuffer>, {key = world.briefs.at(-1)!.chat_key as string, size = picture.length} = {}) => {
+    const response = await post('/claude/extension/picture/new', picture, {authorization: `Bearer ${key}`, 'achat-size': String(size)})
+    return response.ok ? {...await response.json() as {id: number}, size, hash: createHash('sha256').update(picture).digest('hex'), w: 390, h: 844} : response.status
   }
   /** It asks for one. */
   const extension = (id: unknown, key = world.briefs.at(-1)!.chat_key) => post('/claude/extension', JSON.stringify({key, extension: id}))
@@ -518,7 +532,7 @@ export const createWorld = ({dailyLimit = 3, ownerSkipsApproval = undefined as b
       const edit = (unsigned as {'m.relations': {'m.replace': {content: {'m.new_content': Content}}}} | undefined)?.['m.relations']['m.replace'].content['m.new_content']
       return String((edit ?? content).body)
     },
-    env, fakeFetch, post, session, picture, handIn, extension, push, put, write, edit, react, button, openPage, sign, webhook, openPull, finishChecks, runId,
+    env, fakeFetch, post, session, picture, handIn, handInPicture, extension, push, put, write, edit, react, button, openPage, sign, webhook, openPull, finishChecks, runId,
     checkUp: () => worker.scheduled({cron: '7 * * * *'}, env),
     /** What happens every minute. */
     nextMinute: () => {

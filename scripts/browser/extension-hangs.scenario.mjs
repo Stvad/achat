@@ -2,6 +2,7 @@
 // from its work, that keeps nobody from their messages.
 import assert from 'node:assert/strict'
 import {menuOf, openRoom} from './fixture.mjs'
+import * as texts from '../../src/features/extensions/texts.ts'
 
 const SENDS = `/** @name Sends */
 export default ({roomStatusFacet, actionsFacet, React: {createElement: h, useEffect, useRef}, useChatData}) => {
@@ -56,8 +57,8 @@ export const run = async ({browserName, context, page, app, alice, bob, signIn, 
   await unlock()
   await openRoom(page, /Workshop/)
 
-  await page.getByRole('link', {name: 'This conversation has an extension'}).click()
-  await page.getByRole('button', {name: 'Turn on'}).click()
+  await page.getByRole('link', {name: texts.extensionHere}).click()
+  await page.getByRole('button', {name: texts.turnOn}).click()
   await page.getByText('tried to send or change something by itself').waitFor()
   await page.getByRole('button', {name: 'Back to the conversation'}).click()
   await page.mouse.move(100, 100)
@@ -74,10 +75,10 @@ export const run = async ({browserName, context, page, app, alice, bob, signIn, 
   await bob.sendStateEvent(roomId, 'dev.achat.room.extension', {}, 'sends')
   await page.getByRole('button', {name: 'Say it', exact: true}).waitFor({state: 'detached'})
   await put('one', CODE)
-  await page.getByRole('link', {name: 'This conversation has an extension'}).click()
+  await page.getByRole('link', {name: texts.extensionHere}).click()
   await Promise.all([
     page.waitForEvent('console', message => message.text() === 'hangs from here'),
-    page.getByRole('button', {name: 'Turn on'}).click({noWaitAfter: true}),
+    page.getByRole('button', {name: texts.turnOn}).click({noWaitAfter: true}),
   ])
   const next = await context.newPage()
   await next.goto(app)
@@ -85,9 +86,9 @@ export const run = async ({browserName, context, page, app, alice, bob, signIn, 
   await next.getByRole('link', {name: /Workshop/}).click({timeout: 60_000}) // the page that hangs gets time to answer
   await next.locator('.message', {hasText: 'still here'}).waitFor()
   await next.getByRole('main').getByRole('heading').getByRole('link').click()
-  await next.getByRole('link', {name: 'Extensions', exact: true}).click()
+  await next.getByRole('link', {name: texts.extensions, exact: true}).click()
   await next.getByRole('heading', {name: 'Hangs'}).waitFor()
-  await next.getByRole('status').getByText('achat got stuck').waitFor()
+  await next.getByRole('status').getByText(texts.states.stuck).waitFor()
   await shot('stuck', next)
   step('at the start after one that hangs it’s off, and the messages are there')
 }

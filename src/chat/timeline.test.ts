@@ -646,3 +646,18 @@ describe('a thread whose first message the server doesn’t show us, as to someb
     expect(timeline).toMatchObject({reachedStart: false, isCutOff: false})
   })
 })
+
+it('tells of changes of the room’s state, not of who has read them, and which are the newest: also those above what waits to be sent', async () => {
+  const topic = (id: string) => item(id, {content: {kind: 'state_event', event_type: 'm.room.topic', state_key: id, content: {}, prev_content: null, change: null}})
+  const [waiting, day] = [item('waiting', {event_id: null, transaction_id: 't'}), item('day', {event_id: null})]
+  const {engine, emit} = fakeEngine({timeline: {subscribe: async () => ({subscription: 7, items: [topic('there'), item('a'), day, waiting]})}})
+  const told: [string, boolean][] = []
+  const timeline = openTimeline(engine, '!r:x', async () => {}, null, {state: (changes, isNewest) => changes.forEach(({state_key: id}) => told.push([id, isNewest]))})
+  await timeline.opened
+  const diffs = [
+    {op: 'insert', index: 2, value: topic('above')}, {op: 'insert', index: 1, value: topic('between')}, {op: 'push_front', value: topic('older')}, {op: 'push_back', value: topic('last')},
+    {op: 'append', values: [topic('more'), item('b')]}, {op: 'set', index: 0, value: {...topic('older'), read_by: ['@bea:x']}}, {op: 'set', index: 0, value: topic('again')}, {op: 'reset', values: [topic('anew')]},
+  ]
+  emit({type: 'timeline_diff', subscription: 7, diffs} as never)
+  expect(told).toEqual([['above', true], ['between', false], ['older', false], ['last', true], ['more', true], ['again', false], ['anew', false]])
+})

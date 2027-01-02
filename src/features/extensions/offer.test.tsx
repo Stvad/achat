@@ -2,12 +2,15 @@ import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
 import {AppProvider, type Extensions} from '@/app/context'
+import {formatDate, formatTime} from '@/app/dates'
 import {createLayers} from '@/app/extensions/layers'
+import type {Place} from '@/app/extensions/own'
 import {startTapping} from '@/app/settled.testing'
 import type {RoomExtension, RoomSummary} from '@/chat/api'
 import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {Offer} from './Offer'
+import * as texts from './texts'
 
 const CODE = '/** @name Quiet */\nexport default () => []'
 let page: HTMLElement
@@ -17,6 +20,12 @@ let clock: ReturnType<typeof startTapping>
 let answer: (all: readonly RoomExtension[]) => void
 const put = vi.fn(async (roomId: string) => ({id: 'q', eventId: `$new in ${roomId}`, addedBy: '@me:x'}))
 const turnOn = vi.fn(async () => {})
+/** What it has once something changed there. */
+let current: readonly RoomExtension[] | null
+/** Where they have it. */
+let mine: readonly Partial<Place>[]
+/** Who shared which one there, and when, if that's not just Bob. */
+let about: Record<string, {writtenBy?: string; sentAt?: number}>
 const runtime = resolveFacetRuntimeSync([])
 const closed = vi.fn()
 const rooms = [{id: '!a:x', name: 'Lunch', encrypted: true, lastActivity: 1, unread: 0, preview: '', picture: null}] as unknown as RoomSummary[]
@@ -30,29 +39,33 @@ const there = async (all: readonly RoomExtension[]) => {
   await act(async () => answer(all))
   await vi.waitFor(async () => {
     await clock.pass(0)
-    expect(page.textContent).not.toContain('Looking at what this conversation has')
+    expect(page.textContent).not.toContain(texts.checkingChat)
   }, {interval: 0, timeout: 2000})
 }
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.clearAllMocks()
   clock = startTapping()
+  current = null
+  about = {}
+  mine = [{id: 'mine', carried: null, hash: 'hash', isOn: true}]
   let known: Promise<readonly RoomExtension[]> | undefined
   const inMessage = async (_: string, {id}: RoomExtension) => {
-    if (id === 'lost') throw new Error('Its code can’t be read.')
-    return {source: `${CODE}\n// older`, name: 'Quiet', writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}}
+    if (id === 'lost') throw new Error('achat can’t read its code.')
+    return {source: `${CODE}\n// older`, name: 'Quiet', writtenBy: 'Bob', writer: {id: '@bob:x', mine: false}, ...about[id]}
   }
   const chat = standIn({
     rooms: () => rooms, room: () => rooms[0], 
     roomExtensions: {
-      mayChange: async () => true, current: () => (known ??= new Promise(resolve => { answer = resolve })), put,
+      mayChange: async () => true, current: async () => current ?? (known ??= new Promise(resolve => { answer = resolve })), put,
       load: inMessage, look: inMessage,
     },
   })
   page = document.body.appendChild(document.createElement('main'))
   root = createRoot(page)
-  const extensions = {own: {ofRooms: {turnOn}}, subscribe: () => () => {}, version: () => 0, layers: createLayers(runtime)} as unknown as Extensions
-  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Offer name="Quiet" writer="Ann" insteadOf={{id: 'mine', hash: 'hash'}} load={async () => CODE} onClose={closed} /></AppProvider>))
+  const own = {ofRooms: {turnOn, idOf: (roomId: string, {id}: RoomExtension) => `${roomId} ${id}`}, placesOf: () => mine, hasCode: () => true, code: async () => CODE}
+  const extensions = {own, subscribe: () => () => {}, version: () => 0, usesOwnOnly: () => false, layers: createLayers(runtime)} as unknown as Extensions
+  await act(async () => root.render(<AppProvider chat={chat} runtime={runtime} extensions={extensions}><Offer name="Quiet" writer="Ann" load={async () => CODE} onClose={closed} /></AppProvider>))
   await press('Lunch')
 })
 afterEach(async () => {
@@ -65,26 +78,58 @@ afterEach(async () => {
 })
 
 it('says whose one it takes the place of before anything is sent, and leads there afterwards', async () => {
-  expect(page.textContent).toContain('Looking at what this conversation has…')
-  expect(button('Offer it').disabled).toBe(true)
+  expect(page.textContent).toContain(texts.checkingChat)
+  expect(button(texts.share).disabled).toBe(true)
   const all = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'lost', eventId: '$2', addedBy: '@bob:x'}]
   await there(all)
-  expect(page.textContent).toContain('It takes the place of the one with this name that’s there, by Bob.')
-  expect(page.textContent).toContain('They see that you added it, and not that it’s from a message of Ann.')
-  expect(page.textContent).toContain('One extension of this conversation couldn’t be read.')
+  expect(page.textContent).toContain(`${texts.replacesThere}${texts.whichIsSharedBy('Bob')}.`)
+  expect(page.textContent).toContain(texts.everyoneSees)
+  expect(page.textContent).toContain(`${texts.allOfThisCode} is sent to “Lunch”, and nothing else. Everyone there can read it.`)
+  expect(page.textContent).toContain(texts.theySeeYouNot('Ann'))
+  expect(page.textContent).toContain(texts.maybeTwice('Quiet', 1))
+  await press(texts.showCode)
   expect(page.querySelector('pre')!.textContent).toBe(CODE)
   expect(put).not.toHaveBeenCalled()
-  await press('Offer it')
+  await press(texts.share)
   expect(put.mock.calls).toEqual([['!a:x', {name: 'Quiet', source: CODE}, 'q', all, expect.objectContaining({signal: expect.any(AbortSignal)}) as object]])
-  expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {insteadOf: {id: 'mine', hash: 'hash'}, from: undefined, version: undefined, isNext: true})
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith('!a:x', {id: 'q', eventId: '$new in !a:x', addedBy: '@me:x'}, CODE, {from: undefined, version: undefined, isNext: true})
   expect(closed).toHaveBeenCalledOnce()
   expect(decodeURIComponent(location.hash)).toContain('!a:x')
 })
 
-it('says so if it’s added beside several with its name', async () => {
+it('asks which one it replaces if the chat has several with its name', async () => {
   await there([{id: 'q', eventId: '$1', addedBy: '@bob:x'}, {id: 'r', eventId: '$2', addedBy: '@bob:x'}])
-  expect(page.textContent).toContain('This conversation has several with this name already. Yours is added as another one.')
-  expect(page.textContent).not.toContain('takes the place')
+  expect(page.textContent).toContain(texts.whichToReplace('Quiet', texts.times(2)))
+  expect([page.textContent!.includes(texts.replacesThere), button(texts.share).disabled]).toEqual([false, true])
+  await clock.pass(1000)
+  await act(async () => page.querySelectorAll<HTMLInputElement>('input[type=radio]')[1].click())
+  expect(page.textContent).toContain(`${texts.replacesThere}${texts.whichIsSharedBy('Bob')}.`)
+  await press(texts.share)
+  expect(put.mock.calls[0][2 as never]).toBe('r')
+})
+
+it('says when each was sent where the same person shared two, unless that’s no day', async () => {
+  const [first, second] = [3, 4].map(day => Number(new Date(2026, 10, day, 14, 5)))
+  about = {q: {sentAt: first}, r: {sentAt: second}, s: {sentAt: 1e20}, t: {writtenBy: 'Ann', sentAt: first}}
+  await there(Object.keys(about).map(id => ({id, eventId: `$${id}`, addedBy: '@bob:x'})))
+  const on = (at: number) => ` ${texts.onDay(`${formatDate(at, Date.now())}, ${formatTime(at)}`)}`
+  expect([...page.querySelectorAll('label')].map(({textContent}) => textContent)).toEqual([`${texts.theOneSharedBy('Bob')}${on(first)}`, `${texts.theOneSharedBy('Bob')}${on(second)}`, texts.theOneSharedBy('Bob'), texts.theOneSharedBy('Ann')])
+})
+
+it('tells anew what happens if the chat has other ones by the time they press', async () => {
+  await there([])
+  current = [{id: 'q', eventId: '$1', addedBy: '@bob:x'}]
+  await press(texts.share)
+  await vi.waitFor(() => expect(page.textContent).toContain(`${texts.replacesThere}${texts.whichIsSharedBy('Bob')}.`))
+  expect(page.textContent).toContain(texts.justChanged)
+  expect(put).not.toHaveBeenCalled()
+  await press(texts.share)
+  expect(put).toHaveBeenCalledOnce()
+})
+
+it('says that theirs stays as it is', async () => {
+  await there([])
+  await vi.waitFor(() => expect(page.textContent).toContain(`${texts.onThereRightAway} ${texts.yoursStays}`))
 })
 
 it('sends nothing once it’s closed, whatever comes then', async () => {

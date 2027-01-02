@@ -67,6 +67,7 @@ const Steps = ({me}: {me: Me}) => {
         <div className="recovery">
           <h3>Your recovery key isn’t saved yet</h3>
           <p>achat can’t show the last one again. Make a new one, and save it this time. The old one stops working.</p>
+          <ReminderWarning me={me} />
           {problem}
           {make(replaceRecoveryKey, 'Make a new one')}
         </div>

@@ -136,6 +136,7 @@ const setUp = () => {
     if (path === '/version.txt') return answer('abc', 'text/plain')
     const parts = [...partsOf(servedVersion, servedEngine), ...searchOf(servedVersion)]
     if (path.startsWith('/assets/search-')) await turns(world.searchTakes)
+    if (world.refuses === path) return new Response('<html>error code: 1027</html>', {status: 429, headers: {'content-type': 'text/html'}}) // our Worker had too many requests, and only the engine goes through it
     if (path !== '/' && (!parts.includes(path) || world.lacks === path)) return new Response('nothing', {status: 404, headers: {'content-type': 'text/plain'}}) // a deploy took it away
     return parts.includes(path) ? answer(path.includes('index') ? `${path} import("./emoji-${servedVersion}.js") "./worker-${servedVersion}.js"` : path, 'text/javascript') : answer(`page ${servedVersion} ${servedEngine} <script type="module" crossorigin src="${parts[0]}"></script> <meta name="engine" content="e${servedEngine}"> <meta name="older-engines" content="${olderThan(servedEngine, urgent)}"> ${parts.join(' ')}`, 'text/html; charset=utf-8', {'Content-Security-Policy': `the rules of ${servedVersion}`})
   }
@@ -687,6 +688,21 @@ describe('when the browser has lost something of what was kept', () => {
     const phone = await begin()
     Object.assign(phone.world, {version: 2, engine: 2})
     phone.stored.set('/assets/sable_wasm_bg-2.wasm', new Response(''))
+    expect(await phone.open()).toBe(1)
+    await turns(30)
+    expect(await phone.open()).toBe(2)
+  })
+
+  it('goes on with the version before while only the new engine is refused, and keeps nothing of that', async () => {
+    const phone = await begin()
+    const engines = () => [...phone.stored.keys()].filter(path => path.endsWith('.wasm'))
+    Object.assign(phone.world, {version: 2, engine: 2, refuses: '/assets/sable_wasm_bg-2.wasm'})
+    for (let start = 0; start < 2; start++) {
+      expect(await phone.open()).toBe(1)
+      await turns(30)
+      expect(engines()).toEqual(['/assets/sable_wasm_bg-1.wasm'])
+    }
+    phone.world.refuses = null
     expect(await phone.open()).toBe(1)
     await turns(30)
     expect(await phone.open()).toBe(2)

@@ -1,5 +1,5 @@
 import type {ChatCore} from './core'
-import {askSealed, saveSealed} from './sealed'
+import {askSealed, saveSealed, UnreadKey} from './sealed'
 
 /** How long a change waits for the connection, for example when a notification has just opened achat. */
 const CONNECT_MS = 10_000
@@ -55,7 +55,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
   let before: string | undefined
   const written = new Set<string | undefined>()
   let reads = 0
-  /** Whether the last answer needs a key that this device doesn't have. */
+  /** Whether the last answer needs a key that this device doesn't have, or that the engine couldn't read. */
   let needsKey = false
   /** How often the engine said something about its keys. */
   let keyNews = 0
@@ -133,6 +133,7 @@ export const createSealedList = <Item>(core: ChatCore, {type: TYPE, field, parse
       }
       return {now, synced, can_seal}
     } catch (error) {
+      if (error instanceof UnreadKey) isLocked = true
       if (mine === reads) failures++
       throw error
     } finally {

@@ -23,7 +23,7 @@ export const createAnswerLimit = (userId: string) => {
     const now = Date.now()
     const recent = Object.fromEntries(Object.entries(read()).map(([id, times]) => [id, times.filter(time => Math.abs(now - time) < PER_MS)] as const).filter(([, times]) => times.length))
     const here = recent[roomId] ?? []
-    if (here.length >= MOST) throw new ExtensionError(`Extensions answer at most ${MOST} times an hour in a conversation.`)
+    if (here.length >= MOST) throw new ExtensionError(`Extensions reply at most ${MOST} times an hour in a chat.`)
     localStorage.setItem(place, JSON.stringify({...recent, [roomId]: [...here, now]}))
   }
 }
@@ -34,7 +34,7 @@ export const answerOnce = ({roomId, trustIssue}: Pick<Arrival, 'roomId' | 'trust
   let isDone = false
   const nameNow = () => {
     const name = answersAs(roomId)
-    if (name === null) throw new ExtensionError('This extension may not answer by itself in this conversation, on this device.')
+    if (name === null) throw new ExtensionError('This extension may not reply by itself in this chat, on this device.')
     if (Date.now() - heard > SOON_MS) throw new ExtensionError('It’s too late to answer this message.')
     return name
   }

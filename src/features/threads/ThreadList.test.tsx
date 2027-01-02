@@ -106,3 +106,15 @@ it.each([
   await vi.waitFor(() => expect(names()).toEqual(shown))
   expect([first.mock.calls.length, further.mock.calls.length]).toEqual([2, 0])
 })
+
+it('says in which threads something is new, and first of all in which something wasn’t sent', async () => {
+  const failing = start('$failing', 7)
+  const {page} = await open([[start('$new', 9), start('$read', 8), {...failing, thread: {...failing.thread!, failed: true}}]], {$new: 9, $failing: 7})
+  const signs = () => [...page.querySelectorAll('li')].map(row => row.querySelector('.badge, .unsent-sign')?.textContent ?? null)
+  await vi.waitFor(() => expect(signs()).toEqual(['New', null, 'Not sent']))
+})
+
+it('warns in the list of what a thread is about if the server could have made it up, and keeps hidden what its sender hid', async () => {
+  const {page} = await open([[{...start('$forged', 9), body: 'the code is 0000', trustIssue: {text: 'Not encrypted', level: 'warning'}, content: {html: 'the code is <span data-mx-spoiler>0000</span>'}}]], {})
+  await vi.waitFor(() => expect([page.querySelector('.thread-sender')?.textContent, page.querySelector('.thread-about')?.textContent]).toEqual(['By $forgedNot encrypted', 'the code is …']))
+})

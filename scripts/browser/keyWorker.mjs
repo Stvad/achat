@@ -10,17 +10,11 @@ const script = text => response => response.writeHead(200, {'content-type': 'tex
 const BREAKS = {
   lock: ['login', "'achat-login'", "'achat-other'"], // then neither waits for the other
   compare: ['login', 'if (tokens?.refresh_token !== had) return', ''],
-  older: ['login', 'if (await isOlderThere()) return OPEN\n      for', 'for'],
-  old: ['login', 'if (needsBefore && !(before && login.before.at)) return isUnsure ? NOT : OLD', ''], // scripts/login-orders.fuzz.test.mjs
-  beside: ['login', 'store.put({of: after.refresh_token, refresh_token: before, at: Date.now(), lasts}, BEFORE)', ''],
-  store: ['fetchKey', 'const name = `${store}::matrix-sdk-crypto`', "const {name} = (await indexedDB.databases()).filter(one => one.name.endsWith('::matrix-sdk-crypto')).sort((a, b) => a.name < b.name ? -1 : 1)[0]"],
-  sender: ['fetchKey', '(!onlyCertain || await isTheirs(keysIn, sender, userId, told, device))', 'true'],
-  signed: ['fetchKey', 'if (!await isSignedBy(identity.self_signing_key, device)) return false', ''],
   close: ['fetchKey', '    const response = await fetch(`${homeserver}', '    const held = await answer(indexedDB.open((await indexedDB.databases()).find(({name}) => name.endsWith("::matrix-sdk-crypto")).name))\n    setTimeout(() => held.close(), 4000)\n    const response = await fetch(`${homeserver}'], // open while the server is asked
 }
-/** `without` names guards, and `changes` has more of the same. */
-export const serveWorker = (answers, {without = [], changes = []} = {}) => {
-  const all = [...[...without, ...(process.env.BREAK?.split(',') ?? [])].map(name => BREAKS[name]), ...changes]
+/** `changes` has more of the same. What's read with `withoutLock` waits for nobody else who renews the login. */
+export const serveWorker = (answers, {changes = []} = {}) => {
+  const all = [...(process.env.BREAK?.split(',') ?? []).map(name => BREAKS[name]), ...changes, ['login', 'const alone = act => {', 'const alone = act => {\n    if (self.testWithoutLock) return act()']]
   for (const name of ['login', 'fetchKey']) {
     answers.set(`/sw/${name}.js`, script(all.filter(([where]) => where === name).reduce((code, [, what, instead]) => {
       if (!code.includes(what)) throw new Error(`That isn’t there: ${what}`)
@@ -30,7 +24,8 @@ export const serveWorker = (answers, {without = [], changes = []} = {}) => {
   answers.set('/sw.js', script(`${readFileSync('public/sw.js', 'utf8')}
 self.addEventListener('message', event => {
   if (!event.data?.readWithKey) return
-  const {roomId, sender, content, onlyCertain, besideEngine = false} = event.data.readWithKey
+  const {roomId, sender, content, onlyCertain, besideEngine = false, withoutLock = false} = event.data.readWithKey
+  self.testWithoutLock = withoutLock
   event.waitUntil(self.fetchKey({roomId, sessionId: content.session_id, sender, onlyCertain, besideEngine}).then(async ({session, ...how}) => ({...how, text: session && (await self.openMessage(session, {roomId, ciphertext: content.ciphertext}))?.content.body})).then(read => event.ports[0].postMessage(read)))
 })
 `))

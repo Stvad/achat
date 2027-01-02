@@ -1,4 +1,5 @@
 import {hasNews, notifies} from '@/app/arrangeRooms'
+import {ask} from '@/app/ask'
 import {actionsFacet, roomFiltersFacet, type RoomAction} from '@/app/extensionPoints'
 import type {ChatApi, RoomSummary} from '@/chat/api'
 
@@ -15,8 +16,15 @@ export const roomMarksFeature = [
     fixed: true, about: 'app', id: 'mark-all-read', label: 'Mark every conversation as read', group: 'Reading', keys: 'Shift+Escape',
     run: async ({chat}) => {
       const unread = chat.rooms().filter(room => isJoined(room) && canBeRead(room))
-      if (!unread.length || !confirm(unread.length === 1 ? `Mark “${unread[0].name}” as read?` : `Mark ${unread.length} conversations as read?`)) return
-      await Promise.all(unread.map(room => markAllRead(room.id, chat)))
+      if (!unread.length || !(await ask({title: unread.length === 1 ? `Mark “${unread[0].name}” as read?` : `Mark ${unread.length} conversations as read?`, yes: 'Mark as read'}))) return
+      /** What came while the question was open stays unread. */
+      const isAsBefore = ({id, unread, lastActivity}: RoomSummary) => {
+        const now = chat.room(id)
+        return now?.unread === unread && now.lastActivity === lastActivity
+      }
+      const seen = unread.filter(isAsBefore)
+      if (!seen.length) throw new Error('Something new came meanwhile, so it stays unread.')
+      await Promise.all(seen.map(room => markAllRead(room.id, chat)))
     },
   }),
   roomFiltersFacet.of({

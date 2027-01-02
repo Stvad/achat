@@ -1,3 +1,4 @@
+import {createStay} from '@/app/attendance'
 import {stayOpen} from '@/app/stayOpen'
 import type {ChatApi, Message} from '@/chat/api'
 import {toBars} from './bars'
@@ -148,9 +149,11 @@ export const createRecorder = ({attachments, drafts}: Pick<ChatApi, 'attachments
   /** What to do when one goes that isn't all on the device. */
   const onlyHere = new Map<number, () => void>()
 
+  const stay = createStay()
   const of = (roomId: string) => states.get(roomId) ?? NONE
   const set = (roomId: string, state: Recording) => {
     states.set(roomId, state)
+    stay(active !== null)
     listeners.forEach(listener => listener())
   }
   const nextChange = () => new Promise<void>(resolve => {

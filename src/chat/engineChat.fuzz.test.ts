@@ -17,7 +17,7 @@ const ME = '@me:x'
 const FROM_SERVER = ' from the server'
 const PEOPLE = [ME, '@b:x', '@c:x']
 /** What can be open: rooms, and threads about two messages of the first one. */
-const PLACES = ['!a', '!a $r1', '!a $r2', '!b', '!c', '!d', '!e'] as const
+const PLACES = ['!a', '!a $r1', '!a $r2', '!b', '!c', '!d', '!e', '!f'] as const
 type Place = typeof PLACES[number]
 const split = (place: Place) => place.split(' ') as [string, string?]
 
@@ -99,7 +99,7 @@ const step = fc.oneof(
   {weight: 3, arbitrary: fc.record({to: fc.constantFrom('rooms' as const, ...PLACES), answers: fc.constant(true)})},
   {weight: 3, arbitrary: fc.record({look: fc.constantFrom('!a' as const, '!a $r1' as const, '!a $r1' as const, ...PLACES)})},
   {weight: 1, arbitrary: fc.record({quotes: fc.constant(true)})},
-  // More than are kept open.
+  // More rooms than are kept open.
   {weight: 2, arbitrary: fc.record({tour: fc.constantFrom<Place>('!a', '!a $r1', '!e')})},
   {weight: 1, arbitrary: fc.record({encrypted: fc.boolean()})},
   {weight: 3, arbitrary: fc.record({wait: fc.nat(400)})},
@@ -182,7 +182,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
           source.list = source.list.with(index, value)
           emit({type: 'room_list_diff', subscription, diffs: [{op: 'set', index, value}]})
         } else if ('tour' in each) {
-          for (const place of ['!b', '!c', '!d', '!e', each.tour] as const) {
+          for (const place of ['!b', '!c', '!d', '!e', '!f', each.tour] as const) {
             shown = place
             heard = look()
           }
@@ -200,7 +200,7 @@ fuzz('shows exactly the rooms and messages the engine has, whatever order it hea
       await vi.advanceTimersByTimeAsync(1000)
       expect(heard, 'the last change is announced').toEqual(look())
       expect(chat.rooms()).toMatchObject(rooms.source.list.filter(isShown).map(one => ({...toRoom(one), quietNews: expect.any(Boolean), newOnlyInThreads: expect.any(Number)})))
-      expect(kept.size, 'places left long ago cost nothing').toBeLessThanOrEqual(5)
+      expect(kept.size, 'places left long ago cost nothing: five, and one thread').toBeLessThanOrEqual(6)
 
       const fresh = open()
       for (const place of PLACES) {

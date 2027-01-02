@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from 'vitest'
 import type {Message} from '@/chat/api'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {features} from '@/features'
+import * as texts from '@/features/extensions/texts'
 import {change, messageRenderersFacet, openToOf, panelsFacet, pickRenderer, wishesFacet} from './extensionPoints'
 import {createGuard} from './extensions/guard'
 import {createLayers} from './extensions/layers'
@@ -9,7 +10,7 @@ import {POINTS} from './extensions/offer'
 
 const message = (over: Partial<Message>): Message => ({
   id: '1', eventId: '$1', transactionId: null, roomId: '!a:x', senderId: '@b:x', senderName: 'b', senderPicture: null, mine: false, sentAt: 0, kind: 'm.text', body: '', edited: false,
-  caption: null, reactions: [], replyTo: null, linked: [], threadId: null, thread: null, seenBy: [], read: null, status: 'sent', isChanging: false, notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
+  caption: null, reactions: [], replyTo: null, linked: [], linkPreviews: [], threadId: null, thread: null, seenBy: [], read: null, status: 'sent', isChanging: false, notSentBecause: null, highlighted: false, trustIssue: null, attachment: null, content: {}, ...over,
 })
 const rendererFor = (m: Message, extra: Parameters<typeof resolveFacetRuntimeSync>[0] = []) =>
   pickRenderer(resolveFacetRuntimeSync([features, extra]).read(messageRenderersFacet), m)?.id
@@ -77,6 +78,6 @@ it('doesn’t let an extension take away the page where it’s switched off', ()
     contributions: [panelsFacet.of({id: 'extensions', title: 'Nothing here', Component: () => null})],
     changes: [{point: panelsFacet, which: 'extensions', how: () => null, guard, tell: () => {}}],
   })
-  expect(layers.read(panelsFacet, '!a:x').find(({id}) => id === 'extensions')?.title).toBe('Extensions')
+  expect(layers.read(panelsFacet, '!a:x').find(({id}) => id === 'extensions')?.title).toBe(texts.extensions)
   warn.mockRestore()
 })

@@ -5,6 +5,8 @@ export const [ME, BEA, CLEO] = ['@me:x', '@b:nowhere', '@c:x']
 export const MINUTE = 60_000
 /** This device has no key for it. */
 export const UNREADABLE = 'm.room.encrypted'
+/** By which there can be calls in a room. The engine makes them with it, one by the newer name and one by the older. */
+export const CALL_SLOTS = [['m.rtc.slot', 'm.call#room'], ['org.matrix.msc4143.rtc.slot', 'm.call#ROOM']] as const
 type Event = Record<string, unknown> & {type: string; content?: object}
 export interface Room {id: string; membership: string; events: Event[]; name: string; isPublic: boolean}
 
@@ -31,6 +33,7 @@ export const createServer = () => {
       server.add(room, 'm.room.create', person ? {additional_creators: [person]} : {}, '', sender)
       server.member(room, ME, 'join')
       ;['m.room.power_levels', 'm.room.join_rules', 'm.room.history_visibility', 'm.room.guest_access', ...(encrypted ? ['m.room.encryption'] : [])].forEach(type => server.add(room, type))
+      for (const [type, slot] of CALL_SLOTS) server.add(room, type, {status: 'open', application: {type: 'm.call'}}, slot)
       if (!person) server.add(room, 'm.room.name', {name})
       rooms.push(room)
       return room

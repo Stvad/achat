@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {answer} from '@/app/ask.testing'
 import {AppProvider} from '@/app/context'
 import {screensFacet} from '@/app/extensionPoints'
 import {roomHref, roomListHref, screenHref} from '@/app/route'
@@ -16,15 +17,14 @@ const TALK: SpaceRoom = {id: '!talk', name: 'Open talk', picture: null, people: 
 const person = (id: string, me = false): RoomPerson => ({id, name: id, me, picture: null, role: null, level: 0, invited: false, banned: false})
 const runtime = resolveFacetRuntimeSync(spacesFeature)
 const [create, add, remove, rename] = [vi.fn(async () => '!new'), vi.fn(async () => {}), vi.fn(async () => {}), vi.fn(async () => {})]
-const [join, leave, confirm] = [vi.fn(async ({address}: {address: string}) => address), vi.fn(async () => {}), vi.fn<(question: string) => boolean>()]
+const [join, leave] = [vi.fn(async ({address}: {address: string}) => address), vi.fn(async () => {})]
 let page: HTMLElement
 let root: Root
 let mayChange: boolean
 let roomsIn: () => Promise<SpaceRoom[]>
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  vi.stubGlobal('confirm', confirm)
-  for (const each of [create, add, remove, rename, join, leave, confirm]) each.mockClear()
+  for (const each of [create, add, remove, rename, join, leave]) each.mockClear()
   ;[mayChange, roomsIn] = [true, async () => [TALK]]
   page = document.body.appendChild(document.createElement('div'))
   root = createRoot(page)
@@ -76,24 +76,22 @@ it('offers to change what’s in it only to who may', async () => {
 
 it('takes a room off the list after a Yes, and leaves nobody’s room', async () => {
   await show(SPACE)
-  confirm.mockReturnValue(false)
   await press('Take Open talk')
-  expect(confirm.mock.calls[0]![0]).toContain('The room itself stays, with everyone in it.')
+  expect(await answer('Cancel')).toBe(`Take “Open talk” out of “${CLUB.name}”?\nThe room itself stays, with everyone in it.`)
   expect(remove).not.toHaveBeenCalled()
-  confirm.mockReturnValue(true)
   await press('Take Open talk')
+  await answer('Take it out')
   expect(remove).toHaveBeenCalledExactlyOnceWith(CLUB.id, TALK.id)
   expect(leave).not.toHaveBeenCalled()
 })
 
 it('leaves the space after a Yes, and only that', async () => {
   await show(SPACE)
-  confirm.mockReturnValue(false)
   await press('Leave this space')
-  expect(confirm.mock.calls[0]![0]).toContain('You stay in its rooms.')
+  expect(await answer('Cancel')).toContain('You stay in its rooms.')
   expect(leave).not.toHaveBeenCalled()
-  confirm.mockReturnValue(true)
   await press('Leave this space')
+  await answer('Leave the space')
   expect(leave).toHaveBeenCalledExactlyOnceWith(CLUB.id)
   expect(location.hash).toBe(roomListHref)
 })

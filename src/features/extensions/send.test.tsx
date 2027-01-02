@@ -7,6 +7,7 @@ import {standIn} from '@/chat/chat.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {startTapping} from '@/app/settled.testing'
 import {Send} from './Send'
+import * as texts from './texts'
 
 const CODE = '/** @name Quiet */\nexport default () => []'
 let page: HTMLElement
@@ -32,7 +33,7 @@ const show = async (load: () => Promise<string | null>) => {
     subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, version: () => version, sendText: sent, extensionFiles: {send: sentFile},
     rooms: () => (known.version === version ? known : known = {version, rooms: all()}).rooms, room: (id: string) => chat.rooms().find(room => room.id === id) ?? null,
   })
-  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Send name="Quiet" load={load} onClose={closed} /></AppProvider>))
+  await act(async () => root.render(<AppProvider chat={chat} runtime={resolveFacetRuntimeSync([])}><Send name="Quiet" pictures={[]} load={load} onClose={closed} /></AppProvider>))
 }
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -58,18 +59,18 @@ it('sends exactly what it showed, and only once somebody said so', async () => {
   const shown = page.querySelector('pre')!.textContent
   expect(shown).toContain(CODE)
   expect(page.textContent).toContain('This is sent to “Ann”, and nothing else. Everyone there can read it.')
-  await press('Another conversation')
+  await press(texts.anotherChat)
   await press('Open')
   expect(page.textContent).toContain('It isn’t encrypted')
   expect(sent).not.toHaveBeenCalled()
   load.mockResolvedValue(`${CODE} // changed on another device`)
-  await press('Send')
+  await press(texts.send)
   expect(sent.mock.calls).toEqual([['!open:x', {body: shown}]])
   expect(closed).toHaveBeenCalledOnce()
   expect(decodeURIComponent(location.hash)).toContain('!open:x')
 })
 
-it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', 'export default 1', 'no name'], ['is longer than achat takes', `${CODE}\n//${'x'.repeat(50_000_000)}`, 'too long: 50.1 MB']])('says so if its code %s, and sends nothing', async (_, source, why) => {
+it.each([['isn’t on this device', null, texts.noCodeYet], ['has no name', 'export default 1', texts.codeNeedsName], ['is longer than achat takes', `${CODE}\n//${'x'.repeat(50_000_000)}`, 'too large: 50.1 MB']])('says so if its code %s, and sends nothing', async (_, source, why) => {
   await show(async () => source)
   await press('Ann')
   expect(page.querySelector('[role=alert]')!.textContent).toContain(why)
@@ -79,15 +80,15 @@ it.each([['isn’t on this device', null, 'hasn’t arrived'], ['has no name', '
 it('sends nothing that nobody has read, for a double tap on a conversation, and picks none for one before', async () => {
   await show(async () => CODE)
   await tap('Ann')
-  expect(button('Another conversation'), 'the sheet has only just opened').toBeUndefined()
+  expect(button(texts.anotherChat), 'the sheet has only just opened').toBeUndefined()
   await press('Ann')
   await clock.pass(150)
-  await tap('Send')
+  await tap(texts.send)
   expect(sent).not.toHaveBeenCalled()
-  await press('Another conversation')
+  await press(texts.anotherChat)
   await clock.pass(150)
   await tap('Open')
-  expect(button('Another conversation')).toBeUndefined()
+  expect(button(texts.anotherChat)).toBeUndefined()
 })
 
 it('leaves alone what lies under “Send” once it’s done, for the second half of a double tap', async () => {
@@ -96,7 +97,7 @@ it('leaves alone what lies under “Send” once it’s done, for the second hal
   const pressed = vi.fn()
   under.addEventListener('click', pressed)
   await press('Ann')
-  await press('Send')
+  await press(texts.send)
   await clock.pass(150)
   await clock.tap(under)
   expect([sent.mock.calls.length, pressed.mock.calls.length]).toEqual([1, 0])
@@ -112,7 +113,7 @@ it('says which of two with the same name it is, that nobody knows whether it’s
   await show(async () => CODE)
   await press('Ann')
   expect(caption()).toBe('This is sent to “Ann (!ann:x)”, and nothing else. achat doesn’t know yet whether it’s encrypted. If it isn’t, everyone there and its server can read it.')
-  await press('Another conversation')
+  await press(texts.anotherChat)
   await press('Odd')
   expect(caption()).toContain('“OddU+202E”')
 })
@@ -122,8 +123,8 @@ it.each([['left', () => rooms.filter(({id}) => id !== '!ann:x')], ['replaced', (
   await press('Ann')
   rooms = after()
   await changed()
-  expect(page.querySelector('[role=alert]')!.textContent).toContain('any more')
-  await press('Send')
+  expect(page.querySelector('[role=alert]')!.textContent).toBe(texts.cannotSendThere)
+  await press(texts.send)
   expect(sent).not.toHaveBeenCalled()
 })
 
@@ -138,7 +139,7 @@ it('begins at the top, however far down the list the conversation was', async ()
 it('goes without formatting if both don’t fit', async () => {
   await show(async () => `${CODE}\n//${'"'.repeat(8000)}`)
   await press('Ann')
-  await press('Send')
+  await press(texts.send)
   expect(sent.mock.calls).toEqual([[expect.any(String), {body: expect.stringContaining('""'), plain: true}]])
 })
 
@@ -147,9 +148,9 @@ it.each([['long', 'x'.repeat(50_000)], ['full of what takes more room', '"'.repe
   await show(async () => source)
   await press('Ann')
   const [words, code] = [...page.querySelectorAll('pre')].map(({textContent}) => textContent)
-  expect([words, code]).toEqual(['An extension for achat: “Quiet”', source])
-  expect(page.textContent).toContain('With this file, 3 lines')
-  await press('Send')
+  expect([words, code]).toEqual([texts.forAchat('Quiet'), source])
+  expect(page.textContent).toContain(`${texts.fileAlong}, ${texts.lines(3)}`)
+  await press(texts.send)
   expect(sentFile.mock.calls).toEqual([['!ann:x', {words, source}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
   expect(sent).not.toHaveBeenCalled()
 })
@@ -163,9 +164,9 @@ it('sends nothing any more if it’s closed while a long one is on its way, and 
   })
   await show(async () => `${CODE}\n//${'x'.repeat(50_000)}`)
   await press('Ann')
-  await press('Send')
+  await press(texts.send)
   await act(async () => sentFile.mock.lastCall![2]!.onProgress!(1_000_000, 48_000_000))
-  expect(button('Cancel')).toBeDefined()
+  expect(button(texts.cancel)).toBeDefined()
   const before = [signal.aborted, location.hash]
   await act(async () => root.render(null))
   expect(signal.aborted).toBe(true)

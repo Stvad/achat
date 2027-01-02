@@ -1,6 +1,6 @@
 // Files from Alice's achat to Bob, and what gets in their way.
 import {expect} from 'vitest'
-import {soon} from './achat.ts'
+import {soon, type Started} from './achat.ts'
 import {refusal} from './network.ts'
 import {decrypted, type EncryptedFile} from './shared.ts'
 import {together} from './together.ts'
@@ -11,6 +11,12 @@ export const asksForAddress = ({url}: Request) => url.endsWith('/media/v1/create
 /** No part of it is like another, so that one that's missing or twice shows. */
 export const bytes = (size: number) => Uint8Array.from({length: size}, (_, i) => i * 7 + (i >> 8))
 export const fileOf = (name: string, size: number) => new File([bytes(size)], name, {type: 'application/octet-stream'})
+
+/** As `attachments.send` does it with a photo, whose small picture goes up first, in an upload of its own. Only a browser can make that. */
+export const sendPhoto = ({engine}: Pick<Started, 'engine'>, roomId: string, name: string) => engine.sendAttachment({
+  room_id: roomId, filename: name, mime: 'image/jpeg', caption: null, formatted_caption: null, thread_root: null, mentions: [], mentions_room: false, spoiler: false,
+  info: {width: 320, height: 240, duration_ms: null, blurhash: null, voice: false, waveform: null, animated: null, audio_metadata: null, gif: false},
+}, fileOf(name, 1000), {file: new Blob(['a picture'], {type: 'image/jpeg'}), width: 32, height: 24})
 
 export const sendingFiles = async () => {
   const all = await together()
@@ -24,6 +30,8 @@ export const sendingFiles = async () => {
   }
   return {
     ...all, contents, names, fetched,
+    /** With only the list of rooms on the screen: the engine does some things for a room only once somebody opens it. */
+    openList: all.open,
     arrives: (name: string, size: number) => soon(async () => expect(Buffer.compare(await fetched(name) ?? new Uint8Array(), bytes(size)), `${name} is there, whole`).toBe(0)),
     /** An older server, which knows a file's address only once it has the file. `next` sees what's left. */
     withoutAddresses: (next: NonNullable<typeof phone.network.between>) => {

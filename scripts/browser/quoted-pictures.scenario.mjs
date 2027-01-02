@@ -1,10 +1,12 @@
-// A small picture in the quote of a photo, a video or a sticker, also when the original isn't loaded.
+// A small picture in the quote of a photo, a video or a sticker, also when the original isn't loaded. And what stands in a bubble with a picture: its
+// caption, a quote, the time.
 import assert from 'node:assert/strict'
-import {encryption, hold, keysInBackup, onScreen, openRoom, plainText, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
+import {encryption, hold, inTens, keysInBackup, onScreen, openRoom, plainText, pressLong, sky, until, uploadEncrypted} from './fixture.mjs'
 
 export const everyFewHours = 'that nothing shows of what its sender hid has fast tests (replies.test.ts, quotedPictures.test.ts)'
 
 const HIDDEN = 'page.codeberg.everypizza.msc4193.spoiler'
+const LONG = 'We walked around the whole lake before breakfast, and nobody else was there until the first boat came over'
 const nameOf = ({url}) => url.split('/').at(-1)
 
 export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, step, shot}) => {
@@ -24,7 +26,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
     hidden: await send(oldRoom, 'm.room.message', {msgtype: 'm.image', body: 'they-marry.png', file: behind, [HIDDEN]: true, info: {...info, size: 40_000, thumbnail_file: behind, 'xyz.amorgan.blurhash': 'LEHV6nWB2yk8pyo0adR*.7kCMdnj'}}),
     words: await send(oldRoom, 'm.room.message', {msgtype: 'm.text', body: 'Words'}),
   }
-  for (let sent = 0; sent < 60; sent += 10) await Promise.all(Array.from({length: 10}, (_, i) => plainText(bob, oldRoom, `more ${sent + i}`)))
+  await inTens(60, i => plainText(bob, oldRoom, `more ${i}`))
   for (const [name, id] of Object.entries(ids)) await send(oldRoom, 'm.room.message', {msgtype: 'm.text', body: `about ${name}`, 'm.relates_to': {'m.in_reply_to': {event_id: id}}})
 
   await keysInBackup(alice, 2)
@@ -93,7 +95,7 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await shot('answered')
   const {width, height} = await quoteIn('this one!').locator('.tiny-picture').boundingBox()
   assert.deepEqual([width, height], [40, 40])
-  for (let sent = 0; sent < 12; sent++) await plainText(bob, roomId, `after that ${sent}.`)
+  await inTens(12, i => plainText(bob, roomId, `after that ${i}.`))
   await bob.sendEvent(roomId, 'm.room.message', {msgtype: 'm.text', body: 'the orange one', 'm.relates_to': {'m.in_reply_to': {event_id: first}}})
   await onScreen(quoteIn('the orange one'))
   const original = page.locator(`[data-event="${first}"]`)
@@ -103,4 +105,46 @@ export const run = async ({page, app, gate, alice, bob, roomId, signIn, unlock, 
   await onScreen(original)
   assert.equal(await page.locator('.viewer').count(), 0, 'a tap on it leads to the message, as anywhere in the quote')
   step('an answer to one of two photos shows which')
+
+  const {content_uri: url} = await bob.uploadContent(await sky(page, 200), {type: 'image/png', name: 'lake.png'})
+  const events = {}
+  const sendPicture = async (name, w, h, {caption = `${name}.png`, kind = 'm.image', ...more} = {}) => {
+    events[name] = (await bob.sendEvent(roomId, 'm.room.message', {msgtype: kind, filename: `${name}.png`, body: caption, url, info: {w, h, mimetype: 'image/png'}, ...more})).event_id
+  }
+  const {event_id: said} = await bob.sendTextMessage(roomId, LONG)
+  await sendPicture('tall', 900, 1600, {caption: LONG})
+  await sendPicture('wide', 1600, 900, {caption: LONG})
+  await sendPicture('tiny', 60, 60, {caption: LONG})
+  await sendPicture('short', 60, 60, {caption: 'Oh'})
+  await sendPicture('film', undefined, undefined, {caption: LONG, kind: 'm.video'})
+  await sendPicture('answer', 1080, 2400, {'m.relates_to': {'m.in_reply_to': {event_id: said}}})
+  await sendPicture('alone', 1200, 1600)
+  await page.getByRole('button', {name: 'Open alone.png'}).waitFor()
+  /** Where it is, with its picture and the time. */
+  const sizes = async name => {
+    const bubble = page.locator(`.message[data-event="${events[name]}"] .bubble`)
+    await bubble.scrollIntoViewIfNeeded()
+    const [around, picture, time] = await Promise.all([bubble, bubble.locator('.photo'), bubble.locator('.meta')].map(part => part.boundingBox()))
+    return {around, picture, time, sides: [picture.x - around.x, around.x + around.width - picture.x - picture.width].map(Math.round)}
+  }
+  // The last is how wide a bubble gets: 480 and 4 on each side, or what the window leaves.
+  for (const [width, height, widest] of [[390, 844, 304], [320, 640, 245], [1280, 800, 488]]) {
+    await page.setViewportSize({width, height})
+    const at = {}
+    for (const name in events) at[name] = await sizes(name)
+    for (const name of ['tall', 'wide', 'film', 'answer', 'alone']) {
+      const {around, picture, sides} = at[name]
+      assert.deepEqual(sides, [4, 4], `${name} fills its bubble at ${width}`)
+      assert.ok(around.width <= widest + 1 && picture.height <= 481, `${name} is ${around.width} by ${picture.height} at ${width}`)
+    }
+    assert.deepEqual([at.tiny.around.width, at.tiny.picture.width], [224, 72], 'its caption has room for some words in each line')
+    assert.ok(at.short.around.width < 160)
+    for (const [name, {time, picture}] of Object.entries(at)) {
+      const isInCorner = time.x > picture.x && time.x + time.width < picture.x + picture.width && time.y + time.height < picture.y + picture.height
+      assert.equal(isInCorner, ['answer', 'alone'].includes(name), `${name}: only without a caption, the time is in the corner`)
+      if (!isInCorner) assert.ok(time.y > picture.y + picture.height)
+    }
+    await shot(`at-${width}`)
+  }
+  step('a caption is as wide as its picture, and a tiny one leaves it some room')
 }

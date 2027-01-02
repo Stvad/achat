@@ -96,7 +96,6 @@ export class Browser {
     private readonly on: {
       reload(page: Page): void
       deleted(name: string, content: unknown): void
-      confirm(page: Page, question: string): boolean
       /** The lock was taken from a page that wasn't frozen since it has it. */
       robbedAwake(page: Page): void
     },
@@ -291,7 +290,6 @@ export class Browser {
         listen(...given)
       })
     }
-    vi.stubGlobal('confirm', (question: string) => browser.on.confirm(browser.current!, question))
     vi.stubGlobal('location', {hash: '', replace: () => {}, reload: () => browser.on.reload(browser.current!), toString: () => 'https://achat.example/'})
     vi.stubGlobal('navigator', {locks: {
       query: () => new Promise(resolve => {

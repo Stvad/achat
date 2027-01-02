@@ -268,7 +268,7 @@ describe('approving', () => {
     await world.write(OWNER, '@Claude and in bold')
     await world.openPull({number: 13})
     await world.finishChecks('success')
-    expect(asked().at(-1)!.body).not.toContain('another request')
+    expect(asked().at(-1)!.body).toContain('It needs the owner’s approval, because for now every change does.')
   })
 
   it.each([['in many reviews', {}], ['in one', {pull_request_review_id: 1}]])('says so if the reviewer wrote more than I read, %s', async (_, more) => {
@@ -361,8 +361,7 @@ it('says so, too, when no session could be started for it, and tries only once',
   }
   expect(world.starts).toHaveLength(4)
   expect(asked()).toHaveLength(1)
-  expect(asked()[0].body).toContain('1 finding of an automatic review that nobody has looked into')
-  expect(asked()[0].body).not.toContain('Details')
+  expect(asked()[0].body).toContain('because for now every change does, and because there is 1 finding of an automatic review that nobody has looked into.')
 })
 
 it('writes none of Codex’s own words into the chat, and tells the session not to', async () => {
@@ -408,8 +407,7 @@ describe('a session that hasn’t heard of it yet', () => {
     pass(1)
     await world.write(OWNER, 'stop', {'m.relates_to': {rel_type: 'm.thread', event_id: thread, is_falling_back: true, 'm.in_reply_to': {event_id: thread}}})
     await look()
-    expect(asked()[0].body).toContain('1 finding of an automatic review that nobody has looked into')
-    expect(asked()[0].body).not.toContain('Details” in')
+    expect(asked()[0].body).toContain('because its session may have read what an automatic review found, and because there is 1 finding of an automatic review that nobody has looked into.')
   })
 
   it('leaves it to the owner when it’s told to stop after it has heard, too', async () => {
@@ -454,8 +452,7 @@ describe('a session that hasn’t heard of it yet', () => {
     pass(121)
     await look()
     expect(asked()).toHaveLength(1)
-    expect(asked()[0].body).toContain('1 finding of an automatic review that nobody has looked into')
-    expect(asked()[0].body).not.toContain('Details” in')
+    expect(asked()[0].body).toContain('because its session may have read what an automatic review found, and because there is 1 finding of an automatic review that nobody has looked into.')
     expect(world.briefs).toHaveLength(1)
   })
 })
@@ -575,6 +572,7 @@ it('is noticed within minutes also when main moves on right after asking', async
 })
 
 it('doesn’t call a draft stuck that has just become one because of a finding', async () => {
+  const said = world.sent.length
   world.comments = [finding(1)]
   pass(4 * 60)
   await world.session()
@@ -583,7 +581,7 @@ it('doesn’t call a draft stuck that has just become one because of a finding',
   world.pull!.draft = true
   pass(1)
   await look()
-  expect(world.bodies().join()).not.toContain('Something may be stuck')
+  expect(world.sent).toHaveLength(said)
 })
 
 it('has failed checks looked into within minutes, too, when they come right after a finding', async () => {
@@ -701,7 +699,7 @@ it('says so beside the code of an extension that such a session writes', async (
   await world.finishChecks('success')
   await news(1)
   await world.session({seen: 1, said: {id: 'x', text: 'Here:\n```js\n/** @name Quiet */\nexport default ({change}) => []\n// End\n```'}})
-  expect(world.last().body).toContain('Its session has read what an automatic review found, which can have somebody else’s words in it.')
+  expect(world.last().body).toContain('The session that wrote it also read an automatic review, which can contain someone else’s words.')
 })
 
 describe('when GitHub doesn’t say what was found', () => {

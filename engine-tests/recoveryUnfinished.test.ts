@@ -31,6 +31,31 @@ it.each(['the server fails', 'the system ends achat'])('goes on with the same id
   await soon(() => expect(state()).toBe('ready'))
 })
 
+const isRecoveryKeyAsked = ({method, url}: Request) => method === 'GET' && url.endsWith('/m.secret_storage.default_key')
+
+it('knows that there’s a recovery key, also if an answer from before it was made comes last', async () => {
+  const {phone, achat, state} = await newAccount()
+  const isMade = Promise.withResolvers<void>()
+  const isHeld = Promise.withResolvers<void>()
+  let hasBackup = false
+  phone.network.between = async (request, send) => {
+    if (hasBackup && request.method === 'PUT' && request.url.endsWith('/m.secret_storage.default_key')) await isHeld.promise // the new key
+    const answer = await send(request)
+    if (request.method === 'POST' && request.url.endsWith('/room_keys/version')) hasBackup = true
+    // Nothing waits for the one that the engine asks for because there's a backup now.
+    else if (isRecoveryKeyAsked(request) && hasBackup && await answer.clone().text() === '{}') {
+      isHeld.resolve()
+      await isMade.promise
+    }
+    return answer
+  }
+  const key = await achat.recovery.createRecoveryKey(achat.me)
+  await soon(() => expect(state()).toBe('ready'))
+  isMade.resolve()
+  await achat.recovery.confirmKeySaved(achat.me, key) // asks the server several times, so what came late has been dealt with
+  expect(state()).toBe('ready')
+})
+
 it.each([['which it hasn’t heard', 'ready', 'replaceRecoveryKey'], ['which it learns at its next start', 'unfinished', 'createRecoveryKey']] as const)(
   'makes a backup again after another app turned it off and so deleted it, %s', async (_, expected, act) => {
     const {phone, open, element: openElement, achat: first} = await newAccount()

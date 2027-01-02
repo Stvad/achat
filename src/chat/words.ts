@@ -1,5 +1,5 @@
 import type {LatestEventKind} from '@/engine/generated/protocol'
-import {PERSON_ID} from './address'
+import {leadsToWeb, PERSON_ID, webAddress} from './address'
 import type {Message} from './api'
 import {remembered} from './core'
 import {toOutgoing} from '../../shared/markdown'
@@ -84,6 +84,15 @@ export const plainLine = (name: string): string | null => {
   const line = name.replace(REORDERING, '').replace(GAPS, ' ').trim()
   return line.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim() ? line : null
 }
+/** So many characters of it at most, and one that says so. */
+export const cutShort = (line: string, longest: number): string => {
+  const characters = [...line]
+  return characters.length > longest ? `${characters.slice(0, longest).join('').trimEnd()}…` : line
+}
+const [LONGEST_TITLE, LONGEST_DESCRIPTION] = [150, 300]
+const shownWords = (value: unknown, longest: number) => cutShort((typeof value === 'string' && plainLine(value.toWellFormed())) || '', longest)
+/** What's shown of the words in a link's preview, and sent of them: the engine refuses a message with half an emoji. Empty if there are none. */
+export const previewWords = ({title, description}: {title: unknown; description: unknown}) => ({title: shownWords(title, LONGEST_TITLE), description: shownWords(description, LONGEST_DESCRIPTION)})
 const captionFrom = ({caption, html}: Pick<Said, 'caption' | 'html'>) => {
   if (caption === null || typeof html !== 'string') return caption
   return shownIn(html).trim() && onOneLine(shownIn(html, '…'))
@@ -115,3 +124,20 @@ export const wordsFor = ({kind, body, caption, voice, marked, html}: Said): stri
 export const inWords = remembered(({kind, body, caption, attachment, content: {html}}: Pick<Message, 'kind' | 'body' | 'caption' | 'attachment' | 'content'>): string =>
   wordsFor({kind, body, caption, voice: attachment?.voice ?? false, marked: isMarked({attachment}), html}))
 export const nobodyAt = (personId: string): string => `Nobody has the address ${personId}. Check the spelling.`
+
+const ADDRESS = /https:\/\/[^\s<>"`\p{C}]+/gu
+/** What ends a sentence isn't part of an address. A closing bracket is, if it's opened in there. */
+const withoutEnd = (found: string): string => {
+  const start = found.replace(/[.,;:!?'’”»…*_~]+$/, '')
+  const isClosed = start.endsWith(')') && start.split(')').length > start.split('(').length
+  return isClosed || /[\]}]$/.test(start) ? withoutEnd(start.slice(0, -1)) : start
+}
+
+/** The first address in what somebody writes that can have a preview, as they wrote it. Not one in code, nor in
+ *  a quote: that's somebody else's. */
+export const linkIn = (body: string): string | null => {
+  if (!body.includes('https://')) return null
+  const words = body.replace(/(`+)[\s\S]*?\1/g, ' ').replace(/^\s*>.*$/gm, '')
+  return [...words.matchAll(ADDRESS)].map(([found]) => withoutEnd(found))
+    .find(link => leadsToWeb(webAddress(link))) ?? null
+}

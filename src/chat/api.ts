@@ -1,18 +1,22 @@
 import type {Attachment, Attachments} from './attachments'
 import type {Drafts} from './drafts'
+import type {LinkPreview} from './linkPreviews'
+import type {OutgoingPreview, OwnLinkPreviews} from './ownLinkPreviews'
 import type {Places} from './places'
 import type {QuotedPicture} from './quotedPictures'
 import type {ReminderPicture} from './reminderPictures'
 import type {Shared} from './shared'
-import type {Fetching, Following} from './codeFiles'
+import type {CodeFile, Fetching, Following} from './codeFiles'
 import type {DeliveryPlace} from '@/engine/uploads'
 import type {UploadNote} from './uploadNotes'
 
 export type {Attachment, OutgoingAttachment} from './attachments'
 export type {MadePhotos, PhotoSize} from './smallerPhotos'
 export type {Fetching, Following} from './codeFiles'
+export type {LinkPreview} from './linkPreviews'
 export type {PlaceIn} from './location'
 export type {Drafts} from './drafts'
+export type {OutgoingPreview} from './ownLinkPreviews'
 export type {Place, SharedPlace} from './places'
 export type {QuotedPicture} from './quotedPictures'
 export type {ReminderPicture} from './reminderPictures'
@@ -189,6 +193,8 @@ export interface OutgoingText {
   replyTo?: Message
   /** The thread it goes into. If `replyTo` is in one, it's that one. */
   threadId?: string | null
+  /** Of a link in it. Null if its sender wants none, which other apps are told. */
+  linkPreview?: OutgoingPreview | null
 }
 
 /** The thread that a message began. */
@@ -241,6 +247,8 @@ export interface Message {
   replyTo: Quote | null
   /** Messages of the same room that it links to, except the one it answers. Only the first few. */
   linked: readonly Quote[]
+  /** What it brought along to show of the pages it links to (src/chat/linkPreviews.ts). Empty for most, and where its sender wants none. */
+  linkPreviews: readonly LinkPreview[]
   /** The thread it's shown in, named by the server's id of the thread's first message. Null in the room,
    *  which shows only that first message. */
   threadId: string | null
@@ -424,6 +432,8 @@ export interface OwnExtension {
   /** What came without asking, the newest last. Those that they've been told of stay with only their version, so that no device tells
    *  them again. */
   came?: readonly CameVersion[]
+  /** The message with the version that the room had when they said that they keep theirs. That one isn't asked about again. */
+  kept?: string
 }
 type Counts = Readonly<Record<string, number>>
 export interface CameVersion {
@@ -452,9 +462,21 @@ export interface ExtensionInFile {
   hash: string
   /** In bytes. */
   size: number
+  pictures?: readonly ExtensionPicture[]
 }
 
-/** What's known of a version without its code. */
+/** What the author of an extension shows of it (src/chat/extensionPictures.ts): where that is, and the hash that it has to have. They can show anything, so a yes
+ *  to the code says nothing about it. */
+export type ExtensionPicture = CodeFile & {
+  w: number
+  h: number
+  mimetype: string
+  caption?: string
+  /** It's of a version before, because this one came without any. */
+  isEarlier?: true
+}
+
+/** What's known of a version without fetching a file. */
 export interface ExtensionAbout {
   /** As its author calls it. Null if it has none. */
   name: string | null
@@ -479,6 +501,14 @@ export interface ExtensionAbout {
   after: string | null
   /** The message that has that one, for finding it. It can be another one: only `version` proves it. */
   afterId: string | null
+  /** Those that its message names, if there are any. */
+  pictures?: readonly ExtensionPicture[]
+  /** Whether its message says that it's the first. Without that and without an `after`, there may have been others. */
+  isFirst?: boolean
+  /** When it was sent, as the server says. Missing if it doesn't. */
+  sentAt?: number
+  /** Its code, if the message itself has it. Missing if that's a file. */
+  source?: string
 }
 export interface ExtensionCode extends ExtensionAbout {
   source: string
@@ -640,6 +670,9 @@ export interface ChatApi {
   room(roomId: string): RoomSummary | null
   /** Without what was written in threads, which `threads.in` has. */
   messages(roomId: string): readonly Message[]
+  /** One message given the server's id, also in a thread, or one that isn't loaded: as on the screen if it's there, or else the server is asked. It doesn't change any
+   *  more, and has nothing of what others did to it. Rejects if it isn't there (src/chat/oneMessage.ts). */
+  oneMessage(roomId: string, eventId: string): Promise<Message>
   /** Who came and went, and the like, among what `messages` has loaded (src/chat/happenings.ts). Nothing in a thread. */
   happenings(roomId: string): readonly Happening[]
   /** Sends basic Markdown as formatted text too. */
@@ -648,6 +681,8 @@ export interface ChatApi {
   media(message: FileOf, onNotYet?: () => void): Promise<Blob>
   /** src/chat/attachments.ts */
   attachments: Attachments
+  /** src/chat/ownLinkPreviews.ts. Those that came with messages are in them (`Message.linkPreviews`). */
+  linkPreviews: OwnLinkPreviews
   /** The photos, files and links of a room, also those in messages that aren't loaded (src/chat/shared.ts). */
   shared: Shared
   /** Points on the map that people send (src/chat/places.ts). Not where photos were taken, which is `attachments.location`. */
@@ -1045,6 +1080,12 @@ export interface ChatApi {
   roomExtensions: {
     /** The same list until something changes. Empty until `open` was called for the room. */
     list(roomId: string): readonly RoomExtension[]
+    /** The ids of those that have another version by now, while the server hasn't said yet which. `list` is without them meanwhile, and another one
+     *  once this changes. One that was removed is in neither. */
+    replaced(roomId: string): readonly string[]
+    /** Whether `list` is what the room has now, as far as achat can know. Not after a change or a gap in syncing, until the server has answered. `list` can be what
+     *  it was before, and goes on counting for what runs. */
+    isSettled(roomId: string): boolean
     /** Call when the room comes on the screen. From then on the list follows changes. */
     open(roomId: string): void
     /** Whether this person may add, replace and remove them. Not the same as `roomSettings.allowed`, which goes by the name and picture. */
@@ -1057,16 +1098,21 @@ export interface ChatApi {
     setForEveryone(roomId: string, isOn: boolean): Promise<void>
     /** Asks the server, also for a room that isn't on the screen. */
     current(roomId: string): Promise<readonly RoomExtension[]>
+    /** The same, but `list` doesn't follow the room for that: so much state isn't fetched again and again for a room that nobody opens. Can take as long as the
+     *  server does. */
+    ask(roomId: string): Promise<readonly RoomExtension[]>
     /** Fetches the code. The server can answer differently each time, so what a person approved has to be kept. */
     load(roomId: string, extension: RoomExtension, following?: Fetching): Promise<ExtensionCode>
-    /** What its message says of it, without the code, which can be a large file. */
+    /** What its message says of it. Code that's a file isn't fetched for that. */
     look(roomId: string, extension: RoomExtension): Promise<ExtensionAbout>
+    /** The id of the extension that a message put into the room, as achat does that. Null if it didn't, or not with these words. */
+    putBy(message: Pick<Message, 'kind' | 'roomId' | 'eventId' | 'body'>): Promise<string | null>
     /** Whether the server says that it doesn't have its file any more. */
     isLost(roomId: string, extension: RoomExtension): Promise<boolean>
     /** Sends the code as a message, and resolves once `list` has it. With the `id` of one that's there, it's the new version of that.
      *  Changes nothing if the room has others by then than `seen`, though the message with the code may be there already.
-     *  Gives what was put there. */
-    put(roomId: string, code: {name: string; source: string}, id?: string, seen?: readonly RoomExtension[], following?: Following): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
+     *  Gives what was put there. The pictures have to be that room's (`extensionPictures.copy`). If the message gets too long, it goes without them. */
+    put(roomId: string, code: {name: string; source: string; pictures?: readonly ExtensionPicture[]}, id?: string, seen?: readonly RoomExtension[], following?: Following): Promise<RoomExtension & Pick<ExtensionCode, 'version'>>
     remove(roomId: string, id: string): Promise<void>
   }
   /** Extensions that are only this person's (src/chat/ownExtensions.ts). To the chat they're only text, too. */
@@ -1079,8 +1125,10 @@ export interface ChatApi {
     load(from: Pick<OwnExtension, 'at' | 'hash'>, following?: Fetching): Promise<string>
     /** Whether exactly this code is there, as far as can be known without fetching it. */
     isKept(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<boolean>
-    /** Saves code, before a list names it. */
-    save(at: string, source: string, following?: Following): Promise<void>
+    /** Saves code, before a list names it. Without `pictures`, those that are there stay. */
+    save(at: string, source: string, following?: Following, pictures?: readonly ExtensionPicture[]): Promise<void>
+    /** Those that are there with exactly this code. Null if that isn't there, and then nobody can say. */
+    pictures(from: Pick<OwnExtension, 'at' | 'hash'>): Promise<readonly ExtensionPicture[] | null>
     /** For code that no list names any more. */
     forget(at: string): Promise<void>
     /** Like `reminders.dropUnreadable`. */
@@ -1094,7 +1142,18 @@ export interface ChatApi {
      *  be worse than what the one on the screen has. */
     load(message: Message, following?: Fetching): Promise<{source: string; trustIssue: TrustIssue | null}>
     /** `words` are for apps that don't know of extensions. */
-    send(roomId: string, extension: {source: string; words: string}, following?: Following): Promise<void>
+    send(roomId: string, extension: {source: string; words: string; pictures?: readonly ExtensionPicture[]}, following?: Following): Promise<void>
+  }
+  /** The pictures that come with an extension (src/chat/extensionPictures.ts). */
+  extensionPictures: {
+    /** Those in a message that brings one extension, in its text or as a file. Asks the server, once for each message. */
+    in(message: Message): Promise<readonly ExtensionPicture[]>
+    /** Rejects if the server has lost it, or has something else. */
+    load(picture: ExtensionPicture): Promise<Blob>
+    /** Uploads them once more, encrypted where this room is. Those that can't be had in time are left out. */
+    copy(pictures: readonly ExtensionPicture[], roomId: string, following?: Following): Promise<readonly ExtensionPicture[]>
+    /** Sends a text that has an extension, with pictures of that room, or without them if it gets too long. */
+    send(roomId: string, words: string, pictures: readonly ExtensionPicture[], following?: Pick<Following, 'onLeftOut'>): Promise<void>
   }
   /** Messages as they come in, in every room (src/chat/arrivals.ts). */
   arrivals: {
@@ -1120,6 +1179,16 @@ export interface ChatApi {
     /** Sets one's own. `of` has it at once. Resolves once it's sent, and if that fails, what was there before is back. Of several
      *  in quick succession, only the last one may be sent. */
     put(roomId: string, name: string, value: PersonValue['value']): Promise<void>
+  }
+  /** Who has which of a conversation's extensions on, for showing it (src/chat/whoHas.ts). It's what each person's achat says, and nobody can check that. So
+   *  nothing may run or be decided by it. */
+  whoHas: {
+    /** By the person: the extensions of the conversation that they have on, by their ids, each with the message that has their version. The same object until
+     *  something changes. Somebody who isn't in there has never said anything, and may use another app. Null while it isn't known. */
+    in(roomId: string): ReadonlyMap<string, ReadonlyMap<string, string>> | null
+    /** Says it of oneself, in place of what was said before. Nobody is notified. `may` is asked right before it goes out, which can be a while after. If it says no, or there's
+     *  no room for it, `in` doesn't have it then. */
+    tell(roomId: string, on: ReadonlyMap<string, string>, may: () => boolean): Promise<void>
   }
   /** Looks through messages on this device, encrypted ones too (src/chat/search.ts). */
   search: {

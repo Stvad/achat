@@ -5,6 +5,7 @@ import type {ChatCore} from './core'
 import {Gone} from './codeFiles'
 import {keepFiles} from './codeFiles.testing'
 import {fakeEngine} from './engine.testing'
+import {pictureOf} from './extensionPictures.testing'
 import {createOwnExtensions} from './ownExtensions'
 
 const LIST = 'dev.achat.extensions'
@@ -57,11 +58,30 @@ it('gives exactly the code that’s asked for, and none that the server could ha
   expect(await own.load(from)).toBe('code')
   for (const odd of [{...code, state: 'plain' as const}, {...code, content: {source: 'other'}}, {...code, content: null}]) {
     kept.set(place, odd)
-    await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
+    await expect(own.load(from)).rejects.toThrow('doesn’t have its code yet')
   }
   kept.set(place, code)
   await own.forget('p1')
-  await expect(own.load(from)).rejects.toThrow('hasn’t arrived')
+  await expect(own.load(from)).rejects.toThrow('doesn’t have its code yet')
+})
+
+it('has the pictures beside the code, which stay when only the code is saved again, and go if it gets too long with them', async () => {
+  const {device, kept} = setUp()
+  const own = device()
+  const pictures = [await pictureOf(new Uint8Array([1]), undefined, {caption: 'x'.repeat(200)})]
+  const from = (at: string, source: string) => ({at, hash: createHash('sha256').update(source).digest('hex')})
+  const [LONG, TIGHT] = ['x'.repeat(50_000), 'x'.repeat(44_900)]
+  for (const [at, source] of [['p1', 'code'], ['p2', LONG]]) {
+    await own.save(at, source, {}, pictures)
+    await own.save(at, source)
+    expect(await own.pictures(from(at, source))).toEqual(pictures)
+    expect(await own.load(from(at, source))).toBe(source)
+  }
+  expect(await own.pictures(from('p1', 'other')), 'nobody can say').toBeNull()
+  await own.save('p1', 'code', {}, [])
+  expect(await own.pictures(from('p1', 'code'))).toEqual([])
+  await own.save('p3', TIGHT, {}, pictures)
+  expect(kept.get('dev.achat.extension.p3')?.content).toEqual({source: TIGHT})
 })
 
 it('leaves out entries it can’t make sense of, above all about where they may run', async () => {
@@ -83,7 +103,9 @@ it('reads what’s said of a conversation’s one, lets new versions ask if that
   expect(await read1({takes})).toEqual({...ofRoom, takes})
   for (const odd of [undefined, null, 'x', {...takes, people: []}, {...takes, people: [7]}, {...takes, offs: {phone: 'x'}}, {people: takes.people}, {...takes, asks: [1]}]) expect((await read1({takes: odd}))?.takes, JSON.stringify(odd)).toBeUndefined()
   for (const odd of [{asks: {phone: -1}}, {asks: 'x'}, {came: 'x'}, {came: [{hash: 'h'}]}, {came: [{...came[0], hash: ''}]}, {came: [{...came[0], told: 'yes'}]}]) expect(await read1({takes, ...odd}), JSON.stringify(odd)).toBeUndefined()
-  expect(await read1({takes, carried: null}), 'nothing of that is for one’s own').toEqual(extension({rooms: ['!a:x']}))
+  expect(await read1({kept: '$2'})).toEqual({...ofRoom, kept: '$2'})
+  for (const odd of [undefined, null, '', 7, ['$2']]) expect(await read1({kept: odd}), JSON.stringify(odd)).toEqual(ofRoom)
+  expect(await read1({takes, kept: '$2', carried: null}), 'nothing of that is for one’s own').toEqual(extension({rooms: ['!a:x']}))
 })
 
 it('keeps an extension whatever is said of whose it was, and that only if it makes sense', async () => {
@@ -118,7 +140,7 @@ describe('code that’s too long for an entry', () => {
     const own = device()
     expect(await own.load(from)).toBe(LONG)
     expect(await own.isKept(from)).toBe(true)
-    await expect(own.load({...from, hash: 'other'})).rejects.toThrow('hasn’t arrived')
+    await expect(own.load({...from, hash: 'other'})).rejects.toThrow('doesn’t have its code yet')
   })
 
   it('is there or not by the server’s own word, and isn’t fetched to find that out', async () => {
@@ -166,7 +188,7 @@ describe('code that’s too long for an entry', () => {
 
   it('is refused before anything goes out if it’s longer than achat takes', async () => {
     const {device, server, kept} = setUp()
-    await expect(device().save('p1', 'x'.repeat(50_000_001))).rejects.toThrow('This is too long: 50.1 MB, and 50 MB is the most.')
+    await expect(device().save('p1', 'x'.repeat(50_000_001))).rejects.toThrow('This is too large: 50.1 MB. The limit is 50 MB.')
     expect([server.putFile.mock.calls.length, kept.size]).toEqual([0, 0])
   })
 })

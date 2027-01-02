@@ -48,8 +48,9 @@ type AccessTo<Part> = Access | (Part extends (...given: never[]) => unknown ? ne
  * address needs a tap. Closed is what could lead around that or around the keys: extensions, notifications, verifying, devices, and what isn't sent.
  */
 export const ACCESS = {
-  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', happenings: 'open', media: 'message', sendText: 'tap',
+  subscribe: 'open', version: 'open', live: 'open', ready: 'open', rooms: 'open', room: 'open', messages: 'open', oneMessage: 'closed', happenings: 'open', media: 'message', sendText: 'tap',
   attachments: {location: {look: 'open', isKept: 'open', keep: 'tap'}, refusal: 'open', limit: 'open', smallerPhotos: 'open', send: 'tap', preview: 'message', tiny: 'message', blur: 'open'},
+  linkPreviews: 'closed',
   places: {of: 'open', send: 'tap'},
   history: {hasOlder: 'open', isCutOff: 'open', isHeldUp: 'open', isBehind: 'open', loadOlder: 'open', hasNewer: 'open', loadNewer: 'open', loadBackTo: 'open', find: 'open'},
   around: {here: 'open', in: 'open'},
@@ -76,10 +77,10 @@ export const ACCESS = {
     allowed: 'open', powers: 'open', mentionsEveryone: 'open', mayMentionEveryone: 'open', newcomersReadHistory: 'open', isOpenToAll: 'open',
     rename: 'tap', setTopic: 'tap', setPicture: 'tap', setRole: 'tap',
   },
-  roomExtensions: 'closed', ownExtensions: 'closed', extensionFiles: 'closed',
+  roomExtensions: 'closed', ownExtensions: 'closed', extensionFiles: 'closed', extensionPictures: 'closed',
   search: {messages: 'open', index: 'open'},
   shared: {list: 'open', trustIssue: 'message'},
-  values: {of: 'open', put: 'tap'},
+  values: {of: 'open', put: 'tap'}, whoHas: 'closed',
   spaces: {list: 'open', invitations: 'open', allowed: 'open', roomsIn: 'tap', create: 'tap', add: 'tap', remove: 'tap'},
   newReactions: {unseen: 'open', seen: 'closed', lookingAt: 'closed'},
   notifications: 'closed', reactionNotifications: 'closed', arrivals: 'closed',
@@ -128,7 +129,7 @@ const removeReminder: Instead<ChatApi['reminders']['remove']> = (whole, has) => 
   await whole.reminders.remove(id)
 }
 const itsSearch: Instead<ChatApi['search']['messages']> = (whole, {check, roomIds}) => async (text, {roomId = roomIds.length === 1 ? roomIds[0] : undefined} = {}) => {
-  if (roomId === undefined) throw new Refusal('This extension is only for some conversations, so it has to say in which one to search.')
+  if (roomId === undefined) throw new Refusal('This extension is only for some chats, so it has to say in which one to search.')
   check(roomId)
   return whole.search.messages(text, {roomId})
 }
@@ -137,8 +138,9 @@ const NO: {readonly not: false} = {not: false}
 const NOTHING: {readonly not: readonly []} = {not: []}
 /** Like `ACCESS`, whole: what's new has to be decided about here, too. */
 export const SCOPE = {
-  subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, happenings: NOTHING, media: 'later', sendText: 'later',
+  subscribe: 'any', version: 'any', live: 'any', ready: 'any', rooms: itsRooms, room: {not: null}, messages: NOTHING, oneMessage: 'neverLater', happenings: NOTHING, media: 'later', sendText: 'later',
   attachments: {location: {look: 'any', isKept: 'later', keep: 'later'}, refusal: 'any', limit: 'any', smallerPhotos: 'any', send: 'later', preview: 'later', tiny: 'later', blur: {not: null}},
+  linkPreviews: 'never',
   places: {of: {not: null}, send: 'later'},
   history: {hasOlder: NO, isCutOff: NO, isHeldUp: NO, isBehind: NO, loadOlder: 'later', hasNewer: NO, loadNewer: 'later', loadBackTo: 'later', find: 'later'},
   around: {here: 'any', in: itsAround},
@@ -168,10 +170,10 @@ export const SCOPE = {
     isOpenToAll: {not: true}, allowed: 'later', powers: 'later', mentionsEveryone: 'any', mayMentionEveryone: 'later', newcomersReadHistory: 'later',
     rename: 'later', setTopic: 'later', setPicture: 'later', setRole: 'later',
   },
-  roomExtensions: 'never', ownExtensions: 'never', extensionFiles: 'never', arrivals: 'never', answers: {sentBy: 'later', send: 'neverLater'},
+  roomExtensions: 'never', ownExtensions: 'never', extensionFiles: 'never', extensionPictures: 'never', arrivals: 'never', answers: {sentBy: 'later', send: 'neverLater'},
   search: {messages: itsSearch, index: {not: null}},
   shared: {list: 'later', trustIssue: 'later'},
-  values: {of: {not: null}, put: 'later'},
+  values: {of: {not: null}, put: 'later'}, whoHas: 'never',
   spaces: {list: 'never', invitations: 'never', allowed: 'neverLater', roomsIn: 'neverLater', create: 'neverLater', add: 'neverLater', remove: 'neverLater'},
   newReactions: {unseen: NOTHING, seen: 'never', lookingAt: 'never'},
   notifications: 'never', reactionNotifications: 'never',
@@ -193,9 +195,9 @@ export const onlyRooms = (chat: ChatApi, roomIds: readonly string[]): ChatApi =>
   const known = byRooms.get(key)
   if (known) return known
   const isAbout = (first: unknown) => roomIds.includes((typeof first === 'object' && first !== null ? (first as {roomId?: unknown}).roomId : first) as string)
-  const check = (first: unknown) => { if (!isAbout(first)) throw new Refusal('This extension can’t reach another conversation.') }
+  const check = (first: unknown) => { if (!isAbout(first)) throw new Refusal('This extension can’t reach another chat.') }
   const partOf = (given: Record<string, unknown>, scopes: Scopes, path = 'chat'): Record<string, unknown> => Object.fromEntries(Object.entries(scopes).flatMap(([name, scope]): [string, unknown][] => {
-    const never = () => new Refusal(`This extension is only for some conversations, so it can’t use ${path}.${name}.`)
+    const never = () => new Refusal(`This extension is only for some chats, so it can’t use ${path}.${name}.`)
     // Before it's read: another extension's limit can throw for what's closed to all (`allowedOf`).
     if (scope === 'never') return [[name, () => { throw never() }]]
     if (scope === 'neverLater') return [[name, () => Promise.reject(never())]]

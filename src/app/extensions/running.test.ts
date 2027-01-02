@@ -112,12 +112,12 @@ it('doesn’t run what couldn’t be saved as approved', async () => {
   expect(kept.size).toBe(0)
 })
 
-it('stops the old version at once and asks about the new one', async () => {
+it('goes on with the old version, and asks about the new one', async () => {
   const {extensions, state, links} = await running()
   extensions.follow(ROOM, [one('$2')])
   await settle()
   expect(state(one('$2'))).toBe('changed')
-  expect(links()).toBe(0)
+  expect([links(), ...kept.values()]).toEqual([1, 'good'])
   expect(await extensions.approved(ROOM, one('$2'))).toBeNull()
   await extensions.turnOn(ROOM, one('$2'), 'better')
   await settle()
@@ -260,7 +260,7 @@ const hangs = () => {
 
 it('leaves off what achat got stuck in at the last start, however late, and only that', async () => {
   let stuck = () => {}
-  programs = {good: linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] }, 'others')}
+  programs = {good: linking(), 'good, too': linking(), bad: linking(text => { if (text === 'text') stuck = hangs(); return [] }, 'others')}
   const both = [one(), one('$2', 'a\nb')]
   const page = start()
   page.extensions.follow(ROOM, both)
@@ -275,7 +275,7 @@ it('leaves off what achat got stuck in at the last start, however late, and only
   await settle()
   expect([next.state(both[0]), next.state(both[1])]).toEqual(['on', 'stuck'])
   expect(load).toHaveBeenCalledOnce()
-  await next.extensions.turnOn(ROOM, both[1], 'good')
+  await next.extensions.turnOn(ROOM, both[1], 'good, too')
   await settle()
   expect(next.state(both[1])).toBe('on')
 })
@@ -412,7 +412,7 @@ it('says whose shortcut it was that failed, and knows at the next start which on
     return Promise.reject(new Error('oops'))
   }})
   const {extensions: {layers: runtime}} = await running()
-  await expect((runtime.read(actionsFacet, ROOM)[0] as OpenRoomAction).run({} as Place<'openRoom'>)).rejects.toThrow('comes from an extension')
+  await expect((runtime.read(actionsFacet, ROOM)[0] as OpenRoomAction).run({} as Place<'openRoom'>)).rejects.toThrow('An extension tried this')
   expect(seen).toHaveLength(1)
   await settle()
   expect(noted()).toEqual([])

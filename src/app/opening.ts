@@ -181,7 +181,8 @@ export const useOpening = (roomId: string, scroller: RefObject<HTMLElement | nul
       if (!latest.current.jumping && !isSending(chat.messages(roomId))) setOpening(now => (now.view === 'theirs' ? {...now, view: 'there'} : now))
     }
     const hasCome = !before.current || newestIn(chat.messages(roomId)) !== newestIn(before.current.messages)
-    setMissed(more ?? new Promise(resolve => setTimeout(resolve, wasUnattended.current && !hasCome ? WAKE_MS : 0, false)))
+    // By then it can be known that some are missing in between, as in a thread. The first of those that are here isn't the first they missed.
+    setMissed(more ?? new Promise(resolve => setTimeout(resolve, wasUnattended.current && !hasCome ? WAKE_MS : 0)).then(() => chat.reading.missed(roomId) ?? false))
   }, [chat, roomId, isBehind, behind, isAway, isUnattended, missed])
   /** Another one whenever it has begun anew, because what was found before no longer holds. */
   const search = `${marks} ${arrivals}`

@@ -86,6 +86,24 @@ export interface TextLinks {
 }
 export const textLinksFacet = listFacet<TextLinks>('text-links', 'room', {find: asks(list(shape<TextLink>({start: number, end: number, href: text})), [])})
 
+/** What a stretch of code is, which decides its colour. `added` and `removed` are lines of a diff. */
+export type CodeColour = 'comment' | 'keyword' | 'string' | 'number' | 'name' | 'type' | 'added' | 'removed'
+export interface CodePart {
+  start: number
+  end: number
+  colour: CodeColour
+}
+/** Colours the blocks of code in messages. */
+export interface CodeColours {
+  id: string
+  /** What isn't in the answer stays plain. `language` is what the sender called it, such as `js`. Without a name for it, nobody is
+   *  asked. With no parts, the next one is: the one contributed last comes first.
+   *  So to keep a language plain, `change` the one that colours it. */
+  find(code: string, language: string): Promise<readonly CodePart[]>
+}
+const codePart = shape<CodePart>({start: number, end: number, colour: word('comment', 'keyword', 'string', 'number', 'name', 'type', 'added', 'removed')})
+export const codeColoursFacet = listFacet<CodeColours>('code-colours', 'room', {find: finds(list(codePart))})
+
 /** Something shown with every message it applies to, such as what it replies to. Return null when
  *  there's nothing to show. `top` and `bottom` are inside the bubble, `below` is under it.
  *
@@ -351,6 +369,32 @@ export interface BeforeSending {
   words(typed: string, at: {roomId: string; threadId: string | null; isAnswer: boolean}): string
 }
 export const beforeSendingFacet = Object.assign(listFacet<BeforeSending>('before-sending', 'person', {words: asks(text, '')}), {isReadPerRoom: true} as const)
+
+/** Goes along with a text that somebody sends, such as the preview of a link in it. Asked right when it goes, so it can only give what's here by
+ *  then. Not for changes to a message. */
+export interface SentAlong {
+  id: string
+  add(body: string, at: TextBox): Pick<OutgoingText, 'linkPreview'>
+  /** The last text got out. If it doesn't, its words come back into the box. */
+  sent(at: TextBox): void
+}
+const ours: Check<never> = value => value as never
+export const sentAlongFacet = listFacet<SentAlong>('sent-along', 'none', {add: ours, sent: ours})
+
+/** A site that answers questions about its pages with JSON, for the previews of links that one sends. achat reads the page itself of any other, if the
+ *  site lets other pages do that, and most don't. The answer has to allow it, too (CORS). */
+export interface LinkSite {
+  id: string
+  /** Matched against the whole address. */
+  pattern: Pick<RegExp, 'exec'>
+  /** What to ask instead. `$1` stands for the first part in brackets of `pattern`, and `$url` for the whole address. */
+  ask: string
+  /** Where in the answer each of these is, such as `owner.avatar_url`. */
+  title?: string
+  description?: string
+  picture?: string
+}
+export const linkSitesFacet = listFacet<LinkSite>('link-sites', 'person', {pattern, ask: text, title: maybe(text), description: maybe(text), picture: maybe(text)})
 
 /** Something at the beginning of the bar at a message under a mouse, before its actions (`inBar`), such as a few emoji. Only for what an
  *  action can't be: buttons that depend on the message. Return null when there's nothing. */

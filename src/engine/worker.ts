@@ -11,9 +11,11 @@ import type {EngineReply, EngineRequest} from './messages'
 import {askAgainAfterNewIdentity} from './newIdentity'
 import {holdNewsWhileAsking} from './newsAfterAsking'
 import {createSavedSession} from './savedSession'
+import {answerForLinkPictures, previewFor} from './linkPictures'
 import {answerOnlineAsks} from './onlineAsks'
 import {watchOpenings} from './openings'
 import {askAgainIfOvertaken} from './overtaken'
+import {answerFromNewest} from './recoveryKeyAsks'
 import {attachSearchIndex} from './searchIndex'
 import {NOT_YET, watchNotYet, type AskForFile} from './notYet'
 import {replaceWorker, sayThatItKeeps} from './soleTab'
@@ -63,12 +65,13 @@ const notYet = watchNotYet(deliveries.fetch, askForFile, async server => {
   return ownServer === server
 })
 const renewing = renewFromDevice(notYet.fetch, keepLogin, session)
-const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(renewing)))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
+const watched = watchDeletions(watchEdits(rememberUploadLimit(keepVerificationOrder(addToDirectChats(askForNewestMembers(askAgainIfOvertaken(askAgainAfterNewIdentity(answerFromNewest(renewing))))))), editNews => send({editNews})), deletionRefused => send({deletionRefused}))
 const heard = keepListCopies(watchReceipts(watched, receipts => send({receipts})), copyOf => send({copyOf}))
 const braked = brakeSyncs(heard, sync => send({sync}), roomsAnswered => send({roomsAnswered}))
 // `sayWhoMayHaveChanged` reads an answer to its end, so it's around the brake, which goes by what still comes in. What waits for a question has been through it.
 const news = holdNewsWhileAsking(sayWhoMayHaveChanged(braked))
-self.fetch = answerOnlineAsks(news.fetch) // the engine looks it up each time
+const linkPictures = answerForLinkPictures(answerOnlineAsks(news.fetch))
+self.fetch = linkPictures.fetch // the engine looks it up each time
 
 const engineFile = new URL('./generated/sable_wasm_bg.wasm', import.meta.url).href
 const sayLoaded = async ({body}: Response) => {
@@ -89,6 +92,8 @@ const loadEngine = async () => {
   return init({module_or_path: response})
 }
 
+let replaceSearchIndex = () => {}
+
 const loading = place.then(loadEngine)
 loading.catch(() => {}) // `engine` says so, once it needs it
 const engine = session.then(async saved => {
@@ -102,7 +107,7 @@ const engine = session.then(async saved => {
     true,
   )
   setLogHandler((line: string) => /^\s*ERROR\s/.test(line) && send({log: line}))
-  attachSearchIndex(core)
+  replaceSearchIndex = attachSearchIndex(core, searchIndex => send({searchIndex}, [searchIndex.port]))
   void deliveries.resume().catch(error => console.warn('What wasn’t delivered yet can’t be read', error))
   core.subscribeEvents((json: string) => send({events: JSON.parse(json)}))
   return core
@@ -140,6 +145,8 @@ const run = async (request: EngineRequest, id: number): Promise<{value: unknown;
     }
     case 'upload':
       return {value: await core.uploadMedia(request.mime, request.bytes)}
+    case 'linkPicture':
+      return {value: await linkPictures.lend(request.bytes, image => core.call('messages.prepare_preview_images', JSON.stringify({room_id: request.roomId, previews: [previewFor({url: '', title: null, description: null, image})]})))}
     case 'hasMedia':
       return {value: await largeFiles.has(request.address)}
     case 'getFile': {
@@ -167,6 +174,9 @@ const run = async (request: EngineRequest, id: number): Promise<{value: unknown;
       return {value: null}
     case 'online': // Chromium says it only to the page
       self.dispatchEvent(new Event('online'))
+      return {value: null}
+    case 'searchFailed':
+      replaceSearchIndex()
       return {value: null}
     case 'shutdown':
       await core.shutdown()

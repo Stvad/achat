@@ -2,7 +2,7 @@ import {goOnInBackground, isInBackground, stopInBackground} from './background'
 import type {EditNews} from './editWatch'
 import {createRpc, type CoreEvent, type Rpc, type RpcError} from './generated/protocol'
 import type {AttachmentDetails, EngineReply, EngineRequest} from './messages'
-import {noteSearchIndex} from './searchIndex'
+import {noteSearchIndex, startSearchWorker} from './searchIndex'
 import type {ReceiptNews} from './receiptWatch'
 import type {SyncState} from './syncBrake'
 import type {DeliveryNews, DeliveryPlace, UploadNews} from './uploads'
@@ -19,6 +19,8 @@ export class EngineError extends Error {
   /** Nothing came back, or a refusal that isn't the Matrix server's. A failure on the way to it (502, 504) is none of these:
    *  the server may only be slow with this one. */
   readonly isUnreachable: boolean
+  /** Whether the engine says what went wrong. If not, the code is all there is to know. */
+  readonly isExplained: boolean
 
   constructor(method: string, reason: string) {
     let detail: Partial<RpcError> = {}
@@ -39,6 +41,7 @@ export class EngineError extends Error {
     this.errcode = http?.errcode ?? null
     this.status = http?.status ?? null
     this.isUnreachable = hasNoAnswer || isFromElsewhere
+    this.isExplained = !!detail.report
     this.retryAfterMs = ('retry_after_ms' in detail && detail.retry_after_ms) || null
   }
 }
@@ -64,6 +67,9 @@ export interface Engine {
   media(source: string, within?: number): Promise<Uint8Array<ArrayBuffer>>
   /** Puts a file on the server as it is, and gives its address. For pictures of rooms and people, and the code of extensions (src/chat/codeFiles.ts). */
   upload(file: Blob): Promise<string>
+  /** Has the engine put the picture of a link's preview on the server, encrypted if the chat is, and gives the address by which it finds it again
+   *  for a message (linkPictures.ts). If that fails, the message goes without the picture. */
+  uploadLinkPicture(roomId: string, picture: Uint8Array<ArrayBuffer>): Promise<string>
   /** Whether the server has the file at this address. Null if that can't be found out. */
   hasMedia(address: string): Promise<boolean | null>
   /** A file as it is on the server, past the engine's own memory (largeFiles.ts). Rejects if it has more than `most` bytes. */
@@ -108,8 +114,9 @@ export interface Engine {
 /** For a message that the engine was to send again or let go of: it has sent it, or let go of it before. */
 export const isNotWaiting = (error: unknown) => error instanceof EngineError && error.code === 'unknown_local_echo'
 
-/** The engine first ends its tasks (up to 5 seconds) and its syncing (up to 10), and then saves its login.
- *  The next start is signed out if that's cut off. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
+/** The engine first ends its tasks (up to 5 seconds), waits for its search index without a limit, and ends its syncing (up to 10). Cutting that off costs
+ *  no login (engine-tests/endedWithLogin.test.ts): a newer one is on the device before the engine gets it, and signing in fails if it can't be
+ *  saved. Less than `ENDS_WITHIN_MS` in soleTab.ts. */
 const STOP_MS = 20_000
 
 /** The engine reads the sizes of the file and its thumbnail (8 bytes each) and the thumbnail's
@@ -149,6 +156,7 @@ export const startEngine = (): Engine => {
   let roomsAnswered = false
   let lastId = 0
   let ended: string | null = null
+  let searchWorker: Worker | undefined
 
   const sayOnline = () => void ask('online', {kind: 'online'}).catch(() => {})
   addEventListener('online', sayOnline)
@@ -170,6 +178,7 @@ export const startEngine = (): Engine => {
     removeEventListener('online', sayOnline)
     document.removeEventListener('visibilitychange', handOff)
     worker.terminate()
+    searchWorker?.terminate()
     waiting.forEach(({method, reject}) => reject(new EngineError(method, reason)))
     waiting.clear()
   }
@@ -208,6 +217,10 @@ export const startEngine = (): Engine => {
         if (isNew) handOff() // such as a video that was made smaller meanwhile
       }
       return uploadListeners.forEach(listener => listener(upload))
+    }
+    if ('searchIndex' in data) {
+      if (!ended) searchWorker = startSearchWorker(data.searchIndex, () => void ask('searchFailed', {kind: 'searchFailed'}).catch(() => {}))
+      return
     }
     if ('deletionRefused' in data) return deletionListeners.forEach(listener => listener(data.deletionRefused))
     if ('roomsAnswered' in data) {
@@ -255,6 +268,7 @@ export const startEngine = (): Engine => {
       const bytes = new Uint8Array(await file.arrayBuffer())
       return ask('upload', {kind: 'upload', mime: file.type, bytes}, [bytes.buffer])
     },
+    uploadLinkPicture: (roomId, bytes) => ask('linkPicture', {kind: 'linkPicture', roomId, bytes}, [bytes.buffer]),
     hasMedia: address => ask('hasMedia', {kind: 'hasMedia', address}),
     getFile: (address, most, how = {}) => follow('getFile', {kind: 'getFile', address, most}, how),
     putFile: (bytes, how = {}) => follow('putFile', {kind: 'putFile', bytes}, how, [bytes.buffer]),

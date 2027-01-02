@@ -19,9 +19,9 @@ export const useWaysBack = ({atBottom, here, goTo, goToBottom}: Pick<ReturnType<
     setCanGoBack(places.current.length > 0)
   }, [atBottom])
   useLayoutEffect(forgetReached, [forgetReached, content])
-  /** Goes to another row of this conversation, with a way back from there. */
-  const leaveFor = useCallback((row: HTMLElement) => {
-    places.current = [...places.current, here()]
+  /** Goes to another row of this conversation, with a way back from there. With `goesOn` that's still the one from before. */
+  const leaveFor = useCallback((row: HTMLElement, goesOn = false) => {
+    if (!goesOn || places.current.length === 0) places.current = [...places.current, here()]
     goTo(row, 'middle')
     forgetReached()
   }, [here, goTo, forgetReached])

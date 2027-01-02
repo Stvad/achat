@@ -1,6 +1,7 @@
-// Being shared to from another app. A form stands in for the phone's share sheet, by what the manifest says.
+// Being shared to from another app. A form stands in for the phone's share sheet, by what the manifest says. What doesn't fit on the device, and discarding, are in
+// src/features/shareTarget and scripts/service-worker.test.mjs.
 import assert from 'node:assert/strict'
-import {openRoom, signOut, until} from './fixture.mjs'
+import {eventsIn, openRoom, signOut, until} from './fixture.mjs'
 import {jpeg as fromParis} from '../../src/chat/photos.testing.ts'
 
 export const everyFewHours = 'nothing gets lost that isn’t still in the other app'
@@ -18,7 +19,7 @@ const share = (page, texts, files = []) => page.evaluate(async ([texts, files]) 
   setTimeout(() => form.submit()) // or the page may be gone before this has answered
 }, [texts, files])
 
-export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) => {
+export const run = async ({page, app, bob, roomId, signIn, step, shot}) => {
   const screen = page.getByRole('region', {name: 'Send to'})
   const box = page.getByLabel('Message', {exact: true})
   const received = () => bob.getRoom(roomId).getLiveTimeline().getEvents().map(e => e.getContent())
@@ -33,7 +34,6 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   await shot('send-to')
   await screen.getByRole('link', {name: 'Back to rooms'}).click()
   await page.getByText('Something you shared hasn’t been sent yet').waitFor()
-  await unlock()
   await shot('waiting')
   step('something shared while signed out waits until it’s sent or discarded')
 
@@ -52,6 +52,9 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   step('a shared link goes to the conversation picked, once you press send')
 
   await box.fill('half a thought')
+  const {event_id: threadId} = await bob.sendTextMessage(roomId, 'which lake?')
+  await page.evaluate(ids => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [roomId, threadId])
+  await page.getByRole('region', {name: 'Thread'}).getByText('which lake?').waitFor()
   await share(page, {title: 'paris', text: 'look where I am'}, [{name: 'paris.jpg', type: 'image/jpeg', base64: Buffer.from(fromParis).toString('base64')}])
   await screen.getByText('paris.jpg').waitFor()
   await screen.getByRole('button', {name: /Secret plans/}).click()
@@ -60,62 +63,18 @@ export const run = async ({page, app, bob, roomId, signIn, unlock, step, shot}) 
   assert.equal(await staging.getByLabel('Caption').inputValue(), 'look where I am')
   await shot('photo')
   await staging.getByRole('button', {name: 'Send', exact: true}).click()
-  const photo = await until('Bob to get the photo', () => received().find(({msgtype}) => msgtype === 'm.image'))
-  assert.deepEqual([photo.filename, photo.body], ['paris.jpg', 'look where I am'])
-  assert.equal(await box.inputValue(), 'half a thought')
-  await box.fill('')
-  step('a shared photo gets the same questions as one chosen in achat, and what was half written stays')
-
-  const {event_id: threadId} = await bob.sendTextMessage(roomId, 'which lake?')
-  await page.evaluate(ids => { location.hash = `#/room/${ids.map(encodeURIComponent).join('/thread/')}` }, [roomId, threadId])
-  await page.getByRole('region', {name: 'Thread'}).getByText('which lake?').waitFor()
-  await share(page, {text: 'for everyone'})
-  await screen.getByRole('button', {name: /Secret plans/}).click()
-  await until('the text to be in the room’s box', async () => await box.inputValue() === 'for everyone')
+  const photo = await until('Bob to get the photo', () => eventsIn(bob, roomId).find(event => event.getContent().msgtype === 'm.image'))
+  const {filename, body} = photo.getContent()
+  assert.deepEqual([filename, body, photo.getWireContent()['m.relates_to']], ['paris.jpg', 'look where I am', undefined], 'for the room that was picked, not for its thread')
   await page.getByRole('region', {name: 'Thread'}).waitFor({state: 'detached'})
-  await page.getByRole('button', {name: 'Send', exact: true}).click()
-  const forAll = await until('Bob to get it', () => bob.getRoom(roomId).getLiveTimeline().getEvents().find(event => event.getContent().body === 'for everyone'))
-  assert.equal(forAll.getWireContent()['m.relates_to'], undefined)
-  step('what’s shared goes to the room picked, also when a thread in it was open')
+  assert.equal(await box.inputValue(), 'half a thought')
+  await until('the copy for sharing to be gone', async () => !(await isKept()))
+  step('a shared photo gets the same questions as one chosen in achat, and goes to the room picked, also when a thread in it was open')
 
-  const device = await page.context().newCDPSession(page)
-  const {origin} = new URL(app)
-  const waiting = page.getByRole('complementary').filter({hasText: 'Something you shared'})
-  await share(page, {text: 'an earlier one'})
-  await screen.getByText('an earlier one').waitFor()
-  await share(page, {title: 'big'}, [{name: 'big.txt', type: 'text/plain', base64: 'YmlnCg=='}])
-  await screen.getByText('big.txt').waitFor()
-  await device.send('Storage.overrideQuotaForOrigin', {origin, quotaSize: 1})
-  // Chromium holds only the cache to that limit.
-  await page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError') } })
-  await screen.getByRole('button', {name: /Secret plans/}).click()
-  await staging.getByText('big.txt is not kept on this device, which may be full').waitFor()
-  await shot('not-kept')
-  await page.reload()
-  await page.getByRole('link', {name: 'Back to rooms'}).click()
-  await waiting.getByText('big.txt').waitFor()
-  await share(page, {text: 'one too many'})
-  await screen.getByText('didn’t reach achat').waitFor()
-  assert.equal(await screen.getByText('an earlier one').count(), 0)
-  await shot('full')
-  await screen.getByRole('link', {name: 'Back to rooms'}).click()
-  await waiting.getByText('and 1 more').waitFor()
-  await shot('several-waiting')
-  await device.send('Storage.overrideQuotaForOrigin', {origin})
-  await waiting.getByRole('button', {name: 'Discard'}).click()
-  await waiting.getByText('an earlier one').waitFor()
-  await waiting.getByRole('button', {name: 'Discard'}).click()
-  await until('both to be gone', async () => !(await isKept()))
-  step('on a full device nothing shared is lost without a word, and an earlier one stays')
-
-  await share(page, {text: 'never mind'})
-  await screen.getByRole('button', {name: 'Discard'}).click()
-  await screen.waitFor({state: 'detached'})
-  await until('it to be gone', async () => !(await isKept()))
   await share(page, {text: 'still here when signing out'})
   await screen.getByText('still here when signing out').waitFor()
   await screen.getByRole('link', {name: 'Back to rooms'}).click()
   await signOut(page)
   assert.equal(await isKept(), false)
-  step('discarding it or signing out leaves nothing behind')
+  step('signing out leaves nothing of it behind')
 }

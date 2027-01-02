@@ -47,6 +47,15 @@ export default tseslint.config(
     rules: {'no-restricted-syntax': ['error', {selector: "MemberExpression[property.name='setSealedData']", message: 'Use `saveSealed` (src/chat/sealed.ts), which saves nothing that can’t be encrypted.'}]},
   },
 
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.{test,testing}.{ts,tsx}'],
+    rules: {
+      'no-restricted-globals': ['error', ...['alert', 'confirm', 'prompt'].map(name => ({name, message: 'This stops the page and looks like the browser’s. Use `ask` (src/app/ask.tsx).'}))],
+      'no-restricted-properties': ['error', ...['window', 'globalThis', 'self'].flatMap(object => ['alert', 'confirm', 'prompt'].map(property => ({object, property, message: 'Use `ask` (src/app/ask.tsx).'})))],
+    },
+  },
+
   // The dependency arrow: engine → chat → app → features. See docs/architecture.md.
   {
     // Features are written against the same surface extensions will get. If one needs
@@ -54,15 +63,15 @@ export default tseslint.config(
     files: ['src/features/**/*.{ts,tsx}'],
     ignores: ['**/*.{test,testing}.{ts,tsx}'],
     rules: only(
-      '^(?!react$|mediabunny$|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|\\.\\./\\.\\./\\.\\./shared/(codeFile|extension|workshop)$|@/chat/(api|hash|withoutKeys|words)$|@/app/(actions|arrangeRooms|attendance|carefulJump|context|dates|extensionPoints|gestures|leave|route|save|sentMark|shortcuts|stayOpen|ActionSheet|Boundary|Instead|Picture|RoomPicker|pictureText|QuoteWarning|SettingsSection|Sheet|TrustSign|When|settled|useLasting|useSuggestions)$|@/facets/)',
-      'Features may import only react, mediabunny, emoji data, each other, @/chat/api, @/chat/hash, @/chat/withoutKeys, @/chat/words, @/facets, and actions, arrangeRooms, attendance, carefulJump, context, dates, extensionPoints, gestures, leave, route, save, shortcuts, stayOpen, ActionSheet, Boundary, Instead, Picture, pictureText, QuoteWarning, RoomPicker, sentMark, SettingsSection, Sheet, TrustSign, When, settled, useLasting and useSuggestions from @/app, and shared/codeFile, shared/extension and shared/workshop.',
+      '^(?!react$|mediabunny$|acorn$|highlight\\.js/|emojibase-data/|\\./|\\.\\./(?!\\.|engine|chat|app|facets)|\\.\\./\\.\\./\\.\\./shared/(codeFile|extension|workshop)$|@/chat/(api|hash|withoutKeys|words)$|@/app/(actions|arrangeRooms|ask|attendance|carefulJump|context|dates|extensionPoints|gestures|leave|openPlaces|route|save|sentMark|shortcuts|stayOpen|ActionSheet|Boundary|Instead|Picture|RoomPicker|pictureText|QuoteWarning|SettingsSection|Sheet|TrustSign|When|settled|useLasting|useSuggestions)$|@/facets/)',
+      'Features may import only react, mediabunny, acorn, highlight.js, emoji data, each other, @/chat/api, @/chat/hash, @/chat/withoutKeys, @/chat/words, @/facets, and actions, arrangeRooms, ask, attendance, carefulJump, context, dates, extensionPoints, gestures, leave, openPlaces, route, save, shortcuts, stayOpen, ActionSheet, Boundary, Instead, Picture, pictureText, QuoteWarning, RoomPicker, sentMark, SettingsSection, Sheet, TrustSign, When, settled, useLasting and useSuggestions from @/app, and shared/codeFile, shared/extension and shared/workshop.',
     ),
   },
   {
     // These outlive the UI framework and the Matrix engine, either of which may be replaced.
     files: ['src/features/{pushTestDevice,pushSubscription,pushTrouble,messagePush,reminderPush}.ts', 'worker/*.ts'],
     ignores: ['**/*.test.ts', '**/*.testing.ts'],
-    rules: only('^(?!\\.\\./merge/serve$|\\.\\./\\.\\./public/sw/kept\\.js$|\\./(answer|claude/index|database|deliveryTest|matrixPush|webpush|reminders|pushSubscription|pushTrouble|messagePush)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
+    rules: only('^(?!\\.\\./merge/serve$|\\.\\./\\.\\./public/sw/kept\\.js$|\\./(answer|claude/index|database|deliveryTest|matrixPush|packed|webpush|reminders|pushSubscription|pushTrouble|messagePush)(\\.ts)?$)', 'Push code may use only the platform and other push code.'),
   },
   {
     files: ['worker/claude/*.ts'],

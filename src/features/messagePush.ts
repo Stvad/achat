@@ -308,6 +308,8 @@ const REACTIONS = /^(\S+) reactions( |$)/
 
 export interface ReadRoom {
   id: string
+  /** Then it's new until somebody has answered, though the server counts nothing there. */
+  invited?: boolean
   unread: number
   unreadInRoom: number
   /** Null while it isn't known. */
@@ -316,8 +318,8 @@ export interface ReadRoom {
   threads: readonly string[]
 }
 /** Where something is unread, by the tag of its notification. */
-export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, unread, unreadInRoom, unreadReactions, threads}) =>
-  [...(unreadReactions ?? []).flatMap(about => [`${id} reactions`, `${id} reactions ${about}`]), ...(unread > 0 || unreadReactions?.length ? [id] : []), ...(unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
+export const unreadPlaces = (rooms: readonly ReadRoom[]): ReadonlySet<string> => new Set(rooms.flatMap(({id, invited, unread, unreadInRoom, unreadReactions, threads}) =>
+  [...(unreadReactions ?? []).flatMap(about => [`${id} reactions`, `${id} reactions ${about}`]), ...(invited || unread > 0 || unreadReactions?.length ? [id] : []), ...(invited || unreadInRoom > 0 ? [`${id} room`] : []), ...threads.map(threadId => `${id} ${threadId}`)]))
 
 /** Whether the browser ended the service worker while it was taking this one down (public/sw/onScreen.js). */
 export const isLeaving = (data: unknown): boolean => (data as {isLeaving?: unknown} | null)?.isLeaving === true
@@ -327,35 +329,38 @@ interface Messages {roomId: string; threadId: string | null | undefined; eventId
 /**
  * Takes down notifications for rooms and threads with nothing left to read, wherever they were read. What's gone doesn't come back, so for messages
  * that takes more than a number, which can be too low: they `areRead` for certain. Reactions go by what's `unreadReactions`, and with `before` only
- * where something was unread by then: the app may not have heard yet of what others announce.
+ * where something was unread by then: the app may not have heard yet of what others announce. Without it, because somebody is there, it has of what
+ * came before `heardUntil`.
  *
  * Says whether to look again in a while: one couldn't go yet, or could have been shown again just as it was taken down.
  */
-export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (messages: Messages) => Promise<boolean>, before?: ReadonlySet<string>): Promise<boolean> => {
+export const clearReadNotifications = async (rooms: readonly ReadRoom[], areRead: (messages: Messages) => Promise<boolean>, before?: ReadonlySet<string>, heardUntil = Infinity): Promise<boolean> => {
   const unread = unreadPlaces(rooms)
   const known = new Set(rooms.map(({id}) => id))
   const unsure = new Set(rooms.flatMap(({id, unreadReactions}) => (unreadReactions === null ? [id] : [])))
   /** In a room that somebody has left, nobody can read it any more. */
   const needsProof = (tag: string) => !REACTIONS.test(tag) && known.has(roomOf(tag))
   const isRead = (tag: string) => !unread.has(tag) && (!before || before.has(tag) || needsProof(tag)) && !(REACTIONS.test(tag) && unsure.has(roomOf(tag)))
-  const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {arrived?: unknown; ids?: readonly unknown[]; threadId?: string | null} | null}] : []))
+  const there = (await notificationsThere()).flatMap(({tag, data}) => (isAboutMessages(tag) ? [{tag, ...data as {arrived?: unknown; ids?: readonly unknown[]; threadId?: string | null; cameAt?: number} | null}] : []))
   const leaving = there.filter(isLeaving)
   const read = there.filter(({tag}) => isRead(tag))
-  const [certain, toProve] = [true, false].map(is => read.filter(({tag}) => needsProof(tag) !== is))
+  const [byList, toProve] = [true, false].map(is => read.filter(({tag}) => needsProof(tag) !== is))
+  const now = Date.now() // which can have been set back
+  const tooNew = before ? [] : byList.filter(({cameAt = -Infinity}) => cameAt >= heardUntil && cameAt <= now)
   // Not with a message that has come since.
   const close = (these: typeof there) => closeNotifications((tag, data) => these.some(one => one.tag === tag && one.arrived === (data as {arrived?: unknown} | null)?.arrived))
-  await Promise.all([close([...leaving, ...certain]), ...toProve.map(async one => {
+  await Promise.all([close([...leaving, ...byList.filter(one => !tooNew.includes(one))]), ...toProve.map(async one => {
     const eventIds = (one.ids ?? [one.arrived]).filter(id => typeof id === 'string')
     if (await areRead({roomId: roomOf(one.tag), threadId: one.threadId, eventIds}).catch(() => false)) await close([one])
   })])
-  return toProve.length > 0
+  return toProve.length > 0 || tooNew.length > 0
 }
 /** Takes down those about reactions in a room that somebody looks at. The server counts a reaction in a thread there, so nothing says for the room that it was seen. */
 export const clearReactions = (roomId: string): Promise<void> => closeNotifications(tag => REACTIONS.exec(tag)?.[1] === roomId)
-/** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. With `isSure`, because somebody is looking at
- *  achat, for all that's on the screen. Not in the room and the thread that they're `reading`. Only where a browser can change a notification without showing it to everyone again. */
-export const countAgain = async (isSure: boolean, reading: {roomId: string; threadId: string | null} | null): Promise<void> => {
-  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure, reading}})
+/** Has the service worker bring the numbers in titles in line with what `rememberRooms` kept. Because somebody is looking at achat,
+ *  that also goes for what came before `heardUntil`, if that isn't null. Not in the places that they're `reading`. Only where a browser can change a notification without showing it to everyone again. */
+export const countAgain = async (heardUntil: number | null, reading: readonly {roomId: string; threadId: string | null}[]): Promise<void> => {
+  if ('renotify' in Notification.prototype) (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({countAgain: {isSure: heardUntil !== null, heardUntil: heardUntil ?? undefined, reading}})
 }
 /** On the app's icon. */
 export const showUnreadCount = async (rooms: readonly {unread: number}[]): Promise<void> => {

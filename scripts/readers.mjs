@@ -4,13 +4,16 @@ import {execFileSync} from 'node:child_process'
 
 const READERS = [
   [/^public\//, ['manifest', 'service-worker', 'login-orders.fuzz', 'message-notification', 'reaction-notification', 'start', 'missing-text', 'sw-decrypt.fuzz', 'sw-fetch-key.fuzz', 'sw-quiet', 'sw-shell.fuzz', 'sw-words.fuzz'].map(name => `scripts/${name}.test.mjs`)],
+  [/^public\/sw/, ['src/app/tapped.test.tsx']],
   [/^public\/_headers$/, ['src/engine/servers.test.ts']],
-  [/^public\/sw\/decrypt\.js$/, ['engine-tests/deletedMessage.test.ts']],
+  [/^public\/sw\/decrypt\.js$/, ['engine-tests/deletedMessage.test.ts', 'engine-tests/readForNotifications.test.ts']],
   [/^public\/sw\/kept\.js$/, ['scripts/kept.test.mjs', 'scripts/kept.fuzz.test.mjs', 'scripts/notification-order.test.mjs']],
   [/^src\/engine\/(renewals|savedSession|soleTab)\.ts$/, ['scripts/login-orders.fuzz.test.mjs']],
   [/^src\/.*\.tsx?$/, ['src/app/forgets.test.ts']],
   [/^src\/.*\.css$/, ['scripts/styles.test.mjs', 'src/app/theme.test.ts']],
   [/^(\.github\/|scripts\/|package\.json$|wrangler\.jsonc$)/, ['scripts/upload.test.mjs', 'scripts/check.test.mjs', 'scripts/browser-touched.test.mjs', 'scripts/engine-offer.test.mjs', 'worker/claude/touched.test.ts']],
+  [/^\.github\/(workflows\/(check|deploy)\.yml$|actions\/)/, ['scripts/already-checked.test.mjs']],
+  [/^scripts\/browser\//, ['scripts/browser-selection.test.mjs']],
   [/^\.github\/workflows\/fuzz-nightly\.yml$/, ['scripts/test-issues.test.mjs']],
   [/^\.github\/workflows\/browser-round\.yml$/, ['scripts/browser-round.test.mjs']],
   [/^\.github\/workflows\/deploy\.yml$/, ['scripts/rounds.test.mjs']],

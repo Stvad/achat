@@ -29,6 +29,7 @@ Now the room shows the messages around that one, and loads more in both directio
 
 ## Limits
 
+- Going back through the results of a search beside the conversation leads to where that was before the first ([decision 13](0013-threads.md)), but not after reloading: then it opens as usual.
 - Only one older place at a time. After following a quote or a link from one to another, there's no way back to the first except by jumping again. A search or the list of reminders does lead back.
 - “↓ Back” goes by the one message that was at the top. If that was deleted meanwhile, it leads to the first unread message or the end, like ↓. Quotes followed before that, within the usual list, have no way back any more. If the usual list has started over after a long time without a connection, it shows the same messages as an older place.
 - Reactions that came long after a message can be missing on messages that scrolling adds.

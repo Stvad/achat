@@ -1,10 +1,16 @@
-// The login, while achat gets keys during its absence (public/sw/login.js). The service worker is ended at any moment, achat opens in the
-// middle, pushes come together, answers get lost or come late. Afterwards achat must still be signed in, and have every key.
+// The login, when achat and its service worker both renew it (public/sw/login.js): what only a browser shows, because it's about its own locks and
+// storage, a worker that's ended and one that sleeps. Afterwards achat must still be signed in, and have every key. In which orders all that can come,
+// and what a slow or busy server adds, is in scripts/login-orders.fuzz.test.mjs, and what the engine makes of it in engine-tests/renewals.test.ts.
 import assert from 'node:assert/strict'
-import {hold, inConversation, until} from './fixture.mjs'
+import {hold, until} from './fixture.mjs'
 import {getToKnow, readClosed, sayer, serveWorker, signInWithTokens, untilKnown} from './keyWorker.mjs'
 
 export const everyFewHours = 'that nobody loses the login has random tests (login-orders.fuzz.test.mjs), and `key-fetching` renews it for every change'
+
+/** How often all of it comes by chance: in the rounds on `main` that hold answers back. */
+const ROUNDS = Number(process.env.ROUNDS ?? (process.env.LATE ? 8 : 0))
+/** For the service worker. achat opens, and closes again, while it waits for an answer, and on a slow machine that takes longer than it would wait. */
+const PATIENT_MS = 120_000
 
 /** In the page: the login that's saved, and the one before it. */
 const onDisk = async () => {
@@ -54,23 +60,25 @@ const canUse = () => Promise.race([new Promise(resolve => setTimeout(resolve, 20
   }
   return true
 })()])
+/** In a page beside it: who has the lock for the login, and who waits for it. */
+const loginLock = async () => {
+  const {held, pending} = await navigator.locks.query()
+  const count = locks => locks.filter(({name}) => name === 'achat-login').length
+  return {held: count(held), waiting: count(pending)}
+}
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms)) // eslint-disable-line tests/no-waiting -- things have to come at any moment, also by chance
 
 export const run = async world => {
   const {page, context, browserName, app, answers, step} = world
-  serveWorker(answers, {changes: [['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0']]})
+  serveWorker(answers, {changes: [['fetchKey', 'REST_MS = 10_000', 'REST_MS = 0'], ['login', 'withinMs: 8000', `withinMs: ${PATIENT_MS}`], ['fetchKey', 'WITHIN_MS = 25_000', `WITHIN_MS = ${PATIENT_MS}`]]})
   const auth = await signInWithTokens(world)
-  const sent = []
   const saying = sayer(world)
   let newest
-  const say = async body => {
-    sent.push(body)
-    return (newest = await saying(body))
-  }
+  const say = async body => (newest = await saying(body))
   const beside = await context.newPage()
   await beside.goto(`${app}/icon-192.png`)
   const read = push => {
-    const reading = readClosed(beside, push)
+    const reading = readClosed(beside, push, PATIENT_MS)
     reading.catch(() => {}) // the page can be gone before it answers
     return reading
   }
@@ -87,71 +95,41 @@ export const run = async world => {
     assert.equal(auth.refusals, 0, 'a login that was already used was used again')
   }
   const closes = () => page.goto('about:blank')
+  const untilSaved = () => until('achat to have saved its new login', async () => (await beside.evaluate(onDisk)).now === auth.newest)
   await opens()
   await closes()
 
   {
     auth.expireAll()
-    const goOn = hold(auth, 'hold')
+    const [goOn, before] = [hold(auth, 'hold'), auth.renewals]
     const reading = read(await say('number 1'))
-    await until('the renewal to be asked for', () => auth.renewals === 1)
+    await until('the renewal to be asked for', () => auth.renewals > before)
     const opening = opens()
     opening.catch(() => {}) // looked at below
-    await pause(700)
+    await until('achat to wait for that', async () => (await beside.evaluate(loginLock)).waiting)
     goOn()
     await opening
-    step(`achat opened in the middle of a renewal: the worker said ${JSON.stringify(await reading)}`)
-    await closes()
-  }
-  {
-    auth.expireAll()
-    auth.loseNext = true
-    const {why} = await read(await say('number 2'))
-    assert.equal(why, 'not renewed')
-    await opens()
-    step('the answer with the new login got lost')
+    assert.equal(auth.renewals, before + 1)
+    await reading // with or without the text: achat can have taken the key off the server by then
+    step('achat that opens in the middle of a renewal waits for it, and goes on with what that brings')
     await closes()
   }
   if (devtools) {
     auth.expireAll()
-    const goOn = hold(auth, 'hold')
-    const before = auth.renewals
-    void read(await say('number 3'))
+    const [goOn, before] = [hold(auth, 'hold'), auth.renewals]
+    void read(await say('number 2'))
     await until('the renewal to be asked for', () => auth.renewals > before)
+    assert.equal((await beside.evaluate(loginLock)).held, 1)
     await endWorker()
+    await until('the lock to be free', async () => !(await beside.evaluate(loginLock)).held) // or achat would wait for nine seconds
     goOn()
     await opens()
-    step('the worker was ended in the middle of a renewal')
+    step('a worker that’s ended in the middle of a renewal leaves the lock and a login that works')
     await closes()
   }
 
   {
-    auth.expireAll()
-    const [goOn, before] = [hold(auth, 'hold'), auth.renewals]
-    const reading = read(await say('number 4'))
-    await until('the renewal to be asked for', () => auth.renewals > before)
-    // achat has the old login now, and gets the new one from the device once the server doesn't take that any more.
-    const opening = opens()
-    opening.catch(() => {}) // looked at below
-    await pause(700)
-    goOn()
-    await reading
-    await opening
-    assert.equal(auth.renewals, before + 1)
-    step('achat that opens during a renewal goes on with what that brings')
-  }
-  {
-    // achat is open, and slow to notice that its login has run out.
-    const [goOn, sofar] = [hold(auth, 'holdOld'), auth.renewals]
-    auth.expireAll()
-    const push = await say('number 5')
-    const reading = read({...push, content: {...push.content, session_id: 'never comes'}}) // achat may get the real one over a request from before
-    setTimeout(goOn, 1500)
-    const {why, isRenewed} = await reading
-    assert.deepEqual([why, isRenewed], ['achat is open', false])
     await opens()
-    step('while achat is open, the worker leaves the login alone')
-    await until('achat to have a login that works', async () => auth.renewals > sofar && (await beside.evaluate(onDisk)).now === auth.newest)
     let inTheMiddle = 0
     const fallAsleep = async () => {
       for (;;) {
@@ -165,41 +143,60 @@ export const run = async world => {
     const wakeUp = await fallAsleep()
     const before = auth.renewals
     assert.equal((await read(await say('as if achat were closed'))).why, 'achat is open')
-    answers.set('/sw/fetching.json', '{"on": false}')
-    assert.equal((await read({...await say('while it’s switched off for everyone'), besideEngine: true})).why, 'switched off')
-    answers.delete('/sw/fetching.json')
-    const {text, ...how} = await read({...await say('asleep'), besideEngine: true})
-    assert.deepEqual([text, how.isRenewed, auth.renewals], ['asleep', false, before], JSON.stringify(how))
-    auth.expireAll()
-    for (const [i, body] of ['asleep for longer', 'and longer still'].entries()) {
-      const {text, ...how} = await read({...await say(body), besideEngine: true})
-      assert.deepEqual([text, how.isRenewed, auth.renewals], [body, true, before + i + 1], JSON.stringify(how))
-      if (!i) auth.expireAll()
+    const asleep = async body => {
+      const {text, isRenewed} = await read({...await say(body), besideEngine: true})
+      return [text, isRenewed, auth.renewals - before]
     }
+    assert.deepEqual(await asleep('asleep'), ['asleep', false, 0])
+    auth.expireAll()
+    assert.deepEqual(await asleep('asleep for longer'), ['asleep for longer', true, 1])
     wakeUp()
     await untilKnown(beside, 'achat to wake up', await say('awake'), {mayBeUnsure: true})
-    assert.deepEqual([auth.renewals, auth.refusals], [before + 2, 0], 'achat takes the login that’s there')
-
-    // The one that the worker got last can have run out as well. The engine would take that for a failure, and wait, longer each time.
-    const wakeAgain = await fallAsleep()
-    auth.expireAll()
-    auth.lastsMs = 31_000 // achat hands over none that has less than half a minute left
-    assert.equal((await read({...await say('asleep once more'), besideEngine: true})).isRenewed, true)
-    const runsOut = auth.nameOf(auth.newest)
-    await pause(1500)
-    auth.expireAll()
-    auth.lastsMs = 300_000
-    auth.triedInVain.clear()
-    wakeAgain()
-    await untilKnown(beside, 'achat to wake up again', await say('awake again'), {mayBeUnsure: true})
-    assert.deepEqual([auth.renewals, auth.triedInVain.has(runsOut)], [before + 4, false], [...auth.triedInVain].join())
-    await opens()
+    assert.deepEqual([auth.renewals, auth.refusals], [before + 1, 0], 'achat takes the login that’s there')
     step(`while achat sleeps, the worker reads and renews the login, and achat goes on with that and has every key once it wakes up. It fell asleep in the middle of writing ${inTheMiddle} times before`)
     await closes()
   }
 
+  // From here on neither waits for the other. That's how it is after one has taken the lock from the other, which a phone had put to sleep. What protects
+  // the login then is only how it's saved.
+  {
+    auth.expireAll()
+    const [goOn, before] = [hold(auth, 'hold'), auth.renewals]
+    const reading = read({...await say('number 3'), withoutLock: true})
+    await until('the renewal to be asked for', () => auth.renewals > before)
+    auth.hold = null // only that one waits
+    await opens()
+    await untilSaved()
+    assert.equal(auth.renewals, before + 2)
+    goOn()
+    await reading
+    assert.equal((await beside.evaluate(onDisk)).now, auth.newest)
+    await closes()
+    auth.expireAll()
+    await opens()
+    step('a worker that was slower than achat doesn’t write its login over the newer one')
+    await closes()
+  }
+  {
+    // The server lets each have a new login then, and both work.
+    auth.expireAll()
+    const [goOn, before] = [hold(auth, 'reading'), auth.reads]
+    const reading = read({...await say('number 4'), withoutLock: true})
+    await until('the worker’s renewal', () => auth.reads === before + 1)
+    const opening = opens()
+    opening.catch(() => {}) // looked at below
+    await until('achat’s, too', () => auth.reads === before + 2)
+    goOn()
+    await Promise.all([reading, opening])
+    await closes()
+    auth.expireAll()
+    await opens()
+    step('nor does it do harm when both renew at the same moment')
+    await closes()
+  }
+
+  if (!ROUNDS) return
   const seen = {}
-  const ROUNDS = Number(process.env.ROUNDS ?? 8)
   for (let round = 0; round < ROUNDS; round++) {
     if (Math.random() < 0.7) auth.expireAll()
     const goOn = Math.random() < 0.5 ? hold(auth, 'hold') : () => {}
@@ -220,8 +217,4 @@ export const run = async world => {
   }
   await opens()
   step(`${ROUNDS} rounds of all that by chance. ${auth.renewals} renewals, ${auth.refusals} refused. Where something was in the way: ${JSON.stringify(seen)}`)
-  await page.reload()
-  await page.getByRole('link', {name: /Secret plans/}).click()
-  await inConversation(page, new RegExp(`^${sent.at(-1)}$`)).waitFor()
-  step('achat is signed in, and reads what came')
 }

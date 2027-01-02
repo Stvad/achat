@@ -9,11 +9,10 @@ export const everyFewHours = 'what a browser doesn’t deliver goes out at the n
 /** The usual one can't deliver in the background. */
 export const channel = 'chromium'
 
-export const run = async ({browserName, page, app, gate, bob, roomId, signIn, unlock, step}) => {
+export const run = async ({browserName, page, app, gate, bob, roomId, signIn, step}) => {
   await page.addInitScript(alwaysTakePictures)
   await page.goto(app)
   await signIn()
-  await unlock()
   await openRoom(page, /Secret plans/)
   const staging = page.getByRole('dialog', {name: 'Send files'})
   const bar = page.getByRole('progressbar', {name: 'Uploading'})

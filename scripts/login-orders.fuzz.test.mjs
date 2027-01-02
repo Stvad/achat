@@ -54,9 +54,11 @@ const loginServer = () => {
   const expireAll = () => access.forEach(one => { one.until = 0 })
   return {issue, renew, use, hasRunOut, expireAll}
 }
+/** An account that isn't in use comes first, and nobody may take its login. */
+const UNUSED = {account_id: 'w', store_id: 'r', session: {homeserver: 'https://hs.w', credentials: {client_id: 'b', user: {access_token: 'of another', refresh_token: 'of another'}}}}
 /** `more` is what the engine saves besides. */
-const stored = (tokens, more = 0) => new TextEncoder().encode(JSON.stringify({active_account_id: 'x', more, accounts: [{account_id: 'x', store_id: 's', session: {homeserver: 'https://hs.x', credentials: {client_id: 'c', user: tokens}}}]}))
-const tokensIn = bytes => JSON.parse(new TextDecoder().decode(bytes)).accounts[0].session.credentials.user
+const stored = (tokens, more = 0) => new TextEncoder().encode(JSON.stringify({active_account_id: 'x', more, accounts: [UNUSED, {account_id: 'x', store_id: 's', session: {homeserver: 'https://hs.x', credentials: {client_id: 'c', user: tokens}}}]}))
+const tokensIn = bytes => JSON.parse(new TextDecoder().decode(bytes)).accounts.at(-1).session.credentials.user
 
 /** `storageMs`, `thereMs` and `backMs` say how long the next one takes, for `achat` or the `worker`. `fails` whether the storage does. `busy`
  *  what the login server says instead of an answer, as `[status, text]`. With `isApart` the service worker and achat don't see each other's locks,
@@ -513,6 +515,16 @@ describe('beside an achat that sleeps', () => {
       achat.sleep()
       await pass(600_000)
     }
+  })
+
+  it('the service worker’s renewal is about to run out when achat wakes up: the engine would take that for a failure, so it gets a newer one', async () => {
+    const {achat, wakeWorker, renewals, dead} = await asleep()
+    wakeWorker()
+    await pass(290_000) // it lasts 300 seconds
+    const sofar = renewals.length
+    achat.wake()
+    await pass(5000)
+    expect([achat.state, renewals.length - sofar, dead]).toEqual(['works', 1, []])
   })
 
   it('also if the clock was ahead when that was renewed, and has been set right since', async () => {

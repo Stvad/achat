@@ -2,7 +2,7 @@
 import {expect, it, vi} from 'vitest'
 import {people, soon} from './achat.ts'
 import {accountData} from './shared.ts'
-import {DATABASES} from './storage.ts'
+import {withholdAccountDataKey} from './storage.ts'
 
 const TYPE = 'dev.achat.reminders'
 const SEALED = {encrypted: {iv: expect.any(String), ciphertext: expect.any(String), mac: expect.any(String)}}
@@ -29,7 +29,7 @@ it('is written only sealed, so not before the recovery key is there, and one tha
   expect(await read()).toEqual({state: 'sealed', content, can_seal: true})
 })
 
-it('says what’s missing when the engine can’t get at its key, and the next try saves it', async () => {
+it('asks to try again when the engine can’t get at its key, and the next try saves it', async () => {
   const {alice, bob, roomId: room, open, phone} = await people()
   const achat = await open()
   await Promise.all([achat.untilItHas(room), achat.untilBobKnowsIt(), achat.unlock()])
@@ -39,13 +39,8 @@ it('says what’s missing when the engine can’t get at its key, and the next t
   const {reminders} = achat.chat
   await soon(() => expect(reminders.list()).toEqual([]))
 
-  let [isAsked, writes, missed] = [false, 0, 0]
-  const {get} = DATABASES.IDBObjectStore!.prototype as IDBObjectStore
-  const reading = vi.spyOn(DATABASES.IDBObjectStore!.prototype as IDBObjectStore, 'get').mockImplementation(function (this: IDBObjectStore, key) {
-    if (!isAsked || this.name !== 'custom') return get.call(this, key)
-    missed++
-    throw new DOMException('No', 'UnknownError')
-  })
+  let [isAsked, writes] = [false, 0]
+  const key = withholdAccountDataKey(() => isAsked)
   phone.network.between = async (request, send) => {
     if (!request.url.endsWith(TYPE)) return send(request)
     if (request.method === 'PUT') writes++
@@ -55,11 +50,11 @@ it('says what’s missing when the engine can’t get at its key, and the next t
   }
   const saving = vi.spyOn(achat.engine.rpc.account, 'setSealedData')
   const at = Date.now() + 3_600_000
-  await expect(reminders.set(message()!, at)).rejects.toThrow('Enter your recovery key first')
+  await expect(reminders.set(message()!, at)).rejects.toThrow('couldn’t be read just now')
   expect(saving, 'or achat has refused, and not the engine').toHaveBeenCalledOnce()
-  expect([writes, missed > 0, reminders.list(), await accountData(alice, TYPE)]).toEqual([0, true, [], null])
+  expect([writes, key.missed() > 0, reminders.list(), await accountData(alice, TYPE)]).toEqual([0, true, [], null])
 
-  reading.mockRestore()
+  key.end()
   await reminders.set(message()!, at)
   expect(reminders.list()).toMatchObject([{at, eventId}])
   expect(await accountData(alice, TYPE)).toEqual(SEALED)

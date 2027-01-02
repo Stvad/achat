@@ -159,7 +159,7 @@ export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, 
       sent.catch(() => {}) // or the browser would complain, too
       return sent
     }
-    tell('It tried to send or change something by itself. That works only when you tap or press something.')
+    tell('It tried to send or change something by itself. Extensions may do that only when you tap or press something.')
     throw new ExtensionError('An extension can send or change something only in what an action or an event such as onClick runs, or before the promise that returns is done, and within a minute. Not in onSubmit, onChange or onInput, which code can cause, too.')
   }
   const here = (chat: ChatApi) => (onlyIn === null ? chat : typeof onlyIn === 'string' ? onlyRoom(chat, onlyIn) : onlyRooms(chat, onlyIn))
@@ -181,7 +181,7 @@ export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, 
     return saying(call)
   }
   const checkRooms = (given: readonly unknown[]) => {
-    if (onlyIn !== null && !roomsIn(given).every(id => (typeof onlyIn === 'string' ? id === onlyIn : onlyIn.includes(id)))) saying(() => { throw new Refusal('This extension can’t reach another conversation.') })
+    if (onlyIn !== null && !roomsIn(given).every(id => (typeof onlyIn === 'string' ? id === onlyIn : onlyIn.includes(id)))) saying(() => { throw new Refusal('This extension can’t reach another chat.') })
   }
   const byTap = (only: ChatApi | RoomChat): ChatApi | RoomChat => {
     const known = limitedChats.get(only) as RoomChat | undefined
@@ -249,7 +249,7 @@ export const createGuard = ({onlyIn, isOn = () => true, answersAs = () => null, 
       } catch (error) {
         if (error instanceof SaidAlready) throw error
         console.warn('An extension couldn’t do that', error)
-        throw new SaidAlready(`That comes from an extension, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
+        throw new SaidAlready(`An extension tried this, and it didn’t work. It says: “${reasonOf(error)}”`, {cause: error})
       } finally {
         endTap()
       }

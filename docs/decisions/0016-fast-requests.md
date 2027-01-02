@@ -72,7 +72,7 @@ The review stays: it found a real fault in this very change.
 GitHub gives this account twenty machines at a time, and a check took seven. On the evening of 2026-12-26, about 13 sessions pushed at once: a check took 10 minutes instead of 3, and a deploy 12 instead of 4.
 
 - **A draft gets no browser tests** (`draft.yml`), because those took 37% of all machine time, mostly for commits that the next push replaced. All checks run once it's ready. That costs a request whose review finds nothing up to three minutes, and nothing if the review leads to a new commit.
-- **Pull requests take turns**, so that some machines are always free for deploys and for what's checked before it goes to `main`. GitHub has no priorities. But it has groups in which one job runs and the others wait in order (`queue: max`). [Below](#six-times-as-many-browser-tests) is how many machines that makes. Where there are two groups, runs with an odd number take one and those with an even one the other. It doesn't go by the number of the pull request: then nine odd ones once waited while the machines for even ones had nothing to do. A job that waits for its turn is shown as pending on the pull request, not as queued or failed.
+- **Pull requests take turns**, so that some machines are always free for deploys and for what's checked before it goes to `main`. GitHub has no priorities. But it has groups in which one job runs and the others wait in order (`queue: max`). [Below](#six-times-as-many-browser-tests) is how many machines that makes. Until 2027-01-01 there were two groups for some of them, and runs with an odd number took one and those with an even one the other. It didn't go by the number of the pull request: then nine odd ones once waited while the machines for even ones had nothing to do. A job that waits for its turn is shown as pending on the pull request, not as queued or failed.
 - **An urgent fix goes first** with `gh workflow run check.yml --ref <its branch>`: what's started by hand never waits for a turn, and `pnpm merge` goes by it.
 - **Pull requests that only change documents** get no rule of their own. They took 5%.
 - **No merge of `main` without a reason** once a pull request is ready. Between 23:34 and 03:30 UTC that night, 17 checks were for a commit that did nothing but merge `main`, without a conflict: 274 of 2140 machine minutes. Nothing goes live unchecked without them: everything is checked together with the newest `main` before that.
@@ -86,7 +86,7 @@ By 2026-12-31 there were 133 browser scenarios instead of 23, still on three mac
 
 - **Parts that take equally long.** They went by name, and the slowest took one and a half times as long as the fastest. Now each scenario's time in earlier runs decides (`scripts/browser/times.json`, written by `node scripts/browser-times.mjs <run>...`). One without a time counts as the longest. Old times only make the parts less even: nothing is left out.
 - **Five parts for each browser instead of three, and the browser tests of one pull request at a time instead of two.** Each check is done sooner. But when many wait in a row, those at the end wait longer than before: the sixth is done after 29 minutes instead of 23.
-- **What needs no browser is spread over three machines** (`PARTS` in `scripts/check.mjs`), so that they take about equally long. First the unit tests, which took over 200 seconds beside all the rest, got two of their own. Then the engine tests became the longest, up to 243 seconds, and now run in two halves, each beside something else. This job, `fast`, still has two turns, because drafts need nothing else.
+- **What needs no browser was spread over three machines** ([now six](#what-needs-no-browser-on-six-machines), `PARTS` in `scripts/check.mjs`), so that they take about equally long. First the unit tests, which took over 200 seconds beside all the rest, got two of their own. Then the engine tests became the longest, up to 243 seconds, and then ran in two halves, each beside something else. This job, `fast`, still had two turns, because drafts need nothing else.
 - **Marking a pull request as ready ends its run as a draft.** Most sessions push and mark it right after, and then the check waited behind that run, which did the same tests. It cost more than a minute in the first check with all of this.
 
 So pull requests take sixteen machines at most, and one check takes thirteen. A deploy or a check before a merge never waits for a turn, but on a busy day some of its jobs wait for a machine. That's why merges get hardly any faster.
@@ -197,7 +197,7 @@ So now a file counts only if at most five scenarios have to do with it. Each tha
 - **Two of those eight were faults of achat that came with the change:** the text that somebody was reading jumped by 61 pixels (`sync-trouble`, #659), and what lies under a line could be tapped (`reading`). In `search` the test had to follow a change that was meant. `change-this` and `message-bar` look like known chance. `thread-news`, `opening` and one of `key-fetching-old` aren't explained. None was about lost messages, keys or a login. That's from the logs and the repairs; no failure was repeated.
 - **Left out of the 47:** 22 failures of scenarios that are gone, and failures in runs that passed when repeated. And the record is today's, for changes that are up to a week old.
 - **Of the 36 pairs of a file and the scenario that would notice harm** that the 34 above are from, it keeps 14. For the others, what does harm rests on the fast tests that each scenario names, until the round.
-- **The login is an exception.** Four files keep it, and a fault there can sign somebody out. Up to 73 scenarios are linked to them, so they'd have started none. They start the four that are about it, `key-fetching-…`. That's 6 of 160 merges.
+- **The login is an exception.** Four files keep it, and a fault there can sign somebody out. Up to 73 scenarios are linked to them, so they'd have started none. They start those that are about it and can wait, `key-fetching-…`: four then, and only `key-fetching-login` since #1134. That's 6 of 160 merges.
 
 Adding up would have run five of the eight, for half as much time again, and then nobody can tell by looking at a change what it starts. Fewer runs also mean fewer failures that come once and never again on their branch: of 153, the rule before would have run 134, and this one 59.
 
@@ -217,6 +217,39 @@ Adding up would have run five of the eight, for half as much time again, and the
 Tried on GitHub on 2027-01-01: with only those that always run, the four machines took 70 to 130 seconds. With everything, ten took 157 to 204, and four would have taken 355 to 400. The small job took 7 and 9 seconds, and the first browser machine began 16 seconds after the check did.
 
 In those 15 checks the slowest job without a browser took 212 to 310 seconds, so mostly that's what a check waits for now. A pull request takes seven machines instead of 13, and all of them together ten, or sixteen when one runs everything.
+
+**Where it stands since #1137.** Most of it came from the narrower rule. After that, many browser tests became fast ones and most of the others were rebuilt (from #1080 to #1137), which shortened what always runs, and above all a run of everything. Each column goes through the 160 merges before it:
+
+| | Evening of 2026-12-31 | With the narrower rule | 2027-01-01, after #1137 |
+|---|---|---|---|
+| All scenarios | 88, 4881 s | 89, 4914 s | 50, 1960 s |
+| What a change needs, on average | 3488 s | 783 s | 590 s |
+| Machines for a check | 13 | 7, or up to 13 | 7 |
+
+What GitHub measured in checks before a merge, those that passed at the first try: 5 from that evening, and 19 from the narrower rule until #1137, so while the tests were being rebuilt.
+
+| | Evening of 2026-12-31 | From the narrower rule to #1137 |
+|---|---|---|
+| Machine-minutes, on average | 42 | 18 |
+| The browsers are done after, median | 260 s | 138 s |
+| The check is done after, median | 300 s | 273 s |
+
+So the machines are free much sooner, but a check is hardly done sooner: it waits for the tests without a browser now. The seconds of the scenarios are from one run. A single one may take half as long again in the next. All that stayed the same took 2 % longer together than in the run before.
+
+### What needs no browser, on six machines
+
+So since 2027-01-01 the job `fast` has six machines instead of three (the owner agreed to it on that day): a third of the engine tests each on three of them, with nothing beside them, because they keep all four processors busy, and a third of the unit tests each on the others, beside the smaller checks.
+
+| | Three machines, 14 runs on that day | Six, 4 runs |
+|---|---|---|
+| The slowest of them, median | 269 s (219 to 401) | 137 s (126 to 142) |
+| Machine-minutes for these tests, median | 10.5 | 11.4 |
+
+A whole check took 2.6 minutes when it didn't have to wait for a machine, and 3.6 when it did.
+
+**Pull requests now take turns one at a time here as well.** With two at a time they'd take up to 22 of the twenty machines. So it's still sixteen at most, and mostly ten, all of them now for a single pull request. The first of two that come at once is done in half the time, and the second about when it was before. That's reckoned from the times above, not tried on a busy day. A deploy or a check before a merge also takes ten machines instead of seven, so two of them and a pull request no longer fit side by side.
+
+More machines would bring little: about 25 seconds of each are for setting up, and the browser tests take almost as long.
 
 ## What Codex finds
 

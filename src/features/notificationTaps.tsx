@@ -46,7 +46,7 @@ const saidBy = ({visible, heard, drawn, elsewhere, there, mayBeOld}: Page) => {
   if (drawn === undefined) return `${page} answered after ${heard} ms and drew nothing`
   return [
     `${page} answered after ${heard} ms and had drawn after ${drawn} ms`,
-    elsewhere !== undefined && 'at first in another chat', there !== undefined && `in the right chat after ${there} ms`,
+    elsewhere !== undefined && 'at first elsewhere', there !== undefined && `in the right chat after ${there} ms`,
   ].filter(Boolean).join(', ')
 }
 const detailsOf = ({windows, looked, tried, pages = []}: NotedTap): string => [

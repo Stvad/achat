@@ -8,6 +8,7 @@ import {useRoomNames} from '../roomNames'
 import {Changes} from './Changes'
 import {inTime, SOON_MS} from './inTime'
 import {Code, Theirs} from './Shown'
+import * as texts from './texts'
 import {useCodes} from './useCodes'
 
 type Own = ReturnType<typeof useExtensions>['own']
@@ -26,16 +27,17 @@ const People = ({all}: {all: readonly Pick<RoomPerson, 'id' | 'name'>[]}) => (
   <ul className="people-told">{all.map(({id, name}) => <li key={id}><Theirs text={name} /> <small className="quiet"><Theirs text={id} /></small></li>)}</ul>
 )
 
-/** Who else may change what the conversation has, and which of them the person has verified. Null if that can't be found out. */
-const useWhoMay = (roomId: string): {verified: readonly RoomPerson[]; others: readonly RoomPerson[]} | null | undefined => {
+/** Who may change what the conversation has: whether the person may, and which of the others they've verified. Null if that can't be found out. */
+const useWhoMay = (roomId: string): {isMine: boolean; verified: readonly RoomPerson[]; others: readonly RoomPerson[]} | null | undefined => {
   const chat = useWholeChat()
   const [found, setFound] = useState<ReturnType<typeof useWhoMay>>()
   useEffect(() => {
     let left = false
     const look = async () => {
-      const may = (await chat.roomExtensions.whoMayChange(roomId)).filter(({me}) => !me)
+      const all = await chat.roomExtensions.whoMayChange(roomId)
+      const may = all.filter(({me}) => !me)
       const trust = await Promise.all(may.map(({id}) => inTime(chat.identities.look(id), SOON_MS).then(identity => identity.trust, () => null)))
-      return {verified: may.filter((_, i) => trust[i] === 'verified'), others: may.filter((_, i) => trust[i] !== 'verified')}
+      return {isMine: all.length > may.length, verified: may.filter((_, i) => trust[i] === 'verified'), others: may.filter((_, i) => trust[i] !== 'verified')}
     }
     inTime(look(), 2 * SOON_MS).then(who => left || setFound(who), error => {
       console.warn('Who may change the extensions of a conversation isn’t known', error)
@@ -56,27 +58,27 @@ const Question = ({roomId, extension, offered: {name, source, version}, onDone}:
     await own.ofRooms.taking.allow(roomId, extension, {source, version, people: who!.verified.map(({id}) => id)})
     onDone()
   })
-  if (who === undefined) return <p className="quiet">Loading…</p> // or the buttons would move under a finger
+  if (who === undefined) return <p className="quiet">{texts.loading}</p> // or the buttons would move under a finger
   const known = own.ofRooms.taking.version(roomId, extension)
   const isPossible = known === version && who !== null && who.verified.length > 0
   return (
-    <div className="asked" role="group" aria-label="Take new versions without asking?">
-      <h3>Take new versions of “<Theirs text={name} />” in “<Theirs text={room} />” without asking?</h3>
+    <div className="asked" role="group" aria-label={texts.askWithoutAsking}>
+      <h3><Theirs text={texts.askWithoutAskingIn(name, room)} /></h3>
       {isPossible ? <>
-        <p><b>New code then runs before you’ve seen it,</b> on all of your devices, whenever achat is open and you’ve opened this conversation since it started. It can do everything that you can do in achat: read all of your chats and what you type, pass it on, and write as you. Going back to an older version doesn’t undo what it did.</p>
-        <p>That goes for new versions by:</p>
+        <p><b>{texts.runsBeforeSeen}</b> {texts.runsBeforeSeenMeans}</p>
+        <p>{texts.forVersionsBy}</p>
         <People all={who.verified} />
-        <p>They may change what this conversation has, and you’ve verified them. Whoever gets into one of their accounts can do the same, and so can any extension that one of them runs. If they take new versions without asking, too, it can go from one to the next.</p>
-        {who.others.length > 0 && <><p>Versions by these people go on asking, because you haven’t verified them:</p><People all={who.others} /></>}
-        <p className="quiet">Versions by anybody else go on asking, also by people who may change this only later. achat tells you afterwards what came and what changed, unless that code hides it. Turning this extension off ends it.</p>
-      </> : known !== version ? <p>{known ? 'The server gives another version for this now than when you turned it on. So achat can’t tell which one it is, and new versions have to ask.' : 'Turn this extension off and on again first. Then achat knows for sure which version you have.'}</p>
-        : who === null ? <p>achat couldn’t find out who may change what this conversation has. Try again later.</p>
-        : who.others.length ? <><p>That works only for people whom you’ve verified. You haven’t verified those who may change what this conversation has:</p><People all={who.others} /></>
-          : <p>Nobody but you may change what this conversation has.</p>}
+        <p>{texts.theirAccounts}</p>
+        {who.others.length > 0 && <><p>{texts.stillAskedAbout}</p><People all={who.others} /></>}
+        <p className="quiet">{texts.stillAskedAboutOthers}</p>
+      </> : known !== version ? <p>{known ? texts.serverCallsItOther : texts.turnOffAndOn}</p>
+        : who === null ? <p>{texts.unknownWhoMay}</p>
+        : who.others.length ? <><p>{texts.onlyVerified}</p><People all={who.others} /></>
+          : <p>{who.isMine ? texts.onlyYouMay : texts.nobodyMay}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        <button className="secondary" onClick={onDone}>{isPossible ? 'Not now' : 'Close'}</button>
-        {isPossible && <button className="primary" disabled={busy} onClick={() => void allow()}>Take them</button>}
+        <button className="secondary" onClick={onDone}>{isPossible ? texts.alwaysAsk : texts.close}</button>
+        {isPossible && <button className="primary" disabled={busy} onClick={() => void allow()}>{texts.allow}</button>}
       </div>
     </div>
   )
@@ -100,17 +102,24 @@ export const Taking = ({offered, ...about}: About & {offered: Offered | null}) =
   }, [chat, roomId, isTaking])
   if (!ids && !offered) return null
   if (isAsking && offered) return <Settled><Question {...about} offered={offered} onDone={() => setAsking(false)} /></Settled>
-  if (!ids) return <div className="choices"><button className="chip" onClick={() => setAsking(true)}>Take new versions without asking…</button></div>
+  if (!ids) return <div className="choices"><button className="chip" onClick={() => setAsking(true)}>{texts.updateWithoutAsking}</button></div>
   return (
     <div className="taking">
       <div className="where">
-        <span>New versions come without asking, if they’re by:</span>
-        <button className="chip" onClick={() => void attempt(async () => own.ofRooms.taking.stop(roomId, extension))}>Ask again</button>
+        <span>{texts.withoutAskingIfBy}</span>
+        <button className="chip" onClick={() => void attempt(async () => own.ofRooms.taking.stop(roomId, extension))}>{texts.alwaysAskFirst}</button>
       </div>
-      <People all={ids.map(id => ({id, name: names.find(each => each.id === id)?.name ?? 'Somebody who isn’t here now'}))} />
+      <People all={ids.map(id => ({id, name: names.find(each => each.id === id)?.name ?? texts.notInChatNow}))} />
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )
+}
+
+/** Why one that needn't have asked does so now. */
+export const AsksNow = ({roomId, id, name}: {roomId: string; id: string; name: string}) => {
+  const {own} = useExtensions()
+  const {nameOf} = useRoomNames()
+  return own.ofRooms.taking.hasEnded(roomId, {id}) && <p><Theirs text={texts.asksNow(name, nameOf(roomId))} /></p>
 }
 
 type News = ReturnType<Own['ofRooms']['taking']['news']>[number]
@@ -121,7 +130,7 @@ const Between = ({roomId, id, version}: {roomId: string; id: string; version: Ca
   const {busy, error, attempt} = useAttempt()
   return (
     <>
-      <button className="chip" disabled={busy} onClick={() => (source === null ? void attempt(async () => setSource(await own.ofRooms.taking.codeOf(roomId, {id}, version))) : setSource(null))}>{source === null ? 'Show its code' : 'Hide its code'}</button>
+      <button className="chip" disabled={busy} onClick={() => (source === null ? void attempt(async () => setSource(await own.ofRooms.taking.codeOf(roomId, {id}, version))) : setSource(null))}>{source === null ? texts.showCode : texts.hideCode}</button>
       {error && <p className="error" role="alert">{error}</p>}
       {source !== null && <Code source={source} />}
     </>
@@ -133,25 +142,26 @@ const Came = ({news: {roomId, id, came, known, wasOff, hash, isUntold, isOn, isW
   const {nameOf} = useRoomNames()
   const codes = useCodes([...new Set([...(known ? [known] : []), hash])])
   const {busy, error, attempt} = useAttempt()
-  if (!codes) return <p className="quiet">Loading…</p>
+  if (!codes) return <p className="quiet">{texts.loading}</p>
   const [before, now] = [known && codes.get(known), codes.get(hash)]
   const {name} = readClaims(now ?? before ?? '')
+  const which = name ? `“${name}”` : texts.anExtension
   const isOther = isUntold && known !== hash
+  const isOffThen = wasOff && !isOwn // their own isn't touched
   return (
-    <section className="asked" aria-label="New versions came">
-      <p><b>{came.length === 1 ? 'A new version' : `${came.length} new versions`} of {name ? <>“<Theirs text={name} />”</> : 'an extension'}{isElsewhere && <> of “<Theirs text={nameOf(roomId)} />”</>} came without asking, as you had chosen.</b>{isWaiting && ' The last one doesn’t run on this device yet, because you’ve said since then that they have to ask.'}</p>
+    <section className="asked" aria-label={texts.updatedWithoutAsking}>
+      <p><b><Theirs text={texts.gotVersions(isElsewhere ? texts.oneIn(which, nameOf(roomId)) : which, came.length)} /></b>{isWaiting && ` ${texts.lastNotRunning}`}</p>
       <ol className="people-told">{came.map((version, i) => (
-        <li key={version.version}>By <Theirs text={version.name} /> <small className="quiet"><Theirs text={version.by} /></small>{(i < came.length - 1 || !isUntold) && <Between roomId={roomId} id={id} version={version} />}</li>
+        <li key={version.version}><Theirs text={texts.byWhom(version.name)} /> <small className="quiet"><Theirs text={version.by} /></small>{(i < came.length - 1 || !isUntold) && <Between roomId={roomId} id={id} version={version} />}</li>
       ))}</ol>
-      {!isUntold ? <p>That isn’t the version that you have now.</p> : !before || !now ? <p>achat can’t show what changed, because {before ? 'the new code' : 'the version that you know'} isn’t on this device.</p>
-        : known === hash ? <p>The code is the same again as in the version that you know.</p> : <Changes before={before} now={now} since="the last version that you know" otherwise={<Code source={now} />} />}
-      {before && isOn && isOther && <p className="quiet">{isOwn ? 'You have the version before as your own, too, and it works here as well. If you go back, only that one does.'
-        : 'If you go back, the version before becomes one of your own, only for this conversation. The one here is off for you then, and nothing new comes.'}</p>}
-      {isUntold && isOn && !isWaiting && answers.isPossible(ofRooms.idOf(roomId, {id})) && !answers.rooms(ofRooms.idOf(roomId, {id})).length && <p>It can’t answer messages by itself until you allow that for this version.</p>}
+      {!isUntold ? <p>{texts.differentNow}</p> : isWaiting && !now ? null : !before || !now ? <p>{before ? texts.cannotShowWithoutNew : texts.cannotShowWithoutOld}</p>
+        : known === hash ? <p>{texts.sameAgain}</p> : <Changes before={before} now={now} since={texts.versionLastLookedAt} otherwise={<Code source={now} />} />}
+      {before && isOn && isOther && <p className="quiet">{`${isOffThen ? texts.ifBackOff : isElsewhere ? texts.ifBackThere : texts.ifBack} ${texts.nextOnesAsk}`}</p>}
+      {isUntold && isOn && !isWaiting && answers.isPossible(ofRooms.idOf(roomId, {id})) && !answers.rooms(ofRooms.idOf(roomId, {id})).length && <p>{texts.allowRepliesForThis}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="answers">
-        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>Back to the one before{wasOff && ', which was off'}</button> : <span />}
-        {!isWaiting && (now || !isUntold || !isOn) && <button className="primary" disabled={busy} onClick={() => void attempt(async () => taking.told(roomId, {id}, came))}>All right</button>}
+        {before && isOn && isOther ? <button className="secondary" disabled={busy} onClick={() => void attempt(() => taking.goBack(roomId, {id}, came))}>{texts.goBackTo(texts.versionBefore)}{isOffThen && ` ${texts.ifOff}`}</button> : <span />}
+        {!isWaiting && (now || !isUntold || !isOn) && <button className="primary" disabled={busy} onClick={() => void attempt(async () => taking.told(roomId, {id}, came))}>{texts.ok}</button>}
       </div>
     </section>
   )

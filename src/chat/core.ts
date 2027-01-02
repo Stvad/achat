@@ -3,6 +3,8 @@ import type {RoomListItemView, TimelineItemView} from '@/engine/generated/protoc
 import type {Message} from './api'
 import {tellApart} from './lookalike'
 
+export type StateChange = Extract<TimelineItemView['content'], {kind: 'state_event'}> & Pick<TimelineItemView, 'event_id'>
+
 /** What the parts of the chat API, one file each, get from `createEngineChat`. */
 export interface ChatCore {
   engine: Engine
@@ -19,6 +21,9 @@ export interface ChatCore {
   /** Tells of a room where more happened than one sync brings: its open conversation starts over, and state
    *  that changed meanwhile was left out. */
   onGap(act: (roomId: string) => void): void
+  /** Tells of changes of a room's state in its open conversation. `isNewest` unless they came from between, or because older ones were loaded.
+   *  Before going by one, ask `isOfState`. */
+  onState(act: (roomId: string, changes: readonly StateChange[], isNewest: boolean) => void): void
   /** Runs when the chat ends. */
   onDispose(act: () => void): void
 }

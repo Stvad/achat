@@ -1,5 +1,6 @@
 import {useAction, usePlaceOf} from '@/app/actions'
-import {useEffect, useId, useState, type ReactNode} from 'react'
+import {useEffect, useId, useState, type ComponentProps, type ReactNode} from 'react'
+import {useStay} from '@/app/attendance'
 import {useChat, useChatData} from '@/app/context'
 import {panelHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
@@ -70,6 +71,15 @@ const Coming = ({isNotYet}: {isNotYet: boolean}) => (
   </span>
 )
 
+const PlayingVideo = ({onPlay, ...props}: Omit<ComponentProps<'video'>, 'onPlay'> & {onPlay: () => void}) => {
+  const [isOn, setIsOn] = useState(false)
+  useStay(isOn)
+  return <video className="frame sized" {...props} controls autoPlay playsInline onPause={() => setIsOn(false)} onPlay={() => {
+    setIsOn(true)
+    onPlay()
+  }} />
+}
+
 export const Video = ({message}: {message: Message}) => {
   const chat = useChat()
   const player = usePlayer()
@@ -85,7 +95,7 @@ export const Video = ({message}: {message: Message}) => {
     return <><p className="quiet">{error ?? 'This video can’t be played here.'}</p><SaveFile message={message} /></>
   }
   const style = {width: size.width, aspectRatio: `${size.width} / ${size.height}`}
-  if (url) return <video className="frame sized" src={url} style={style} controls autoPlay playsInline onPlay={player.pause} onError={() => setBroken(true)} />
+  if (url) return <PlayingVideo src={url} style={style} onPlay={player.pause} onError={() => setBroken(true)} />
   const play = {'aria-label': `Play ${message.body}`, disabled: wanted, onClick: () => {
     setIsNotYet(false)
     setWanted(true)

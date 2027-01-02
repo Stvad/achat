@@ -5,6 +5,7 @@ import type {Extensions} from '@/app/context'
 import {createHash} from 'node:crypto'
 import {readClaims} from '../../../shared/extension'
 import {lookIn, offer} from './offering'
+import * as texts from './texts'
 
 const ROOM = {id: '!a:x', name: 'Lunch'}
 const code = (name: string, more = '') => `/** @name ${name} */${more}`
@@ -13,7 +14,7 @@ const setUp = (sources: Record<string, string | null>, {change = true, mine = fa
   const put = vi.fn(async (_: string, __: unknown, id = 'new') => ({id, eventId: '$sent', addedBy: '@me:x'}))
   const found = (id: string) => {
     const source = sources[id]
-    if (source === null) throw new Error('Its code can’t be read.')
+    if (source === null) throw new Error('achat can’t read its code.')
     return {source, name: readClaims(source).name, hash: createHash('sha256').update(source).digest('hex'), size: source.length, writtenBy: 'Bob', writer: {id: '@bob:x', mine}}
   }
   const load = vi.fn(async (_: string, {id}: RoomExtension) => found(id))
@@ -34,26 +35,33 @@ const makeMine = () => {
   return {turnOn, extensions: {own: {ofRooms: {turnOn}}} as unknown as Pick<Extensions, 'own'>}
 }
 const isLost = vi.fn(async () => false)
-const MINE = {id: 'mine', hash: 'hash'}
 
 it('finds the one with its name, and whose that is', async () => {
   expect(await setUp({x: code('Other'), y: code('Links')}).look(code('Links', 'better'))).toMatchObject({before: {id: 'y', by: 'Bob'}, unread: 0})
   expect(await setUp({y: code('Links')}, {mine: true}).look(code('Links', 'better'))).toMatchObject({before: {id: 'y', by: null}})
-  expect(await setUp({x: code('Other')}).look(code('Links'))).toMatchObject({before: null, isAnother: false, unread: 0})
+  expect(await setUp({x: code('Other')}).look(code('Links'))).toMatchObject({before: null, several: [], unread: 0})
+})
+
+it('finds it in whichever capitals', async () => {
+  expect(await setUp({y: code('LINKS')}).look(code('Links', 'better'))).toMatchObject({before: {id: 'y', by: 'Bob'}})
 })
 
 it('doesn’t choose between several with its name, and says how many it couldn’t read', async () => {
-  expect(await setUp({x: code('Links', '1'), y: code('Links', '2'), z: null}).look(code('Links', '3'))).toMatchObject({before: null, isAnother: true, unread: 1})
+  const {look, chat, put} = setUp({x: code('Links', '1'), y: code('Links', '2'), z: null})
+  const there = await look(code('Links', '3'))
+  expect(there).toMatchObject({before: null, several: [{id: 'x', by: 'Bob'}, {id: 'y', by: 'Bob'}], unread: 1})
+  await expect(offer(chat, makeMine().extensions, ROOM, {name: 'Links', source: code('Links', '3')}, there)).rejects.toThrow(texts.chooseFirst)
+  expect(put).not.toHaveBeenCalled()
 })
 
 it('takes the one that’s there if it’s exactly this one, also for somebody who may not change what the conversation has', async () => {
   const {put, chat, look} = setUp({x: `${code('Links')}\n`}, {change: false})
   const there = await look(code('Links'))
-  expect(there).toMatchObject({same: {source: `${code('Links')}\n`}, before: null, isAnother: false})
+  expect(there).toMatchObject({same: {source: `${code('Links')}\n`}, before: null, several: []})
   const {extensions, turnOn} = makeMine()
-  await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links'), insteadOf: MINE}, there)
+  await offer(chat, extensions, ROOM, {name: 'Links', source: code('Links')}, there)
   expect(put).not.toHaveBeenCalled()
-  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, {insteadOf: MINE, from: undefined, version: undefined, isNext: false})
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, there.all[0], `${code('Links')}\n`, {from: undefined, version: undefined, isNext: false})
 })
 
 it('sends it anew if the server has lost the file of the one that’s there', async () => {
@@ -64,11 +72,11 @@ it('sends it anew if the server has lost the file of the one that’s there', as
 })
 
 it('says why if they may not, or if nobody answers', async () => {
-  await expect(setUp({}, {change: false}).look(code('Links'))).rejects.toThrow('You may not change which extensions “Lunch” has.')
+  await expect(setUp({}, {change: false}).look(code('Links'))).rejects.toThrow(texts.mayNotChange('Lunch'))
   vi.useFakeTimers()
   const {chat, look} = setUp({})
   vi.mocked(chat.roomExtensions.current).mockReturnValue(new Promise(() => {}))
-  const late = expect(look(code('Links'))).rejects.toThrow('The server didn’t answer in time.')
+  const late = expect(look(code('Links'))).rejects.toThrow(texts.noAnswerInTime)
   await vi.runAllTimersAsync()
   await late
   vi.useRealTimers()
@@ -77,14 +85,14 @@ it('says why if they may not, or if nobody answers', async () => {
 it('puts it in the place of that one, unless the conversation has something else by now', async () => {
   const {put, chat, sources, look} = setUp({y: code('Links')})
   const code2 = {name: 'Links', source: code('Links', 'better')}
-  const offered = {...code2, insteadOf: MINE}
+  const offered = code2
   const {extensions, turnOn} = makeMine()
   const there = await look(offered.source)
   await offer(chat, extensions, ROOM, offered, there)
   expect(put).toHaveBeenCalledExactlyOnceWith(ROOM.id, code2, 'y', there.all, {})
-  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, {id: 'y', eventId: '$sent', addedBy: '@me:x'}, offered.source, {insteadOf: MINE, from: undefined, version: undefined, isNext: true})
+  expect(turnOn).toHaveBeenCalledExactlyOnceWith(ROOM.id, {id: 'y', eventId: '$sent', addedBy: '@me:x'}, offered.source, {from: undefined, version: undefined, isNext: true})
   sources.z = code('Links', 'another')
-  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow('changed meanwhile')
+  await expect(offer(chat, extensions, ROOM, offered, there)).rejects.toThrow(texts.justChanged)
   expect(put).toHaveBeenCalledOnce()
 })
 

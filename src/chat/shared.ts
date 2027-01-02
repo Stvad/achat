@@ -1,5 +1,6 @@
 import type {RoomAttachmentContentView, RoomAttachmentKind, RoomAttachmentView, TimelineItemContentView} from '@/engine/generated/protocol'
 import type {FileOf, TrustIssue} from './api'
+import {leadsToWeb, webAddress} from './address'
 import {toAttachment} from './attachments'
 import {namesIn, type ChatCore} from './core'
 import {inTime} from './replies'
@@ -36,16 +37,7 @@ export interface Shared {
 const MOST = 200
 const KIND: Record<SharedKind, RoomAttachmentKind> = {photos: 'media', files: 'file', links: 'link'}
 
-/** Not links to people and rooms, which every mention has. */
-const webAddress = (written: unknown): string[] => {
-  try {
-    const url = new URL(written as string)
-    return ['http:', 'https:'].includes(url.protocol) && url.hostname !== 'matrix.to' ? [url.href] : []
-  } catch {
-    return []
-  }
-}
-const linksOf = (content: RoomAttachmentContentView) => (content.kind === 'link' ? [...new Set(content.urls.flatMap(webAddress))] : [])
+const linksOf = (content: RoomAttachmentContentView) => (content.kind === 'link' ? [...new Set(content.urls.map(webAddress).filter(leadsToWeb))] : [])
 
 /** What achat and Element call them. The engine doesn't tell them from other sounds. */
 const isVoice = ({mime, filename}: {mime: string | null; filename: string}) => !!mime?.startsWith('audio/') && /^voice message\b/i.test(filename)

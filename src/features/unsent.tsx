@@ -1,5 +1,6 @@
 import {useState, useSyncExternalStore} from 'react'
 import {useAction, usePlaceOf} from '@/app/actions'
+import {ask, useAsk, type Question} from '@/app/ask'
 import {composersOf, useChat, useChatData, useComposers, useJump, useWholeChat} from '@/app/context'
 import {actionsFacet, noticesFacet, roomStatusFacet} from '@/app/extensionPoints'
 import {messageHref} from '@/app/route'
@@ -104,8 +105,9 @@ const Stuck = ({message, status, holdsUp}: NonNullable<ReturnType<ChatApi['uploa
   const {here} = chat.threads
   const drop = useAction('message', 'drop', usePlaceOf(message))
   const {error, run} = useRun()
+  const ask = useAsk()
   /** The action itself doesn't ask about what's just being sent. Here it's named by achat, not chosen by the person. */
-  const giveUp = async () => { if (message.status !== 'sending' || confirm(whatIsLost(message, chat))) await drop!() }
+  const giveUp = async () => { if (message.status !== 'sending' || await ask(whatIsLost(message, chat))) await drop!() }
   return (
     <aside className="unsent">
       <p role="status">“{shortened(calledBy(message))}”{whereFrom(here, message)} wasn’t sent yet: {status === null ? 'The upload keeps breaking off' : `The server can’t take it right now (error ${status})`}. achat goes on trying while it’s open.{status === null && ' A better connection or a smaller file may help.'}{holdsUp && ' What you wrote after it waits.'}</p>
@@ -125,11 +127,15 @@ const NeverGotThere = ({upload, more}: {upload: LostUpload & {place: NonNullable
   const {uploads, threads: {here}} = useChat()
   const {error, run} = useRun()
   const {place: {name, threadId}, status, isBusy} = upload
+  const ask = useAsk()
+  const giveUp = async () => {
+    if (await ask({title: `Delete “${shortened(name)}” for everyone?`, about: ['It never fully arrived, so nobody can open it. Its message goes too.'], yes: 'Delete for everyone', isForGood: true})) await uploads.giveUp(upload)
+  }
   return (
     <aside className="unsent">
       <p role="status">“{shortened(name)}”{whereFrom(here, {threadId})} didn’t get through, so nobody can open it: {whyLost(status)}.{more > 0 && ` Nor did ${more} more.`}</p>
       <button className="chip" disabled={isBusy} onClick={() => run(() => uploads.sendAgain(upload))}>{isBusy ? 'One moment…' : 'Send again'}</button>
-      <button className="chip" disabled={isBusy} onClick={() => { if (confirm('Delete this message for everyone?')) run(() => uploads.giveUp(upload)) }}>Delete</button>
+      <button className="chip" disabled={isBusy} onClick={() => run(giveUp)}>Delete</button>
       {error && <p className="error" role="alert">{error}</p>}
     </aside>
   )
@@ -179,7 +185,9 @@ const FirstSentTooLate = ({roomId}: {roomId: string}) => {
   return first && <SentTooLate key={first.id} message={first} others={others} />
 }
 
-const whatIsLost = (message: Message, {outbox}: ChatApi) => outbox.refusedText(message) ? 'Give up on this change? The message stays as it was.' : 'Give up on this message? It’s gone then.'
+const whatIsLost = (message: Message, {outbox}: ChatApi): Question => outbox.refusedText(message)
+  ? {title: 'Give up on your change to this message?', about: ['The message stays as it was.'], yes: 'Give up the change', isForGood: true}
+  : {title: `Delete “${shortened(calledBy(message))}” without sending it?`, about: ['You can’t get it back.'], yes: 'Delete it', isForGood: true}
 
 export const unsentFeature = [
   roomStatusFacet.of({id: 'not-sent', Component: FirstNotSent}),
@@ -195,7 +203,7 @@ export const unsentFeature = [
     about: 'message', id: 'drop', label: 'Don’t send', destructive: true, applies: ({message, chat}) => chat.outbox.canDrop(message),
     run: async ({message, chat}) => {
       // Not while it's on its way: it could be sent before anyone has answered.
-      if (message.status === 'sending' || confirm(whatIsLost(message, chat))) await chat.outbox.drop(message)
+      if (message.status === 'sending' || await ask(() => whatIsLost(message, chat))) await chat.outbox.drop(message)
     },
   }),
 ]

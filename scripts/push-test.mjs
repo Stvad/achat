@@ -3,7 +3,7 @@
 // a fake push service, a real homeserver, and the real service worker in Chromium.
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {mkdtempSync, readdirSync, rmSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -11,8 +11,10 @@ import {chromium} from 'playwright'
 import {createPhone, decrypt, readVapid} from '../worker/decrypt.testing.ts'
 import {notify} from '../worker/matrixPush.ts'
 import {createVapidKey, vapidPublicKey} from '../worker/webpush.ts'
+import {headersFor} from './headers.mjs'
 import {freePort, startHomeserver} from './homeserver.mjs'
 import {startWorker, until} from './local-worker.mjs'
+import {packedIn, packedName} from './packed.mjs'
 
 const env = {...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false'}
 const dir = mkdtempSync(join(tmpdir(), 'achat-push-'))
@@ -159,15 +161,23 @@ const run = async () => {
     const {status, headers} = await fetch(url + path, {headers: {'sec-fetch-mode': 'navigate'}})
     assert.deepEqual([path, status, headers.get('cache-control')], [path, 404, 'no-store'])
   }
-  const speechWorkers = readdirSync('dist/assets').filter(name => /^(worker-entry|streaming-decoder)/.test(name))
-  assert.equal(speechWorkers.length, 2, 'the rules in public/_headers go by these names')
-  for (const name of speechWorkers) {
-    const policy = (await fetch(`${url}/assets/${name}`)).headers.get('content-security-policy')
-    assert.match(policy, /default-src 'none'.*, connect-src 'self'$/, `${name} must reach nothing but this address`)
+  const names = readdirSync('dist/assets')
+  for (const start of ['worker-entry-', 'streaming-decoder.worker-', 'smallerWorker-', 'colourWorker-', 'linkReader-'])
+    assert.equal(names.filter(name => name.startsWith(start)).length, 1, `a rule in public/_headers goes by ${start}`)
+  // Which policies those are is in scripts/headers.test.mjs. This is how Cloudflare's own software adds them up.
+  for (const path of ['/', '/sw.js', ...names.filter(name => /\.js$/.test(name)).map(name => `/assets/${name}`)]) {
+    assert.equal((await fetch(url + path)).headers.get('content-security-policy'), headersFor(path)['content-security-policy'], path)
   }
-  const videoWorkers = readdirSync('dist/assets').filter(name => name.startsWith('smallerWorker-'))
-  assert.equal(videoWorkers.length, 1, 'and so does the one for videos')
-  assert.match((await fetch(`${url}/assets/${videoWorkers[0]}`)).headers.get('content-security-policy'), /, connect-src 'none'$/)
+  step('only the worker for links may ask other addresses')
+  const [engine, ...others] = packedIn('dist')
+  assert.deepEqual([/^sable_wasm_bg-/.test(engine), others], [true, []], 'the Worker goes by this name')
+  const packed = {'accept-encoding': 'br'}
+  const came = await fetch(`${url}/assets/${engine}`, {headers: packed})
+  assert.deepEqual(['content-type', 'content-encoding', 'content-length', 'cache-control', 'x-content-type-options'].map(name => came.headers.get(name)),
+    ['application/wasm', 'br', String(statSync(`dist/assets/${packedName(engine)}`).size), 'public, max-age=31536000, immutable', 'nosniff'])
+  assert.ok(Buffer.from(await came.arrayBuffer()).equals(readFileSync('src/engine/generated/sable_wasm_bg.wasm')), 'unpacked once, it’s the engine of engine/lock.json')
+  assert.equal((await fetch(`${url}/assets/${engine}`, {headers: {...packed, 'if-none-match': came.headers.get('etag')}})).status, 304)
+  step('the engine is uploaded compressed, and comes as it is')
   assert.deepEqual(await (await fetch(`${url}/push/key`)).json(), {publicKey: vapidPublicKey(vapid)})
   step('the app is still served with its security headers, beside the Worker')
 

@@ -160,7 +160,7 @@ it('lets all extensions together answer ten times an hour in a conversation, and
   send.mockImplementationOnce(async () => { throw new Error('by a program') })
   for (let i = 0; i < 8; i++) hear({event_id: `$${i}`})
   await vi.waitFor(() => expect(why).toHaveBeenCalledTimes(6))
-  expect([out, why.mock.calls.at(-1)]).toEqual([10, ['Extensions answer at most 10 times an hour in a conversation.']])
+  expect([out, why.mock.calls.at(-1)]).toEqual([10, ['Extensions reply at most 10 times an hour in a chat.']])
 })
 
 it('doesn’t let code answer that was stopped since it heard the message', async () => {
@@ -172,7 +172,7 @@ it('doesn’t let code answer that was stopped since it heard the message', asyn
   hear()
   await vi.waitFor(() => expect(late).toHaveLength(1))
   isOn = false
-  await expect(late[0]('hello')).rejects.toThrow('may not answer')
+  await expect(late[0]('hello')).rejects.toThrow('may not reply')
   expect(send).not.toHaveBeenCalled()
 })
 

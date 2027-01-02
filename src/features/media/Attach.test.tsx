@@ -88,7 +88,7 @@ it('leaves a chosen video alone in a browser that doesn’t tell when there’s 
 })
 
 it('says that a caption goes as typed where an extension would change a message', async () => {
-  const says = () => page.textContent.includes('This goes as you typed it')
+  const says = () => page.textContent.includes('This is sent as you typed it')
   const {chat} = await open({more: beforeSendingFacet.of({id: 'arrows', words: typed => typed.replace('->', '→')})})
   const caption = (words: string) => act(async () => stagingOf(chat).setCaption('!r', words))
   await caption('the lake')
@@ -145,6 +145,18 @@ it('sends a file as its box said when Send was pressed, whatever the chat is set
   expect(send).toHaveBeenCalledWith('!r', expect.objectContaining({withoutPlace: true}))
 })
 
+it('sends a file that may say where it was taken only once somebody ticked that, and says so', async () => {
+  const {send, found} = await open()
+  await found('unclear')
+  await act(async () => click(button('Send')))
+  expect(send).not.toHaveBeenCalled()
+  expect(page.querySelector('dialog [role=alert]')?.textContent).toContain('First decide about a.mp4')
+  await act(async () => click(page.querySelector('dialog input[type=checkbox]')!))
+  expect(place()).toEqual([['Send anyway', true, false]])
+  await act(async () => click(button('Send')))
+  expect(send).toHaveBeenCalledWith('!r', expect.objectContaining({evenWithPlace: true}))
+})
+
 it('keeps the box of a chat that kept places in view after it’s unticked, to change it back', async () => {
   const {found} = await open({keeps: true})
   await found('unclear')
@@ -186,8 +198,12 @@ it('says nothing about checking, and can’t be cancelled, once the file goes ou
 it('says at once that a file is too large, and nothing about keeping it', async () => {
   const {chat} = await open({refused: 'a.mp4 is too large.'})
   expect([...page.querySelectorAll('[role=alert]')].map(({textContent}) => textContent)).toEqual(['a.mp4 is too large.'])
-  await act(async () => void stagingOf(chat).add('!r', [Object.defineProperty(new File(['x'], 'b.mp4'), 'size', {value: 200_000_000})]))
-  expect(page.textContent).not.toContain('kept on this device')
+  const addLarge = (to: typeof chat) => act(async () => void stagingOf(to).add('!r', [Object.defineProperty(new File(['x'], 'b.mp4'), 'size', {value: 200_000_000})]))
+  const unkept = 'too large to be kept on this device'
+  await addLarge(chat)
+  expect(page.textContent).not.toContain(unkept)
+  await addLarge((await open()).chat)
+  expect(page.textContent, 'if the server takes it').toContain(unkept)
 })
 
 it('says beside the caption that it isn’t kept on a full device, for as long as that’s so', async () => {

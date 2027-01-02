@@ -52,10 +52,10 @@ describe('asking', () => {
     expect(world.bodies()).toEqual([expect.stringContaining(SESSION)])
   })
 
-  it.each(['https://matrix.to/#/@claude:x', 'https://matrix.to/#/%40claude%3Ax'])('says nothing about links when only Claude is mentioned (%s)', async href => {
+  it.each(['https://matrix.to/#/@claude:x', 'https://matrix.to/#/%40claude%3Ax'])('takes no mention of Claude for a link (%s)', async href => {
     await world.write(OWNER, 'Claude can we have it', {format: 'org.matrix.custom.html', formatted_body: `<a href="${href}">@Claude</a> can we have it`})
     expect(world.briefs[0].request).toBe('@Claude can we have it')
-    expect(world.last().body).not.toContain('links')
+    expect(world.rows('SELECT look_because FROM claude_runs')).toEqual([{look_because: null}])
   })
 
   it('isn’t held up by a message made to confuse it', async () => {
@@ -562,10 +562,34 @@ describe('approving', () => {
     expect(world.merges).toHaveLength(1)
   })
 
-  it('doesn’t count any checks when it can’t see whether the base was changed', async () => {
-    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', otherEvents: 100})
+  it.each([100, 250])('sees that the base was changed after %i other events', async otherEvents => {
+    Object.assign(world, {checksStartedAt: '2026-12-25T01:00:00Z', retargetedAt: '2026-12-25T02:00:00Z', otherEvents})
     await world.sign(page)
     expect(world.merges).toEqual([])
+    world.checksStartedAt = '2026-12-25T03:00:00Z'
+    await world.sign(page)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it('doesn’t count any checks when there are too many events to see whether the base was changed', async () => {
+    world.otherEvents = 500
+    await world.sign(page)
+    expect(world.merges).toEqual([])
+    world.otherEvents = 499
+    await world.sign(page)
+    expect(world.merges).toHaveLength(1)
+  })
+
+  it.each([1, 2])('counts no checks when page %i of the events is no list', async oddEventsPage => {
+    Object.assign(world, {otherEvents: 100, oddEventsPage})
+    await expect(world.sign(page)).rejects.toThrow('didn’t list the events')
+    expect(world.merges).toEqual([])
+  })
+
+  it('adds no event to a pull request by looking at what it would change', async () => {
+    await world.sign(page)
+    expect(world.merges).toHaveLength(1)
+    expect(world.otherEvents).toBe(0)
   })
 
   // For a private repository, a 404 means the same as a 401.
@@ -783,7 +807,7 @@ describe('merging by itself', () => {
     await world.write(OWNER, '@Claude show the weekday')
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.endsWith('/merges') ? new Response(null, {status: 204}) : world.fakeFetch(url, init)))
     await goThrough(PLAIN)
-    expect(world.bodies().join()).not.toContain('files')
+    expect(world.sent, 'only the answer to the request').toHaveLength(1)
     expect(world.merges).toEqual([])
   })
 
@@ -807,8 +831,8 @@ describe('merging by itself', () => {
 
   it('brings no word into the main branch that GitHub would obey', async () => {
     await world.write(OWNER, '@Claude show the weekday')
-    await goThrough(PLAIN, {title: 'Weekday [skip ci]'})
-    expect(world.titles).toEqual(['Weekday (skip ci] (#12)'])
+    await goThrough(PLAIN, {title: 'Weekday for @someone [skip ci]'})
+    expect(world.titles).toEqual(['Merge Weekday for someone (skip ci) (#12)'])
   })
 
   it('looks anew and tries once more when something else was merged at the same moment', async () => {

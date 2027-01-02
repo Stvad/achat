@@ -3,6 +3,7 @@ import {acceptInvitationsFeature} from './acceptInvitations'
 import {bridgedChatsFeature} from './bridgedChats'
 import {captionsFeature} from './captions'
 import {changeThisFeature} from './changeThis'
+import {codeColoursFeature} from './codeColours'
 import {devicesFeature} from './devices'
 import {emojiNamesFeature} from './emojiNames'
 import {extensionsFeature} from './extensions'
@@ -11,6 +12,7 @@ import {groupingFeature} from './grouping'
 import {happeningsFeature} from './happenings'
 import {installFeature} from './install'
 import {keyboardFeature} from './keyboard'
+import {linkPreviewsFeature} from './linkPreviews'
 import {mediaFeature} from './media'
 import {mentionsFeature} from './mentions'
 import {messageActionsFeature} from './messageActions'
@@ -54,6 +56,7 @@ import {voiceFeature} from './voice'
  *  same message the later one wins, so the fallback comes first. */
 export const features: AppExtension[] = [
   textFeature,
+  codeColoursFeature,
   acceptInvitationsFeature,
   bridgedChatsFeature,
   captionsFeature,
@@ -66,6 +69,7 @@ export const features: AppExtension[] = [
   happeningsFeature,
   installFeature,
   keyboardFeature,
+  linkPreviewsFeature,
   mediaFeature,
   mentionsFeature,
   repliesFeature,

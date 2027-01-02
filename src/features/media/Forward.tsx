@@ -49,9 +49,9 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
     return () => { wanted.current = false }
   }, [forwardable])
   if (!forwardable) return <p className="quiet pad">This isn’t loaded. Go back and forward it from the conversation.</p>
-  const pickForText = (target: string) => {
+  const pickForText = async (target: string) => {
     const body = message.mine ? message.body : quoted(message.body)
-    if (!mayGoInBox({...message, body}, chat, 'Forward it anyway?')) return
+    if (!(await mayGoInBox({...message, body}, chat, 'Forward')) || !wanted.current) return
     composersOf(wholeChat).restore(target, {body, mentions: message.mine ? mentionedIn(message) : []}, null) // in a quote they're only words
     goInstead(roomHref(target))
   }
@@ -67,7 +67,7 @@ export const Forward = ({roomId, argument}: {roomId: string; argument: string | 
   return (
     <>
       {error && <p className="error pad" role="alert">{error}</p>}
-      <RoomPicker onPick={isText(message) ? pickForText : pickForFile} />
+      <RoomPicker onPick={isText(message) ? target => void pickForText(target) : pickForFile} />
     </>
   )
 }

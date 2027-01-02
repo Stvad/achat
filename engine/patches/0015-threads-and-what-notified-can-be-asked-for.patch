@@ -1,0 +1,198 @@
+`notifications.inbox` and `timeline.list_threads` can be asked for, and `inbox_changed` says when to.
+
+Ours, as Sable had them before 1 January 2027. Its own app follows both now. achat asks, because whoever follows the inbox of all rooms also has the
+engine fetch the last messages of each unread room, again with each new one, and note some there that don't notify. An open list of threads asks the
+server again with each message in its room. What answers here is what Sable uses itself. This can go when both can be followed without that.
+
+diff --git a/crates/sable-core/src/api/notifications.rs b/crates/sable-core/src/api/notifications.rs
+index 9b9bc17..970fc57 100644
+--- a/crates/sable-core/src/api/notifications.rs
++++ b/crates/sable-core/src/api/notifications.rs
+@@ -9,7 +9,7 @@ use serde::Serialize;
+ 
+ use super::{Handler, Json};
+ use crate::protocol::{
+-    DefaultNotificationModesView, EventNotificationView, EventNotificationsView,
++    DefaultNotificationModesView, EventNotificationView, EventNotificationsView, InboxItemView,
+     KeywordNotificationView, MentionNotificationModeView, MentionNotificationsView,
+     MentionRuleView, NotificationModeView, NotificationSettingsView, PushFetchView, RpcCode,
+     RpcError,
+@@ -35,6 +35,7 @@ domain! {
+     set_mention_notifications,
+     set_event_notification,
+     set_master_mute,
++    inbox,
+     subscribe_inbox,
+     backfill_inbox,
+     set_options,
+@@ -234,6 +235,32 @@ async fn set_master_mute(session: &SignedIn, muted: bool) -> Result<(), RpcError
+     Ok(())
+ }
+ 
++#[derive(Debug, Serialize)]
++#[sable_macros::wire(inline)]
++pub struct InboxOk {
++    pub items: Vec<InboxItemView>,
++    pub has_more: bool,
++}
++
++/// What this device has noted. `subscribe_inbox` also asks the server for what it hasn't.
++#[rpc]
++async fn inbox(
++    session: &SignedIn,
++    filter: InboxFilter,
++    include_read: bool,
++    limit: u32,
++    #[serde(default)] room_id: Option<OwnedRoomId>,
++) -> Result<InboxOk, RpcError> {
++    let scope = crate::inbox::InboxScope {
++        room_id: room_id.as_deref(),
++        query: None,
++    };
++    let (items, has_more) = session
++        .inbox_notifications(filter, include_read, limit, scope)
++        .await?;
++    Ok(InboxOk { items, has_more })
++}
++
+ #[rpc]
+ async fn subscribe_inbox(
+     session: &SignedIn,
+diff --git a/crates/sable-core/src/api/timeline.rs b/crates/sable-core/src/api/timeline.rs
+index ec13fec..b53f065 100644
+--- a/crates/sable-core/src/api/timeline.rs
++++ b/crates/sable-core/src/api/timeline.rs
+@@ -52,6 +52,7 @@ domain! {
+     event_items,
+     events,
+     timestamp_to_event,
++    list_threads,
+     subscribe_threads,
+     load_threads,
+     set_thread_previews,
+@@ -311,6 +312,24 @@ pub(crate) struct ThreadPage {
+     pub(crate) next_batch: Option<String>,
+ }
+ 
++#[derive(Debug, Serialize)]
++#[sable_macros::wire(inline)]
++pub struct ListThreadsOk {
++    pub roots: Vec<TimelineItemView>,
++    pub next_batch: Option<String>,
++}
++
++/// One page, asked for once. `subscribe_threads` asks again as long as it's open.
++#[rpc]
++async fn list_threads(
++    session: &SignedIn,
++    room_id: OwnedRoomId,
++    #[serde(default)] from: Option<String>,
++) -> Result<ListThreadsOk, RpcError> {
++    let ThreadPage { roots, next_batch } = session.list_thread_roots(&room_id, from, false).await?;
++    Ok(ListThreadsOk { roots, next_batch })
++}
++
+ /// Closed with `timeline.unsubscribe`.
+ #[rpc]
+ async fn subscribe_threads(
+diff --git a/crates/sable-core/src/inbox.rs b/crates/sable-core/src/inbox.rs
+index 79500f4..e9756d6 100644
+--- a/crates/sable-core/src/inbox.rs
++++ b/crates/sable-core/src/inbox.rs
+@@ -22,7 +22,7 @@ use crate::Core;
+ use crate::SignedIn;
+ use crate::notifications;
+ use crate::preview;
+-use crate::protocol::{InboxItemView, PreviewEmote, RpcCode, RpcError};
++use crate::protocol::{CoreEvent, InboxItemView, PreviewEmote, RpcCode, RpcError};
+ use crate::push_rules;
+ use crate::session::Session;
+ use crate::thread_sidebar_view::ThreadSidebarSignal;
+@@ -776,6 +776,7 @@ impl SignedIn {
+     fn signal_inbox(&self) {
+         self.signal(ThreadSidebarSignal::Inbox);
+         self.state().inbox.listeners.send_replace(());
++        self.emit_if_current(CoreEvent::InboxChanged);
+     }
+ 
+     async fn stored_inbox(&self) -> Result<Stored, RpcError> {
+diff --git a/crates/sable-core/src/protocol.rs b/crates/sable-core/src/protocol.rs
+index be549a5..ebb2724 100644
+--- a/crates/sable-core/src/protocol.rs
++++ b/crates/sable-core/src/protocol.rs
+@@ -474,6 +474,9 @@ pub enum CoreEvent {
+ 
+     PersonasChanged,
+ 
++    /// What `notifications.inbox` gives has changed.
++    InboxChanged,
++
+     /// Nothing more is sent in this room for now, because of these people: they
+     /// were verified, and have another identity now. Comes again with each try.
+     SendingHeldBack {
+diff --git a/src/generated/protocol.ts b/src/generated/protocol.ts
+index 5587aea..c6f9424 100644
+--- a/src/generated/protocol.ts
++++ b/src/generated/protocol.ts
+@@ -3604,6 +3604,15 @@ export type Rpc = {
+     setMasterMute: (params: {
+ 	muted: boolean,
+ }) => Promise<null>;
++    inbox: (params: {
++	filter: InboxFilter,
++	include_read: boolean,
++	limit: number,
++	room_id?: string | null,
++}) => Promise<{
++	items: InboxItemView[],
++	has_more: boolean,
++}>;
+     subscribeInbox: (params: {
+ 	filter: InboxFilter,
+ 	include_read: boolean,
+@@ -4268,6 +4277,13 @@ export type Rpc = {
+ 	ts: number,
+ 	direction: PaginationDirection,
+ }) => Promise<string | null>;
++    listThreads: (params: {
++	room_id: string,
++	from?: string | null,
++}) => Promise<{
++	roots: TimelineItemView[],
++	next_batch: string | null,
++}>;
+     subscribeThreads: (params: {
+ 	room_id: string,
+ 	previews: ThreadPreviewsView,
+@@ -4611,6 +4627,7 @@ export type RpcMethods = {
+   'notifications.set_mention_notifications': Rpc['notifications']['setMentionNotifications'];
+   'notifications.set_event_notification': Rpc['notifications']['setEventNotification'];
+   'notifications.set_master_mute': Rpc['notifications']['setMasterMute'];
++  'notifications.inbox': Rpc['notifications']['inbox'];
+   'notifications.subscribe_inbox': Rpc['notifications']['subscribeInbox'];
+   'notifications.backfill_inbox': Rpc['notifications']['backfillInbox'];
+   'notifications.set_options': Rpc['notifications']['setOptions'];
+@@ -4768,6 +4785,7 @@ export type RpcMethods = {
+   'timeline.event_items': Rpc['timeline']['eventItems'];
+   'timeline.events': Rpc['timeline']['events'];
+   'timeline.timestamp_to_event': Rpc['timeline']['timestampToEvent'];
++  'timeline.list_threads': Rpc['timeline']['listThreads'];
+   'timeline.subscribe_threads': Rpc['timeline']['subscribeThreads'];
+   'timeline.load_threads': Rpc['timeline']['loadThreads'];
+   'timeline.set_thread_previews': Rpc['timeline']['setThreadPreviews'];
+@@ -5009,6 +5027,7 @@ export function createRpc(call: RpcCall): Rpc {
+       setMentionNotifications: (params) => call('notifications.set_mention_notifications', params) as ReturnType<Rpc['notifications']['setMentionNotifications']>,
+       setEventNotification: (params) => call('notifications.set_event_notification', params) as ReturnType<Rpc['notifications']['setEventNotification']>,
+       setMasterMute: (params) => call('notifications.set_master_mute', params) as ReturnType<Rpc['notifications']['setMasterMute']>,
++      inbox: (params) => call('notifications.inbox', params) as ReturnType<Rpc['notifications']['inbox']>,
+       subscribeInbox: (params) => call('notifications.subscribe_inbox', params) as ReturnType<Rpc['notifications']['subscribeInbox']>,
+       backfillInbox: (params) => call('notifications.backfill_inbox', params) as ReturnType<Rpc['notifications']['backfillInbox']>,
+       setOptions: (params) => call('notifications.set_options', params) as ReturnType<Rpc['notifications']['setOptions']>,
+@@ -5188,6 +5207,7 @@ export function createRpc(call: RpcCall): Rpc {
+       eventItems: (params) => call('timeline.event_items', params) as ReturnType<Rpc['timeline']['eventItems']>,
+       events: (params) => call('timeline.events', params) as ReturnType<Rpc['timeline']['events']>,
+       timestampToEvent: (params) => call('timeline.timestamp_to_event', params) as ReturnType<Rpc['timeline']['timestampToEvent']>,
++      listThreads: (params) => call('timeline.list_threads', params) as ReturnType<Rpc['timeline']['listThreads']>,
+       subscribeThreads: (params) => call('timeline.subscribe_threads', params) as ReturnType<Rpc['timeline']['subscribeThreads']>,
+       loadThreads: (params) => call('timeline.load_threads', params) as ReturnType<Rpc['timeline']['loadThreads']>,
+       setThreadPreviews: (params) => call('timeline.set_thread_previews', params) as ReturnType<Rpc['timeline']['setThreadPreviews']>,

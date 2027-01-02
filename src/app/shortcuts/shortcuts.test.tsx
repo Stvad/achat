@@ -23,8 +23,10 @@ import {shellShortcuts} from './shell'
 
 const [ROOM, NEXT] = ['!a:x', '!b:x']
 const done = vi.fn<(what: string) => void>()
+/** Conversations with something unread. */
+let news: string[] = []
 const chat = standIn({
-  rooms: () => [], room: () => ({invited: false}), reading: {markRead: async () => done('read')}, threads: {here: null, in: () => threadChat}, around: {here: null, in: (): ChatApi => chat},
+  rooms: () => [], room: id => ({invited: false, unread: news.includes(id) ? 1 : 0}), reading: {markRead: async () => done('read')}, threads: {here: null, in: () => threadChat}, around: {here: null, in: (): ChatApi => chat},
   messages: () => ['one', 'two'].map(id => ({id, roomId: ROOM, body: id})),
 })
 const threadChat = standIn({...chat, threads: {here: '$t'}})
@@ -43,6 +45,7 @@ const runtime = resolveFacetRuntimeSync([
   }}),
   actionsFacet.of({about: 'room', id: 'any', label: 'Any', keys: 'Mod+m', run: ({chat: given}) => done(`room ${given === chat}`)}),
   actionsFacet.of({about: 'openRoom', id: 'open', label: 'Open', keys: 'Mod+n', run: ({chat: given, threadId}) => done(`open ${given === chat} ${threadId}`)}),
+  actionsFacet.of({about: 'writing', id: 'writing', label: 'Writing', keys: 'Mod+q', run: ({chat: given, threadId}) => done(`writing ${given === chat} ${threadId}`)}),
   actionsFacet.of({about: 'openRoom', id: 'both', label: 'Both', keys: 'Mod+p', run: async ({open, show}) => {
     open(roomHref(NEXT))
     await ready.promise
@@ -77,12 +80,13 @@ const runtime = resolveFacetRuntimeSync([
   actionsFacet.of({about: 'openRoom', id: 'fails', label: 'Fails', keys: 'Mod+j', run: async () => { throw new Error('No connection') }}),
 ])
 
+let shown: string[]
 let sheets: Sheets
 let viewIn: ReturnType<typeof useViewIn>
 const Page = ({sheet}: {sheet: boolean}) => {
   sheets = useSheets()
   viewIn = useViewIn()
-  useShownRooms().current = [ROOM, NEXT]
+  useShownRooms().current = shown
   const {roomId, threadId} = useRoute()
   return (
     <>
@@ -129,6 +133,7 @@ beforeEach(async () => {
   vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   done.mockClear()
+  ;[shown, news] = [[ROOM, NEXT], []]
   ready = Promise.withResolvers()
   location.hash = roomHref(ROOM)
   root = createRoot(document.body.appendChild(document.createElement('div')))
@@ -451,6 +456,23 @@ it('a press that closed what it was in isn’t for the page under it', async () 
   expect(done).not.toHaveBeenCalled()
 })
 
+it('goes to the next conversation in the list with ⌥ or Alt, and with ⇧ to the next with something new, around the end', async () => {
+  const [THIRD, LAST] = ['!c:x', '!d:x']
+  shown = [ROOM, NEXT, THIRD, LAST]
+  vi.spyOn(KeyboardEvent.prototype, 'getModifierState').mockReturnValue(false) // jsdom takes any Alt for AltGr
+  await render()
+  const after = async (key: 'ArrowDown' | 'ArrowUp', shiftKey = false) => {
+    await press(key, {altKey: true, shiftKey})
+    return readRoute(location.hash).roomId
+  }
+  expect([await after('ArrowDown'), await after('ArrowDown'), await after('ArrowUp'), await after('ArrowUp'), await after('ArrowUp')]).toEqual([NEXT, THIRD, NEXT, ROOM, ROOM])
+  expect(await after('ArrowDown', true), 'nothing is new').toBe(ROOM)
+  news = [NEXT, LAST]
+  expect([await after('ArrowDown', true), await after('ArrowDown', true), await after('ArrowDown', true)]).toEqual([NEXT, LAST, NEXT])
+  news = [THIRD, LAST]
+  expect([await after('ArrowUp', true), await after('ArrowUp', true), await after('ArrowUp', true)]).toEqual([LAST, THIRD, LAST])
+})
+
 it('goes to a conversation by its place in the list, and keeps the browser from its tabs where there’s none', async () => {
   await press('2', {code: 'Digit2', ctrlKey: true})
   expect(location.hash).toBe(roomHref(NEXT))
@@ -531,8 +553,8 @@ it('goes on while keys are held not from a room into its thread, and anywhere wi
 it('gives what’s about the conversation the chat of its thread, and what’s about any or all of achat the whole one', async () => {
   location.hash = threadHref(ROOM, '$t')
   threadBox().focus()
-  for (const key of ['n', 'm', 'i']) await press(key, {ctrlKey: true})
-  expect(done.mock.calls.flat()).toEqual(['open false $t', 'room true', 'app true'])
+  for (const key of ['n', 'q', 'm', 'i']) await press(key, {ctrlKey: true})
+  expect(done.mock.calls.flat()).toEqual(['open false $t', 'writing false $t', 'room true', 'app true'])
 })
 
 /** The browser tells of a new address a moment later. Call it before that changes. */

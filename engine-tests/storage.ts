@@ -1,4 +1,5 @@
 import * as fake from 'fake-indexeddb'
+import {onTestFinished, vi} from 'vitest'
 
 /** One page's or worker's own way to a device's databases, as in a browser: when it ends, what it was writing is dropped, and nothing of it stays open, or
  *  nobody could delete them any more. An object of its own also because achat changes it (src/engine/openings.ts). */
@@ -41,3 +42,18 @@ export const openDatabases = (device: IDBFactory) => {
 /** The classes that go with it. */
 export const DATABASES = Object.fromEntries(Object.entries(fake).filter(([name]) => name.startsWith('IDB')))
 export const createDatabases = () => new fake.IDBFactory()
+
+/** Until `end`, the device can't read the engine's key for encrypted account data. `missed` is how often the engine tried. */
+export const withholdAccountDataKey = (isWithheld: () => boolean = () => true) => {
+  const prototype = DATABASES.IDBObjectStore!.prototype as IDBObjectStore
+  const {get} = prototype
+  let missed = 0
+  const reading = vi.spyOn(prototype, 'get').mockImplementation(function (this: IDBObjectStore, key) {
+    if (this.name !== 'custom' || key !== 'sable.msc4483.account_data_key' || !isWithheld()) return get.call(this, key)
+    missed++
+    throw new DOMException('No', 'UnknownError')
+  })
+  const end = () => reading.mockRestore()
+  onTestFinished(end)
+  return {missed: () => missed, end}
+}

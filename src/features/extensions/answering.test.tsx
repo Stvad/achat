@@ -12,6 +12,7 @@ import {standIn} from '@/chat/chat.testing'
 import {createDevice} from '@/chat/drafts.testing'
 import {resolveFacetRuntimeSync} from '@/facets/facet.js'
 import {extensionsFeature} from './index'
+import * as texts from './texts'
 
 const ROOM = '!a:x'
 const CODE = '/** @name Away */'
@@ -72,29 +73,31 @@ afterEach(async () => {
 })
 
 it('lets one answer by itself only once the person said yes to that conversation, and ends it with one press', async () => {
-  await press('Let it answer by itself…')
-  await until(() => expect(page.querySelector('[role=group]')?.getAttribute('aria-label')).toBe('May it answer by itself?'))
-  expect(page.querySelector('[role=group] h3')!.textContent).toBe('Let “Away” answer by itself in “Lunch”?')
-  expect(page.textContent).toContain('you don’t see an answer before it’s sent')
-  await press('Not now')
+  await press(texts.letItReply)
+  await until(() => expect(page.querySelector('[role=group]')?.getAttribute('aria-label')).toBe(texts.askReplies))
+  expect(page.querySelector('[role=group] h3')!.textContent).toBe(texts.askRepliesIn('Away', 'Lunch'))
+  expect(page.textContent).toContain(texts.repliesUnseen(true))
+  await press(texts.notNow)
   expect([isAllowed(), page.querySelector('[role=group]')]).toEqual([[], null])
-  await press('Let it answer by itself…')
-  await press('Allow')
+  await press(texts.letItReply)
+  await press(texts.allow)
   expect(isAllowed()).toEqual([ROOM])
-  expect(page.textContent).toContain('Answers by itself in Lunch, on this device')
-  expect(button('Let it answer by itself…')).toBeUndefined()
-  await press('Stop this')
+  expect(page.textContent).toContain(texts.repliesIn('Lunch'))
+  expect(button(texts.letItReply)).toBeUndefined()
+  await press(texts.stop)
   expect(isAllowed()).toEqual([])
 })
 
 it('says before that who can make it answer: many people, or anyone', async () => {
   people = 7
-  await press('Let it answer by itself…')
-  await until(() => expect(page.querySelector('[role=group] b')?.textContent).toBe(', and that’s 7 people'))
-  await press('Not now')
+  await press(texts.letItReply)
+  await until(() => expect(page.querySelector('[role=group] b')?.textContent).toBe(texts.manyPeople(7)))
+  expect(page.textContent).toContain(texts.repliesEnd(false))
+  await press(texts.notNow)
   isOpen = true
-  await press('Let it answer by itself…')
-  await until(() => expect(page.querySelector('[role=group] b')?.textContent).toBe(', and people may be able to come in without an invitation'))
+  await press(texts.letItReply)
+  await until(() => expect(page.querySelector('[role=group] b')?.textContent).toBe(texts.anyoneMayJoin))
+  expect(page.textContent).toContain(texts.repliesEnd(true))
 })
 
 it('says on an answer that an extension sent it, whose, and by which name', async () => {
@@ -105,8 +108,8 @@ it('says on an answer that an extension sent it, whose, and by which name', asyn
     return page.textContent
   }
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  expect(await show({}, async () => 'Away')).toBe('Sent by your extension “Away”')
-  expect(await show({mine: false}, async () => 'Away')).toBe('Sent by an extension “Away”')
+  expect(await show({}, async () => 'Away')).toBe(texts.sentByYours('Away'))
+  expect(await show({mine: false}, async () => 'Away')).toBe(texts.sentByExtension('Away'))
   expect(await show({}, async () => null), 'a person did').toBe('')
-  expect(await show({}, async () => { throw new Error('offline') })).toBe('Sent by a program')
+  expect(await show({}, async () => { throw new Error('offline') })).toBe(texts.sentByProgram)
 })

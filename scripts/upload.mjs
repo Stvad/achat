@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
+import {packedIn, readPacked} from './packed.mjs'
 
 export const APP = 'https://achat.vlad-ccc.workers.dev'
 
@@ -48,11 +49,16 @@ export const obtainAll = async (files, urlsOf, use = () => {}) => {
 }
 
 /** What's missing from the live app, or null. */
-export const findMissing = async (app, version, downloads) => {
+export const findMissing = async (app, version, downloads, folder = 'dist') => {
   if ((await get(`${app}/version.txt?${Date.now()}`)).toString().trim() !== version) return 'the new version'
   for (const {path} of downloads) {
     const {ok, headers} = await fetch(`${app}/${path}`, {method: 'HEAD', signal: AbortSignal.timeout(20_000)})
     if (!ok || headers.get('content-type')?.startsWith('text/html')) return path
+  }
+  // Only Cloudflare itself shows whether what was packed comes out again as it was.
+  for (const name of packedIn(folder)) {
+    const problem = await get(`${app}/assets/${name}`).then(came => !came.equals(readPacked(folder, name)) && 'something else came', error => error.message)
+    if (problem) return `assets/${name}, as it was built (${problem})`
   }
   return null
 }
@@ -97,7 +103,7 @@ export const upload = async (wrangler = 'node_modules/.bin/wrangler', app = APP)
   for (;;) {
     const missing = await findMissing(app, version, downloads).catch(error => error.message)
     if (!missing) return
-    if (Date.now() > deadline) throw new Error(`After the upload, this is missing from ${app}: ${missing}`)
+    if (Date.now() > deadline) throw new Error(`After the upload, this is missing from ${app}: ${missing}. The new version can be live all the same: then revert it.`)
     await new Promise(resolve => setTimeout(resolve, 5000))
   }
 }

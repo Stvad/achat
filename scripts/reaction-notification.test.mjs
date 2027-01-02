@@ -256,8 +256,8 @@ it('leads to the message', async () => {
   expect(opened).toEqual(['/#/room/!group%3Ax/message/%24mine'])
 })
 
-it('goes away once achat is on the screen', async () => {
-  const {react, now} = await device({windows: [{url: 'https://achat.example/', visibilityState: 'visible', postMessage: (_, [port]) => ['heard', 'drawn'].forEach(one => port.postMessage(one))}]})
+it('goes away if the room is open', async () => {
+  const {react, now} = await device({windows: [{url: 'https://achat.example/', visibilityState: 'visible', postMessage: (_, [port]) => ['heard', {open: [{roomId: GROUP, threadId: null}]}, 'drawn'].forEach(one => port.postMessage(one))}]})
   await react('👍')
   expect(now()).toEqual([])
 })
@@ -278,6 +278,8 @@ it('is taken down once it was seen, here or elsewhere, or taken back, and a mess
   await seen.react('👏', {to: '$other'})
   await seen.act(() => clearReadNotifications(room(null, 0), unproven)) // the number can be too low
   expect(seen.now()).toHaveLength(3)
+  await seen.act(() => clearReadNotifications(room(['$other']), proven, undefined, Date.now() - 10_000))
+  expect(seen.now(), 'achat may not have heard of it yet, also while somebody uses it').toHaveLength(3)
   await seen.act(() => clearReadNotifications(room(['$other']), proven))
   expect(seen.now().map(([, body]) => body), 'only the one that was taken back').toEqual(['New message from Ann', 'Ann reacted 👏'])
   await seen.act(() => clearReadNotifications(room([]), proven))

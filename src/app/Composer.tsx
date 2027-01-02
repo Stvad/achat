@@ -1,16 +1,16 @@
 import {useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent} from 'react'
-import {hasRoomBeside} from './beside'
 import {wordsToSend} from './beforeSending'
 import {Contributions} from './Boundary'
+import type {OutgoingText} from '@/chat/api'
 import {useChat, useComposers, useDraft, useFacet} from './context'
-import {beforeSendingFacet, composerActionsFacet, composerModesFacet} from './extensionPoints'
+import {beforeSendingFacet, composerActionsFacet, composerModesFacet, sentAlongFacet} from './extensionPoints'
 import {ExtensionError} from './extensions/shapes'
 import {PlusMenu} from './PlusMenu'
-import {routeNow} from './route'
+import {hasComeBack, routeNow} from './route'
 import {isTooSoon, SECOND_TAP_MS, settle} from './settled'
 import {isSecondEnter} from './shortcuts/typing'
-import {takeFocus} from './shortcuts/focus'
-import {isOnlyTouched, isToSend} from './shortcuts/keyboards'
+import {isThreadForWriting, takeFocus} from './shortcuts/focus'
+import {isToSend} from './shortcuts/keyboards'
 import {isComposing} from './shortcuts/keys'
 import {Instead} from './Instead'
 import {useSuggestions} from './useSuggestions'
@@ -23,7 +23,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const actions = useFacet(composerActionsFacet)
   const modes = useFacet(composerModesFacet)
   const composers = useComposers()
-  const {text, mode, mentions} = useDraft(roomId)
+  const {text, mode, mentions, answers} = useDraft(roomId)
   const [error, setError] = useState('')
   const box = useRef<HTMLTextAreaElement>(null)
   const controls = useRef<HTMLElement>(null)
@@ -40,17 +40,20 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   const placeholder = inThread ? 'Reply in the thread' : 'Message'
   /** Then the focus is for what lies over it. */
   const startedCovered = useRef(covered)
-  // Beside the room there are two, and someone who opened a thread wants this one.
+  // Beside the room there are two, and someone who opened a thread wants this one. Not if it came back with the room.
   useEffect(() => {
-    const isMeant = !startedCovered.current && routeNow().threadId === here && takeFocus()
-    if (isMeant || (inThread && hasRoomBeside() && !isOnlyTouched())) box.current?.focus({preventScroll: true})
+    const isMeant = !startedCovered.current && (hasComeBack() ? null : routeNow().threadId) === here && takeFocus()
+    if (isMeant || (inThread && isThreadForWriting())) box.current?.focus({preventScroll: true})
   }, [inThread, here])
   // Not for one from before, or making the window wider would move the cursor here from a thread.
   const focusedFor = useRef(mode)
+  /** For an answer to this one the cursor was there already, and they can have gone on to something else since. */
+  const awaited = useRef(answers)
   useEffect(() => {
-    if (mode && mode !== focusedFor.current) box.current?.focus()
+    if (mode && mode !== focusedFor.current && mode.message.eventId !== awaited.current) box.current?.focus()
     focusedFor.current = mode
-  }, [mode])
+    awaited.current = answers
+  }, [mode, answers])
   const suggestions = useSuggestions(roomId, box, {
     text,
     setText: text => {
@@ -67,6 +70,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     box.current!.value = value
   }, [])
   const changes = useFacet(beforeSendingFacet)
+  const along = useFacet(sentAlongFacet)
   const typed = text.trim()
   const threadId = chat.threads.here
   const [isAnswer, isChange] = [!!mode?.replyTo, !!mode && !mode.replyTo]
@@ -81,9 +85,10 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
     setError('')
     composers.send(roomId, (now, about) => {
       // Nothing that didn't come from these words.
-      const outgoing = instead !== null && !asTyped && now.body === typed ? {...now, body: instead} : now
+      const body = instead !== null && !asTyped && now.body === typed ? instead : now.body
+      const outgoing = Object.assign({...now, body}, ...(isChange ? [] : along.map(one => one.add(body, {roomId, chat})))) as OutgoingText
       return about ? modes.find(({id}) => id === about.id)!.send(outgoing, about.message, chat) : chat.sendText(roomId, outgoing)
-    }).catch(error => {
+    }).then(() => along.forEach(one => one.sent({roomId, chat})), error => {
       const isBack = composers.read(roomId).text.includes(typed)
       setError(`${error instanceof ExtensionError ? error.message : 'That didn’t send.'} Your text ${isBack ? 'is back in the box' : 'comes back once what’s in the box is sent or cancelled'}.`)
     })
@@ -111,7 +116,7 @@ export const Composer = ({roomId, covered = false}: {roomId: string; covered?: b
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (isComposing(event.nativeEvent) || suggestions.onKey(event)) return
-    if (event.key === 'Escape' && mode) {
+    if (event.key === 'Escape' && (mode || answers !== null)) {
       event.preventDefault() // or it would mean something else after that (`src/app/shortcuts`)
       return composers.finish(roomId)
     }

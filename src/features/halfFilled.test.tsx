@@ -29,6 +29,7 @@ const about = () => {
   const {Component} = runtime.read(panelsFacet).find(({id}) => id === 'about')!
   return <Component roomId="!r" argument={null} onClose={() => {}} />
 }
+const CHOSEN = 'Chosen:'
 const BEA: Person = {id: '@bea:x', name: 'Bea', me: false, picture: null}
 const ROOM = {id: '!r', name: 'Lake', direct: false, personId: null, encrypted: true, topic: '', picture: null, notify: 'mentions', invited: false} as unknown as RoomSummary
 const given: SomeChat = {
@@ -108,9 +109,9 @@ describe('a picture for a room', () => {
     await choose(new File(['x'], 'lake.png', {type: 'image/png'}))
     await act(async () => root.unmount())
     await start(device)
-    await vi.waitFor(() => act(async () => expect(page.textContent).toContain('Chosen: lake.png')))
+    await vi.waitFor(() => act(async () => expect(page.textContent).toContain(`${CHOSEN} lake.png`)))
     await choose()
-    expect([page.textContent.includes('Chosen'), isOpen()], 'taken out, and the form stays').toEqual([false, true])
+    expect([page.textContent.includes(CHOSEN), isOpen()], 'taken out, and the form stays').toEqual([false, true])
   })
 
   it('is gone for good once that’s cancelled', async () => {
@@ -118,11 +119,11 @@ describe('a picture for a room', () => {
     await start(device)
     await press('Edit')
     await choose(new File(['x'], 'lake.png', {type: 'image/png'}))
-    expect(page.textContent).toContain('Chosen: lake.png')
+    expect(page.textContent).toContain(`${CHOSEN} lake.png`)
     await press('Cancel')
     expect(isOpen()).toBe(false)
     await vi.waitFor(() => expect(device.isEmpty()).toBe(true))
     await press('Edit')
-    expect(page.textContent).not.toContain('Chosen')
+    expect(page.textContent).not.toContain(CHOSEN)
   })
 })

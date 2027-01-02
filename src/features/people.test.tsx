@@ -1,6 +1,7 @@
 import {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
+import {answering} from '@/app/ask.testing'
 import {AppProvider} from '@/app/context'
 import {actionsFacet, panelsFacet, type RoomAction, type Subjects} from '@/app/extensionPoints'
 import {typeInto} from '@/app/typing.testing'
@@ -49,10 +50,7 @@ it('speaks of a chat with a friend, and of a room only where there’s a group',
 })
 
 it('asks about a chat with a friend, not about leaving the friend', async () => {
-  const confirm = vi.fn<(question: string) => boolean>(() => false)
-  vi.stubGlobal('confirm', confirm)
-  await leave({room: room(true), chat: standIn()})
-  expect(confirm.mock.calls[0][0]).toMatch(/^Remove the chat “Bea”\? You leave it/)
+  expect((await answering('Cancel', () => leave({room: room(true), chat: standIn()}))).question).toMatch(/^Remove the chat “Bea”\?\nYou leave it/)
   const action = runtime.read(actionsFacet).find((each): each is RoomAction => each.id === 'leave')!
   const label = action.label as (at: Subjects['room']) => string
   expect([true, false].map(direct => label({room: room(direct)} as Subjects['room']))).toEqual(['Remove chat', 'Leave'])

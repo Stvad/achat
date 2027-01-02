@@ -1,7 +1,7 @@
 // The way in, and what everybody does first: signing in, the recovery key, messages and files, a start with the same login, notifications. Being away and coming
 // back is in `away`, signing out in `erasing`. They’re apart because all three always run, and everybody waits for the longest.
 import assert from 'node:assert/strict'
-import {PASSWORD, chooseFiles, encryption, inConversation, isBesideRooms, openSettings, plainText, post, pretendPush, until, uploadEncrypted} from './fixture.mjs'
+import {answer, chooseFiles, encryption, inConversation, isBesideRooms, openSettings, PASSWORD, plainText, post, pretendPush, until, uploadEncrypted} from './fixture.mjs'
 
 export const prepare = pretendPush
 
@@ -78,8 +78,8 @@ export const run = async ({homeserver, browserName, app, gate, page, me, alice, 
   assert.equal((await oldVersionLeft()).length, 3, 'nothing may be erased without asking')
   await page.getByRole('link', {name: 'Back to rooms'}).click()
   await shot('old-version')
-  page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', {name: 'Delete the old copy'}).click()
+  await answer(page, 'Delete the old copy')
   await until('the old version’s data to go', async () => (await oldVersionLeft()).length === 0)
   await page.getByRole('link', {name: /Secret plans/}).click()
   const whoami = await fetch(`${homeserver}/_matrix/client/v3/account/whoami`, {headers: {Authorization: `Bearer ${old.access_token}`}})
@@ -175,13 +175,14 @@ export const run = async ({homeserver, browserName, app, gate, page, me, alice, 
       .map(({kind, app_id, pushkey, data}) => ({kind, app_id, pushkey, data}))
     // worker/matrixPush.ts reads `endpoint` and `auth`. The engine adds the rest; docs/architecture.md says who learns it.
     const userId = alice.getUserId()
-    const expected = [{kind: 'http', app_id: 'dev.achat.web', pushkey: 'key-1',
-      data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, endpoint: 'https://push.example/device', auth: 'auth-secret',
-        p256dh: 'key-1', user_id: userId, default_payload: {user_id: userId}}}]
     await page.getByRole('link', {name: 'Back to rooms'}).click()
     await openSettings(page)
     await page.getByRole('button', {name: 'Turn on'}).click()
     await page.getByText('Notifications are on.').waitFor()
+    const key = await page.evaluate(() => localStorage.getItem('test.push-key'))
+    const expected = [{kind: 'http', app_id: 'dev.achat.web', pushkey: key,
+      data: {url: `${app.replace('http:', 'https:')}/_matrix/push/v1/notify`, endpoint: 'https://push.example/device', auth: 'auth-secret',
+        p256dh: key, user_id: userId, default_payload: {user_id: userId}}}]
     await page.evaluate(async () => {
       const tap = {agent: 'Browser/1', windows: [{visible: false, focused: false, frozen: false}], looked: 8}
       await (await self.keptForNotifications.open()).put('/taps', Response.json([

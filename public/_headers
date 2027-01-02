@@ -27,3 +27,13 @@
 # This one makes videos smaller. It gets the file from the page, and needs nothing from anywhere.
 /assets/smallerWorker-*
   Content-Security-Policy: connect-src 'none'
+
+# This one finds the colours of code in messages with other people's code, and needs nothing from anywhere either.
+/assets/colourWorker-*
+  Content-Security-Policy: connect-src 'none'
+
+# This one looks at the pages that links lead to, for previews of links that somebody sends (docs/decisions/0035-previews-of-links-you-send.md).
+# So it may ask any address, and nothing else may. Policies add up, so the usual one has to go first.
+/assets/linkReader-*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; connect-src https:

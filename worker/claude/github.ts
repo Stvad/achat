@@ -88,6 +88,8 @@ const TIMEOUT = 20_000
 const LISTED_FILES = 300
 const MAX_SCREENSHOTS = 4
 const MAX_SCREENSHOT = 3_000_000
+const PAGE = 100
+const MAX_EVENT_PAGES = 5
 const CHECKS = 'check.yml'
 const DEPLOY = 'deploy.yml'
 const [OWNER] = REPOSITORY.split('/')
@@ -119,19 +121,22 @@ const text = (value: unknown) => (typeof value === 'string' ? value : '')
 /** One of GraphQL's. */
 const pageOf = (value: unknown) => ({nodes: list(fields(value).nodes), hasMore: fields(fields(value).pageInfo).hasNextPage !== false})
 
-/** Whether `page` has every line of `merged`. It may have more: what's in the main branch by now. */
+/** Whether `page` has every stretch of `merged`, with the lines around it: between others, the same line can do something else, and the
+ *  page may compare with a commit that was never the whole of the main branch. It may have more: what's in the main branch by now. */
 const hasAll = (page: Fields[], merged: Fields[]): boolean => merged.every(file => {
   const shown = page.find(({filename}) => filename === file.filename)
-  const [lines, left] = [linesOf(file), shown && linesOf(shown)]
+  const [stretches, left] = [stretchesOf(file), shown && stretchesOf(shown)]
   if (!shown || shown.status !== file.status || shown.previous_filename !== file.previous_filename) return false
   // Without lines, as for a picture, only what it becomes can be compared, and that's all there is to it if it wasn't there, or is gone.
-  if (!lines || !left) return !lines && !left && shown.sha === file.sha && ['added', 'removed'].includes(text(file.status))
-  return lines.every(line => {
-    const at = left.indexOf(line)
+  if (!stretches || !left) return !stretches && !left && shown.sha === file.sha && ['added', 'removed'].includes(text(file.status))
+  return stretches.every(stretch => {
+    const at = left.indexOf(stretch)
     return at >= 0 && left.splice(at, 1)
   })
 })
 
+/** Without the numbers of their lines. */
+const stretchesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split(/^(?=@@ )/m).map(stretch => stretch.replace(/^@@ [^@]*@@/, '').replace(/\n$/, '')) : null)
 const linesOf = ({patch}: Fields) => (typeof patch === 'string' ? patch.split('\n').filter(line => /^[+-]/.test(line)) : null)
 
 const toPull = (pull: Fields): Pull => {
@@ -174,6 +179,19 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
     return response
   }
 
+  /** What happened to a pull request. They come oldest first, so without the last page the latest change of base
+   *  may be missing. Null if there are more than we read. */
+  const eventsOf = async (number: number): Promise<Fields[] | null> => {
+    const events: Fields[] = []
+    for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
+      const found = await read(`issues/${number}/events?per_page=${PAGE}&page=${page}`)
+      if (!Array.isArray(found)) throw new Error(`GitHub didn’t list the events of #${number}`)
+      events.push(...list(found))
+      if (found.length < PAGE) return events
+    }
+    return null
+  }
+
   let unfinishedDeploy: ReturnType<GitHub['unfinishedDeploy']> | undefined // the same for every request
 
   return {
@@ -188,11 +206,10 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
     checks: async ({number, sha, createdAt}) => {
       const [{workflow_runs: runs}, events] = await Promise.all([
         read(`actions/workflows/${CHECKS}/runs?event=pull_request&head_sha=${sha}&per_page=20`).then(fields),
-        read(`issues/${number}/events?per_page=100`).then(list),
+        eventsOf(number),
       ])
+      if (!events) return {state: 'running', url: ''}
       const since = events.filter(({event}) => event === 'base_ref_changed' || event === 'automatic_base_change_succeeded').map(event => text(event.created_at)).reduce((a, b) => (a > b ? a : b), createdAt)
-      // They come oldest first, so with a full page the latest change of base may be missing.
-      if (events.length >= 100) return {state: 'running', url: ''}
       const latest = list(runs).find(run => {
         const pulls = list(run.pull_requests)
         // Skipped is what it is for a draft. Once that's ready, another one comes, if there wasn't one before.
@@ -213,7 +230,8 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
       const branch = `${PREVIEWS}${number}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`
       await write('POST', 'git/refs', {ref: `refs/heads/${branch}`, sha: main})
       try {
-        const merged = await write('POST', 'merges', {base: branch, head: sha, commit_message: `See what #${number} would change`}, [204, 409])
+        // Without a # before the number: GitHub would add an event to the pull request at each look.
+        const merged = await write('POST', 'merges', {base: branch, head: sha, commit_message: `See what pull request ${number} would change`}, [204, 409])
         if (merged.status === 409) return 'conflict'
         const isInMain = merged.status === 204 && await contains(main, sha)
         const {sha: preview, parents} = isInMain ? {sha: main, parents: [{sha: main}, {sha}]} : fields(await merged.json().catch(() => null))
@@ -244,10 +262,13 @@ export const connectGitHub = (tokens: Tokens, api: string): GitHub => {
       if (mayChangeWorkflows && !await counts()) return 'changed'
       const words = isApproved ? 'Approved with the owner’s passkey.' : 'Asked for in the group chat.'
       const response = await call(`pulls/${number}/merge`, {
-        // `sha` makes GitHub refuse if anything was pushed since. As one commit, so that no session's own
-        // commits become part of the main branch: they could mislead a later comparison. And in our
-        // words, because GitHub obeys some in there, such as [skip ci].
-        method: 'PUT', body: JSON.stringify({sha, merge_method: 'squash', commit_title: `${title.replaceAll('[', '(')} (#${number})`, commit_message: words}),
+        // `sha` makes GitHub refuse if anything was pushed since. Squashed, what was built on its commits no longer
+        // fits. In our words, as in scripts/merge.mjs, because GitHub obeys some in the newest
+        // commit of a push, such as [skip ci].
+        method: 'PUT', body: JSON.stringify({
+          sha, merge_method: 'merge',
+          commit_title: `Merge ${title.replaceAll('[', '(').replaceAll(']', ')').replaceAll('@', '')} (#${number})`, commit_message: words,
+        }),
       }, undefined, token)
       if (response.ok) return 'merged'
       if (response.status === 409) return 'changed'

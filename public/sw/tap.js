@@ -26,8 +26,8 @@
   const countTelling = async () => (await self.navigator.locks.query()).held.filter(({name}) => name === TELLS).length
 
   /** To ask pages whether they're on the screen, each once. `pages` is what they said, for the note: after how many milliseconds the browser
-   *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then, was `onWay` to where `message` leads,
-   *  and `there`. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
+   *  called it `visible`, and the page `heard` the question, had `drawn` something, was `elsewhere` then or hadn't heard of the tap, was `onWay`
+   *  to where `message` leads, and `there`. Only one that the tap `isFor` counts, and one that `mayGo` goes there if it isn't. */
   const askPages = (message, isFor, mayGo) => {
     const [at, asked, pages] = [Date.now(), new Map(), []]
     const [drawn, there] = [Promise.withResolvers(), Promise.withResolvers()]
@@ -74,16 +74,34 @@
 
   /** A page that's on the screen answers in a moment, unless it's very busy. */
   const SEEN_MS = 1000
-  /** Whether somebody is looking at achat, by what its pages say: `nobody` comes first from one that hasn't been touched for a while
-   *  (src/app/attendance.ts). One that says nothing in time doesn't count, because a notification too many is better than none. */
-  self.isSeen = () => within(SEEN_MS, windowsOfAchat().then(windows => Promise.any(windows.map(client => new Promise((resolve, reject) => {
-    const {port1, port2} = new MessageChannel()
-    port1.onmessage = ({data}) => {
-      if (data === 'nobody') reject(new Error('Nobody is there'))
-      if (data === 'drawn') resolve(true)
-    }
-    client.postMessage({isSeen: true, at: Date.now()}, [port2])
-  })))).catch(() => false), false)
+  /** What each page on the screen answers to a question, a second later at most: the first of its messages that `read` makes something of. */
+  const answersTo = async (question, read) => {
+    const isOver = pause(SEEN_MS)
+    const windows = await within(SEEN_MS, windowsOfAchat(), [])
+    return Promise.all(windows.filter(isVisible).map(client => Promise.race([isOver, new Promise(resolve => {
+      const {port1, port2} = new MessageChannel()
+      port1.onmessage = ({data}) => {
+        const answer = read(data)
+        if (answer !== undefined) resolve(answer)
+      }
+      client.postMessage({...question, at: Date.now()}, [port2])
+    })])))
+  }
+  /** The conversations that are open in front of somebody (`Place` in src/app/openPlaces.ts), by what all pages on the screen say, and null if nobody
+   *  is there. The browser's word for the screen isn't enough: it can be on a computer that was left alone, and Chrome on Android calls a window visible
+   *  that never came up. One that says nothing in time doesn't count, because a notification too many is better than none. */
+  self.openPlaces = async () => {
+    const there = (await answersTo({isSeen: true, saysOpen: true}, data => {
+      if (data === 'nobody') return null
+      if (data === 'drawn') return [] // an older page, where somebody is, but it can't say where
+      return Array.isArray(data?.open) ? data.open : undefined
+    })).filter(Array.isArray)
+    return there.length ? there.flat() : null
+  }
+  /** In which thread a message is, by what a page finds out (src/features/messageNotifications.tsx). Null for the room itself, and undefined if none can
+   *  say so in time. */
+  self.threadOf = async ({roomId, eventId}) =>
+    (await answersTo({whereIs: {roomId, eventId}}, data => data)).find(answer => answer)?.thread
 
   /** Settings shows them (src/features/notificationTaps.tsx), and a new window goes by them (src/app/openedByTap.ts). */
   const write = (cache, note) => change(cache, '/taps', (before = []) => self.notes.withNote(before, note))
@@ -113,6 +131,8 @@
     const mine = coming = new Promise(resolve => { settle = resolve })
     if (before) await within(WAIT_MS, before)
     const from = Date.now()
+    /** By `at`, a page knows that it has followed this tap already, and by `address` that the tap opened it. */
+    const where = message && {...message, at, address}
     const [windows, failed] = await Promise.all([
       within(LOOK_MS, windowsOfAchat(), []),
       failure !== undefined ? failure : within(LOOK_MS, readKept(cache, '/stuck')),
@@ -121,7 +141,7 @@
     // Not one that somebody has beside it, for something else.
     const isFor = ({id}) => id === toFocus?.id || !windows.some(one => one.id === id)
     // Before it's clear which one, any that draws will do. A window that a later tap opened leads elsewhere.
-    const {pages, upBy, isThere} = askPages(message, client => !toFocus || isFor(client), client => isFor(client) && coming === mine)
+    const {pages, upBy, isThere} = askPages(where, client => !toFocus || isFor(client), client => isFor(client) && coming === mine)
     const note = {
       at, agent: browser, looked: Date.now() - from, tried: [], up: null,
       windows: windows.map(seenAs), pages,
@@ -143,7 +163,7 @@
     toFocus = inSight ?? (isFailing ? undefined : windows[0])
     let up
     if (toFocus) {
-      if (message) toFocus.postMessage({...message, at}) // the page may hear it only much later
+      if (where) toFocus.postMessage(where) // the page may hear it only much later
       void attempt('focus', () => toFocus.focus())
       up = await upBy(() => from + OPEN_BY_MS)
       if (!up) setFailure(cache, nextFailure(browser, failed))

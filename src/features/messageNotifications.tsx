@@ -2,7 +2,7 @@ import {useState, useSyncExternalStore} from 'react'
 import {isSomebodyThere, watchAttendance} from '@/app/attendance'
 import {useChat, useStill} from '@/app/context'
 import {backgroundFacet, noticesFacet, settingsFacet, type BackgroundWork} from '@/app/extensionPoints'
-import {readRoute} from '@/app/route'
+import {openPlacesNow, watchOpenPlaces} from '@/app/openPlaces'
 import {SettingsSection} from '@/app/SettingsSection'
 import type {RoomSummary} from '@/chat/api'
 import {
@@ -26,6 +26,8 @@ import './messageNotifications.css'
 const TRY_AGAIN_MS = 10_000
 /** When it looks again for what was read that nobody could tell of before. Each wait is twice the last, up to the longest. */
 const [LOOK_AGAIN_MS, LONGEST_MS] = [1000, 5 * 60_000]
+/** So long after a push, achat may not have heard of what it's about, also while somebody uses it. */
+const HEARS_MS = 10_000
 /** Names the rooms for the service worker, leaves their pictures and says how extensions want them to look, and takes down notifications for what has been read. */
 const followRooms: BackgroundWork['start'] = (chat, points) => {
   let done: readonly RoomSummary[] | null = null
@@ -34,6 +36,10 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   const mayTryAgain = () => last.failedAt !== undefined && Date.now() - last.failedAt >= TRY_AGAIN_MS
   let unread: ReadonlySet<string> = new Set()
   let wasLive = false
+  /** Since when achat has had all that the server knew by then. */
+  let liveSince = Infinity
+  /** What came before that, achat has surely heard of. Null while it can't tell, or nobody is there to have seen anything. */
+  const heardUntil = () => (chat.live() && isSomebodyThere() ? Math.max(liveSince, Date.now() - HEARS_MS) : null)
   const pictures = createPictureKeeper(picture => chat.pictures.url(picture))
   const looksOf = createLooks(points)
   const countsOf = createCounts()
@@ -41,14 +47,10 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   let said = ''
   /** The same, by the time what's left here about reminders last went by it. */
   let remindedBy = ''
-  const reading = () => {
-    const {roomId, threadId} = readRoute(location.hash)
-    return roomId !== null && isSomebodyThere() ? {roomId, threadId} : null
-  }
+  const reading = () => openPlacesNow() ?? []
   /** Also whenever something changes: one can come just before achat was on the screen. */
   const onOpened = () => {
-    const place = reading()
-    if (place) clearReactions(place.roomId).catch(e => console.warn('Old notifications not cleared', e))
+    for (const roomId of new Set(reading().map(place => place.roomId))) clearReactions(roomId).catch(e => console.warn('Old notifications not cleared', e))
   }
   const readRooms = () => chat.rooms().map(room => ({
     ...room, unreadReactions: chat.reactionNotifications.isSettled(room.id) ? room.unreadReactions : null,
@@ -56,14 +58,26 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
   }))
   let again: ReturnType<typeof setTimeout> | undefined
   /** No room changes when achat gets to know that something was read of which it knew nothing. */
-  const takeDownRead = (rooms: ReturnType<typeof readRooms>, before?: ReadonlySet<string>, wait = LOOK_AGAIN_MS) => {
-    clearTimeout(again)
-    const mine = again = setTimeout(() => {
-      // Without the server's answers, nobody can have read more. Nor does anything tell when they come again.
-      takeDownRead(readRooms(), chat.live() && isSomebodyThere() ? undefined : unread, Math.min(2 * wait, LONGEST_MS))
-    }, wait)
-    clearReadNotifications(rooms, chat.notifications.areRead, before).then(isAgain => { if (!isAgain) clearTimeout(mine) })
+  const takeDownRead = (rooms: ReturnType<typeof readRooms>, before: ReadonlySet<string>, wait = LOOK_AGAIN_MS) => {
+    const until = heardUntil()
+    const mine = lookAgain(wait)
+    clearReadNotifications(rooms, chat.notifications.areRead, until === null ? before : undefined, until ?? undefined).then(isAgain => { if (!isAgain) clearTimeout(mine) })
       .catch(e => console.warn('Old notifications not cleared', e))
+  }
+  const lookAgain = (wait: number) => {
+    clearTimeout(again)
+    return again = setTimeout(() => {
+      onOpened()
+      // Without the server's answers, nobody can have read more. Nor does anything tell when they come again.
+      takeDownRead(readRooms(), unread, Math.min(2 * wait, LONGEST_MS))
+    }, wait)
+  }
+  /** What the service worker tells and asks (public/sw.js). */
+  const onWorker = ({data, ports: [port]}: MessageEvent<{announced?: unknown; whereIs?: {roomId?: unknown; eventId?: unknown}} | null>) => {
+    if (data?.announced === true) lookAgain(LOOK_AGAIN_MS) // not at once, when Chromium could forget it (docs/architecture.md)
+    const {roomId, eventId} = data?.whereIs ?? {}
+    if (!port || typeof roomId !== 'string' || typeof eventId !== 'string') return
+    chat.threads.of(roomId, eventId).then(thread => { if (thread !== undefined) port.postMessage({thread}) }).catch(e => console.warn('Nobody can say where a message is', e))
   }
   const follow = () => {
     // A list that is still loading, or without what's new in threads, would clear every name and notification.
@@ -75,17 +89,18 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     }
     if (!chat.ready() || !chat.threads.settled() || messagePushState().kind !== 'on' || (chat.rooms() === done && isLive === wasLive && !mayTryAgain())) return
     done = chat.rooms()
+    if (isLive !== wasLive) liveSince = isLive ? Date.now() : Infinity
     wasLive = isLive
     const [these, looks, opened] = [done, looksOf(done), openKept()]
     const saying = said = JSON.stringify([...looks])
     const counts = new Map(isLive ? these.map(room => [room.id, countsOf(room, chat.threads.news(room.id))]) : [])
-    const isSure = isLive && isSomebodyThere()
+    const until = heardUntil()
     const mine: typeof last = last = {}
     rememberRooms(opened, chat.people.me, async before => {
       const kept = [...looks.values()].some(({unsaid}) => unsaid.length) ? await before() : {}
       return these.map(room => ({...room, counts: counts.get(room.id), ...settleLooks(looks.get(room.id)!, kept[room.id] as Looks | undefined)}))
     }).then(async known => {
-      if (isLive) await countAgain(isSure, reading())
+      if (isLive) await countAgain(until, reading())
       if (done === these) void pictures.follow(known.map(room => ({...room, sign: room.look?.sign})), opened) // or there's newer to draw, or nothing any more
       await closeWhatSaysTooMuch(known)
       if (saying !== remindedBy) await rememberReminders()
@@ -98,7 +113,7 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     const before = unread
     unread = unreadPlaces(rooms)
     onOpened()
-    takeDownRead(rooms, isSure ? undefined : before)
+    takeDownRead(rooms, before)
     // Until then the service worker knows better.
     if (isLive) showUnreadCount(rooms).catch(e => console.warn('The number of unread messages isn’t on the icon', e))
   }
@@ -112,13 +127,15 @@ const followRooms: BackgroundWork['start'] = (chat, points) => {
     followAnew()
   }
   follow()
-  addEventListener('hashchange', onOpened)
+  const stopWatchingPlaces = watchOpenPlaces(onOpened)
   const stopWatching = watchAttendance(onReturn)
+  navigator.serviceWorker?.addEventListener('message', onWorker)
   addEventListener('online', onReturn)
   const endings = [chat.subscribe(follow), subscribeToState(follow), points.subscribe(() => { if (done && (mayTryAgain() || JSON.stringify([...looksOf(done)]) !== said)) followAnew() })]
   return () => {
-    removeEventListener('hashchange', onOpened)
+    stopWatchingPlaces()
     stopWatching()
+    navigator.serviceWorker?.removeEventListener('message', onWorker)
     removeEventListener('online', onReturn)
     endings.forEach(end => end())
     clearTimeout(again)

@@ -56,7 +56,7 @@ fuzz('changes one thing at a time in who may do what', 60, fc.asyncProperty(fc.a
       powerLevels: async ({room_id}: {room_id: string}) => server.get(room_id),
     },
   })
-  const core = {engine, userId: '@me:x', rooms: () => [], onDispose: () => {}, onGap: () => {}} as unknown as ChatCore
+  const core = {engine, userId: '@me:x', rooms: () => [], onDispose: () => {}, onGap: () => {}, onState: () => {}} as unknown as ChatCore
   const [{setRole}, {setForEveryone}] = [createRoomSettings(core), createRoomExtensions(core)]
   const settle = () => vi.advanceTimersByTimeAsync(0)
 

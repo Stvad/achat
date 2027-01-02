@@ -4,7 +4,7 @@
   const {change, withNote} = self.notes
   let last = 0
   /** `sentAt` is by the clock of our server, and missing from an older version of it. What it returns is for once the notification
-   *  is there, or once it's clear that there's none because achat `wasOpen`. */
+   *  is there, or once it's clear that there's none because its conversation `wasOpen`. */
   self.notePush = (cache, sentAt) => {
     const from = Date.now()
     const at = last = Math.max(from, last + 1) // each has a time of its own, which it's known by

@@ -50,6 +50,9 @@ const AGAIN_MS = 60_000
 const TOMORROW_MS = 24 * 3_600_000
 /** What a server puts in a new room. With anything else, somebody has done something with it. */
 const FROM_THE_START = new Set(['create', 'member', 'power_levels', 'join_rules', 'history_visibility', 'guest_access', 'encryption', 'name'].map(name => `m.room.${name}`))
+/** What the engine puts there as well, so that there can be calls. Only as long as there can. */
+const CALL_SLOTS = new Set(['m.rtc.slot', 'org.matrix.msc4143.rtc.slot'])
+const isFromTheStart = ({type, content}: StateEvent) => FROM_THE_START.has(type as string) || (CALL_SLOTS.has(type as string) && content?.status === 'open')
 
 /** Then the user, and any id. */
 const KEY = 'achat.unstarted '
@@ -201,7 +204,7 @@ export const createUnstarted = ({engine: {rpc}, userId, rooms, onDispose}: ChatC
     const isAlone = state.every(({type, state_key: id, content}) => type !== 'm.room.member' || (id === userId && content?.membership === 'join'))
     const its = triesFor(room).filter(one => isMadeIn(one, state))
     // With nobody else in it, a group that was meant to be like that is just right.
-    if (!isAlone || !state.every(({type}) => FROM_THE_START.has(type as string)) || its.some(({people}) => !people.length)) return false
+    if (!isAlone || !state.every(isFromTheStart) || its.some(({people}) => !people.length)) return false
     return its.some(({to}) => state.every(({origin_server_ts: at}) => (at as number) < to + CLOCKS_MS)) && isUnused(room, state)
   }
 

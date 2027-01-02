@@ -703,13 +703,13 @@ describe('when something fails in between', () => {
 
 it('doesn’t say that no pull request came when it saw one that it couldn’t look at', async () => {
   await world.write(OWNER, '@Claude show the weekday')
-  const said = world.sent.length
   await world.openPull()
+  const said = world.sent.length
   world.rows('DELETE FROM claude_proposals RETURNING number')
   vi.setSystemTime(Date.now() + 4 * 60 * 60 * 1000)
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => (/\/pulls\/12$/.test(url) ? Promise.reject(new Error('away')) : world.fakeFetch(url, init)))
   await world.checkUp()
-  expect(world.bodies().slice(said).join()).not.toContain('No pull request')
+  expect(world.sent).toHaveLength(said)
 })
 
 describe('a request with several pull requests', () => {

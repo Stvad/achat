@@ -64,7 +64,7 @@ export const Shortcuts = () => {
   const [said, setSaid] = useState('')
   const now = useRef(shortcuts)
   useEffect(() => { now.current = shortcuts })
-  useEffect(() => sheets.movedTo(location.hash), [sheets, route])
+  useEffect(() => sheets.moved(), [sheets, route])
 
   useEffect(() => sheets.onFailed(error => setSaid(reasonOf(error))), [sheets])
 

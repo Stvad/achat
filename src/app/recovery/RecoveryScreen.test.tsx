@@ -118,6 +118,7 @@ it.each([
   })
   await act(async () => root.render(<RecoveryScreen me={me} />))
   await until(says)
+  expect(page.textContent, 'this device can’t open the reminders').toContain('They still need the old key')
   await press(action)
   await until('Save your recovery key')
   const key = page.querySelector('.recovery-key')!.textContent.trim()

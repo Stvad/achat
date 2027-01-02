@@ -103,6 +103,7 @@ it.each([
   ['the conversation where the thread is beside that, also if the list led to it', panelHref(ROOM, THREADS), true, 0],
   ['another page that led to it, such as a search', panelHref(ROOM, 'search'), true, 1],
   ['the conversation where that led to it', roomHref(ROOM), true, 1],
+  ['the conversation, not to another thread that was open beside it', threadHref(ROOM, '$u'), true, 0],
 ])('closing a thread leads to %s', (_, before, isBeside, times) => {
   const wide = vi.spyOn(beside, 'hasRoomBeside').mockReturnValue(isBeside)
   at(threadHref(ROOM, '$t'), before)

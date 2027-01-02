@@ -6,12 +6,14 @@ import {ActionSheet} from '@/app/ActionSheet'
 import {parseKeys, showCombination} from '@/app/shortcuts/keys'
 import {Contributions} from '@/app/Boundary'
 import {AppProvider, useFacet} from '@/app/context'
-import {actionsFacet, listHeaderFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet} from '@/app/extensionPoints'
-import {roomHref} from '@/app/route'
+import {actionsFacet, listHeaderFacet, type ActionOn, type AppAction, type Place, type Subjects, overlaysFacet, plusMenuFacet, screensFacet, settingsFacet} from '@/app/extensionPoints'
+import {roomHref, roomListHref, settingsHref} from '@/app/route'
 import {SECOND_TAP_MS} from '@/app/settled'
 import {passTime, stopClock} from '@/app/settled.testing'
+import {PlusMenu} from '@/app/PlusMenu'
 import {Sheet} from '@/app/Sheet'
 import {standIn, type SomeChat} from '@/chat/chat.testing'
+import {createDevice} from '@/chat/drafts.testing'
 import type {Following, RoomSummary} from '@/chat/api'
 import type {Extensions} from '@/app/extensions/running'
 import {createGuard} from '@/app/extensions/guard'
@@ -24,6 +26,7 @@ import {pointing} from './pointing'
 import {markOfRoom} from '../../../shared/workshop'
 import {notePresses} from './thing'
 import {workshop} from './workshop'
+import * as texts from '../extensions/texts'
 
 let page: HTMLElement
 let root: Root
@@ -167,6 +170,22 @@ it('names a line of a menu in the request, and in ⌘K, unless its id is from an
   expect(said).toEqual(['button[data-action=leave]', 'button[data-action=file]', 'button', 'button[data-action=room/leave]'])
 })
 
+it('names the line of the “+” menu that somebody points at', async () => {
+  await draw(<PlusMenu roomId="!friends:x" onError={() => {}} />, plusMenuFacet.of({id: 'files', label: 'File', Icon: () => null, accept: '', onFiles: async () => {}}))
+  await tapOn(page.querySelector('button')!)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('dialog .plus-item')!)
+  expect(pointedAt()).toMatch(/button(\.[\w-]+)*\[data-action=files\]$/)
+})
+
+it('leads from Settings to the list, to go on from there to what somebody means', async () => {
+  const Settings = () => useFacet(settingsFacet).map(({id, Component}) => <Component key={id} />)
+  await draw(<Settings />)
+  location.hash = settingsHref
+  await tapOn(named('Change something'))
+  expect([location.hash, bar()?.textContent]).toEqual([roomListHref, expect.stringContaining('Go to what you’d like to change.')])
+})
+
 it('goes into a sheet that’s always in the page, such as the one for sending files, once that opens', async () => {
   await draw(<dialog aria-label="Send files" />)
   await act(async () => pointing.set('ready'))
@@ -267,6 +286,39 @@ it('sends it to the conversation where Claude is, without asking which that is, 
   expect(sent.mock.calls.map(([to]) => to)).toEqual([CLAUDES])
 })
 
+it('still has what was written after achat was closed, until it’s sent', async () => {
+  const device = createDevice()
+  const forEveryone = () => [...page.querySelectorAll('.change-this-ask label')].find(({textContent}) => textContent!.startsWith('For everyoneClaude'))!.querySelector('input')!
+  const point = async () => {
+    await act(async () => root.render(null))
+    await draw(<button id="here" />, [], null, {drafts: device.reopen()})
+    await act(async () => pointing.set('pointing'))
+    await tapOn(page.querySelector('#here')!)
+    return [page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')!.value, forEveryone().checked]
+  }
+  expect(await point()).toEqual(['', false])
+  await write('bigger')
+  passTime(SECOND_TAP_MS) // since the sheet opened
+  await act(async () => forEveryone().click())
+  expect(await point()).toEqual(['bigger', true])
+  await tapOn(named('Send'))
+  expect(sent.mock.calls.map(([, {body}]) => body)).toEqual([expect.stringMatching(/bigger$/)])
+  expect(await point()).toEqual(['', false])
+})
+
+it('keeps what was written when it couldn’t be sent, and says why', async () => {
+  await draw(<button id="here" />)
+  await act(async () => pointing.set('pointing'))
+  await tapOn(page.querySelector('#here')!)
+  await write('bigger')
+  sent.mockRejectedValueOnce(new Error('No connection'))
+  await tapOn(named('Send'))
+  const box = () => page.querySelector<HTMLTextAreaElement>('.change-this-ask textarea')
+  expect([box()?.value, page.querySelector('.change-this-ask [role=alert]')?.textContent]).toEqual(['bigger', 'No connection'])
+  await tapOn(named('Send'))
+  expect([sent.mock.calls.length, box()]).toEqual([2, null])
+})
+
 it('can go to another conversation, only this time, and says that Claude may not be there', async () => {
   await draw(<button id="here" />)
   const point = async () => {
@@ -274,7 +326,7 @@ it('can go to another conversation, only this time, and says that Claude may not
     await tapOn(page.querySelector('#here')!)
   }
   await point()
-  await tapOn(named('Another conversation'))
+  await tapOn(named('Another chat'))
   await tapOn([...page.querySelectorAll('.pick')].find(({textContent}) => textContent!.includes('Friends'))!)
   expect(page.querySelector('figcaption')!.textContent).toBe('This is sent to “Friends”, and nothing else. It isn’t encrypted: everyone there and its server can read it. Claude may not be there to answer.')
   await write('bigger')
@@ -525,6 +577,14 @@ describe('for an extension that a conversation has', () => {
     expect(sent.mock.calls).toEqual([[CLAUDES, {body: shown}]])
   })
 
+  it('says where the new version has to be shared, by name if that’s known', async () => {
+    await draw(null)
+    await suggest('/** @name Cake */')
+    expect(page.textContent).toContain('someone who may change the extensions of “Friends” shares it there.')
+    await act(async () => pointing.set({roomId: '!gone:x', id: 'cake', name: 'Cake', source: '/** @name Cake */'}))
+    expect(page.textContent).toContain('someone who may change the extensions of that chat shares it there.')
+  })
+
   it('doesn’t send what Claude would get only the beginning of', async () => {
     await draw(null)
     await suggest('/** @name Cake */')
@@ -575,7 +635,7 @@ describe('for an extension that a conversation has', () => {
     })
     await tapOn(send()!)
     const named = (name: string) => [...page.querySelectorAll('button')].find(({textContent}) => textContent === name)
-    expect([named('Cancel') !== undefined, named('Another conversation')!.disabled]).toEqual([true, true])
+    expect([named(texts.cancel) !== undefined, named('Another chat')!.disabled]).toEqual([true, true])
     await act(async () => resolve())
     expect(sentFile.mock.calls).toEqual([[CLAUDES, {source, words}, expect.objectContaining({signal: expect.any(AbortSignal)})]])
     expect(sent).not.toHaveBeenCalled()
@@ -585,6 +645,6 @@ describe('for an extension that a conversation has', () => {
     where = '!elsewhere:x'
     await draw(null)
     await suggest('/** @name Cake */')
-    expect([page.textContent, send()]).toEqual([expect.stringContaining('Make it yours'), undefined])
+    expect([page.textContent, send()]).toEqual([expect.stringContaining(texts.useEverywhere), undefined])
   })
 })

@@ -1,9 +1,12 @@
 // A next version with another engine, made of the one in dist. As in a real release, whatever names the engine changes, and so does its name.
 import {readdirSync, readFileSync} from 'node:fs'
+import {packedIn, readPacked} from '../packed.mjs'
 
 const files = readdirSync('dist/assets')
 const read = file => readFileSync(`dist/assets/${file}`)
-export const [entry, engine] = [/^index-.+\.js$/, /^sable_wasm_bg-.+\.wasm$/].map(name => files.find(file => name.test(file)))
+export const entry = files.find(file => /^index-.+\.js$/.test(file))
+export const [engine] = packedIn('dist')
+export const engineBytes = readPacked('dist', engine)
 const renamed = new Map([[engine, 'sable_wasm_bg-nextnext.wasm'], [entry, 'index-nextnext.js']])
 const scripts = files.filter(file => file.endsWith('.js')).map(file => [file, read(file).toString()])
 const namesOne = ([file, text]) => !renamed.has(file) && [...renamed.keys()].some(name => text.includes(name))
@@ -17,7 +20,7 @@ export const nextPage = until => inNext(readFileSync('dist/index.html', 'utf8'))
 /** All but the page. */
 export const serveNext = answers => {
   for (const [name, next] of renamed) {
-    const [type, body] = name === engine ? ['application/wasm', read(name)] : ['text/javascript', inNext(read(name).toString())]
+    const [type, body] = name === engine ? ['application/wasm', engineBytes] : ['text/javascript', inNext(read(name).toString())]
     answers.set(`/assets/${next}`, response => response.writeHead(200, {'content-type': type}).end(body))
   }
 }

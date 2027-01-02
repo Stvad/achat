@@ -41,7 +41,7 @@ const PENCIL = <svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.5 3.2a1.4 1.4 0 0
 const TOGGLE = 'threads'
 
 /** What shows beside the room, or over it: the list of threads, one of them, or neither. */
-const shownIn = ({threadId, panel}: Route): 'list' | 'thread' | null => (panel === THREADS ? 'list' : panel === null && threadId !== null ? 'thread' : null)
+const shownIn = ({threadId, isThreadInstead, panel}: Route): 'list' | 'thread' | null => (panel === THREADS ? 'list' : isThreadInstead || (panel === null && threadId !== null) ? 'thread' : null)
 
 /** From a thread to the list, and from there to the conversation. Otherwise it opens the list, or the thread if
  *  only one has something new, because the message it's about can be far back. */

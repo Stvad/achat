@@ -11,6 +11,8 @@ import {EDIT, rewrite} from './messageActions'
 import {Formatted} from './text/Formatted'
 
 vi.mock('@/app/context', () => ({useChat: () => ({people: {me: '@me:x.org'}})}))
+const ask = vi.hoisted(() => vi.fn(async () => false))
+vi.mock('@/app/ask', () => ({ask}))
 vi.mock('@/app/route', async original => ({...await original<object>(), useRoute: () => ({threadId: null})}))
 
 // A message of mine, maybe from another app, that is edited and sent as it is: others see the same as before,
@@ -57,9 +59,8 @@ fuzz('sends an edited message as it was, or asks first', 200, fc.property(writte
   const [html, body] = [pieces.map(piece => piece.html).join(' '), pieces.map(piece => piece.body).join(' ')]
   const message = {kind: 'm.text', body: kind === 'caption' ? 'photo.jpg' : body, ...(kind === 'caption' && {caption: body}), content: {html}} as unknown as Message
   const compose = vi.fn<(mode: ComposerMode) => void>()
-  const ask = vi.fn(() => false)
-  vi.stubGlobal('confirm', ask)
-  rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
+  ask.mockClear()
+  void rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
   expect(ask.mock.calls.length, 'asks only if something would be lost').toBe(pieces.every(({isKept}) => isKept) ? 0 : 1)
   if (!compose.mock.lastCall) return
   const {text = '', mentions} = compose.mock.lastCall[0]
@@ -67,4 +68,22 @@ fuzz('sends an edited message as it was, or asks first', 200, fc.property(writte
   const [before, after] = [draw(html), draw(sent.formatted ?? plainToHtml(sent.body))]
   expect(words(after)).toBe(words(before))
   expect(marksIn(after)).toEqual(expect.arrayContaining(marksIn(before)))
+}))
+
+// The same for a whole text of several parts, as achat itself has sent it: that never has to ask, and every mark is still there.
+const BLOCKS = [
+  '# Weekend', '## Who pays *what*', 'Bring **warm** clothes.\nAnd a tent.', '---', '> Is there wifi?\nNo.',
+  '1. Friday\n   - train at `17:05`\n   - dinner\n     - for five\n2. Saturday\n   ```sh\n   ls | grep x\n   ```',
+  '| What | How much |\n|---|--:|\n| **House** | 240 |\n| Food | [list](https://x.org/list) |', '```js\nconst a = `b`\n```', '- one\n- two',
+]
+fuzz('asks nothing about a text of achat’s own, and sends it as it was', 200, fc.property(fc.array(fc.constantFrom(...BLOCKS), {minLength: 1, maxLength: 5}), blocks => {
+  const body = blocks.join('\n\n')
+  const html = toOutgoing({body}).formatted
+  const message = {kind: 'm.text', body, content: {html}} as unknown as Message
+  const compose = vi.fn<(mode: ComposerMode) => void>()
+  ask.mockClear()
+  void rewrite(EDIT, {message, chat: standIn({changes: {losesFormatting}}), compose})
+  expect(ask).not.toHaveBeenCalled()
+  const {text = '', mentions} = compose.mock.lastCall![0]
+  expect([text, toOutgoing({body: text, mentions}).formatted]).toEqual([body, html])
 }))

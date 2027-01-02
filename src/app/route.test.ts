@@ -1,9 +1,9 @@
 import {describe, expect, it, vi} from 'vitest'
 import {leaveOlderPlace, wayBack} from './leave'
-import {aroundHref, arrivedHref, arrivedIn, followMatrixLinks, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, writeHref} from './route'
+import {aroundHref, arrivedHref, arrivedIn, followMatrixLinks, goByItself, goWhereTapped, goInstead, leadsOn, messageHref, messageIn, panelHref, readRoute, roomHref, routeBefore, routeNow, screenHref, threadHref, visitNow, writeHref} from './route'
 
 it('reads back every link it makes', () => {
-  const nothing = {screen: null, roomId: null, around: null, threadId: null, panel: null, argument: null}
+  const nothing = {screen: null, roomId: null, around: null, at: null, threadId: null, isThreadInstead: false, panel: null, argument: null}
   expect(readRoute(roomHref('!a/b:x.org'))).toEqual({...nothing, roomId: '!a/b:x.org'})
   expect(readRoute(panelHref('!a/b:x.org', 'people'))).toEqual({...nothing, roomId: '!a/b:x.org', panel: 'people'})
   expect(readRoute(panelHref('!a:x.org', 'photo', '$e/1'))).toEqual({...nothing, roomId: '!a:x.org', panel: 'photo', argument: '$e/1'})
@@ -28,7 +28,7 @@ it('tells a link to a message from one to where a message arrived', () => {
   expect([messageIn(arrived), arrivedIn(arrived)]).toEqual([null, '$e/1'])
   const answers = [undefined, null, '$t/1'].map(threadId => readRoute(writeHref('!a:x.org', threadId, '$e/1')))
   expect(answers.map(route => [messageIn(route), arrivedIn(route), route.panel, route.argument, route.threadId, leadsOn(route)]))
-    .toEqual([['$e/1', null], [null, null], [null, '$t/1']].map(([argument, threadId]) => [null, null, 'write', argument, threadId, true]))
+    .toEqual([['write', null], ['answer', null], ['write', '$t/1']].map(([panel, threadId]) => [null, null, panel, '$e/1', threadId, true]))
 })
 
 /** As a browser does it for a link. The test's own keeps the state of the place before. */
@@ -113,20 +113,25 @@ it('goes where a tapped notification says: to a message, into a thread, or to wh
   }
   const [openRoom, atMessage, inThread, arrived] = ['!a:x', '$m', '$t', '$e']
   expect(after({openRoom, atMessage, inThread, arrived})).toBe(messageHref(openRoom, atMessage))
-  expect(after({openRoom, inThread, arrived})).toBe(threadHref(openRoom, inThread))
+  expect(after({openRoom, inThread, arrived})).toBe(arrivedHref(openRoom, arrived, inThread))
+  expect(after({openRoom, inThread})).toBe(threadHref(openRoom, inThread))
   expect(after({openRoom, arrived})).toBe(arrivedHref(openRoom, arrived))
   expect(after({openRoom, inThread: {}})).toBe(roomHref(openRoom))
   // Going back leads neither to an address that only leads on, nor to where someone is already.
   const stepsFor = (data: object) => {
     const before = history.length
-    after({openRoom, toWrite: true, ...data})
+    after({openRoom, ...data})
     return history.length - before
   }
+  for (const toWrite of [true, false]) {
+    open(threadHref(openRoom, inThread))
+    expect(stepsFor({inThread, arrived, toWrite}), 'where someone is').toBe(0)
+    expect(stepsFor({arrived, toWrite}), 'from one that still leads on').toBe(0)
+    open(roomHref(openRoom))
+    expect(stepsFor({inThread, arrived, toWrite}), 'elsewhere').toBe(1)
+  }
   open(threadHref(openRoom, inThread))
-  expect(stepsFor({inThread, arrived}), 'where someone is').toBe(0)
-  expect(stepsFor({arrived}), 'from one that still leads on').toBe(0)
-  open(roomHref(openRoom))
-  expect(stepsFor({inThread, arrived}), 'elsewhere').toBe(1)
+  expect(stepsFor({inThread, atMessage}), 'to a message, from where going back leads here').toBe(1)
   expect(after({openRoom, inThread, arrived, toWrite: true})).toBe(writeHref(openRoom, inThread, arrived))
   expect(after({openRoom, inThread: null, arrived, toWrite: true})).toBe(writeHref(openRoom, null, arrived))
   expect(after({openRoom, arrived, toWrite: true})).toBe(writeHref(openRoom, undefined, arrived))
@@ -154,4 +159,30 @@ it('opens a matrix.to link here, except where somebody asks for a new tab, and n
   for (const key of ['ctrlKey', 'metaKey', 'shiftKey', 'altKey']) expect(click('b', {[key]: true}), key).toBe(true)
   expect(click('a:last-child')).toBe(true)
   document.body.innerHTML = ''
+})
+
+it('counts where somebody went, not where an address leads on or changes by itself', () => {
+  const isElsewhere = (go: () => void) => {
+    const before = visitNow()
+    go()
+    return visitNow() !== before
+  }
+  const [room, thread] = [roomHref('!a:x'), threadHref('!a:x', '$t')]
+  /** Without the browser telling of it. */
+  const openEarly = (href: string) => history.pushState(null, '', href)
+  const tell = () => dispatchEvent(new HashChangeEvent('hashchange'))
+  open('#/')
+  expect(isElsewhere(() => open(thread)), 'a link').toBe(true)
+  expect(isElsewhere(() => goByItself(room)), 'by itself').toBe(false)
+  open(thread)
+  expect(isElsewhere(() => goInstead(room)), 'the same done by somebody').toBe(true)
+  openEarly(messageHref('!a:x', '$m'))
+  expect(isElsewhere(tell), 'only told').toBe(false)
+  expect(isElsewhere(() => goInstead(room)), 'led on').toBe(false)
+  expect(isElsewhere(() => { openEarly('#/'); openEarly(thread); tell() }), 'two at once').toBe(true)
+  openEarly(room)
+  expect(isElsewhere(() => { openEarly('#/'); tell() }), 'another before the first was told').toBe(true)
+  openEarly(thread)
+  expect(isElsewhere(() => goByItself(room)), 'by itself right after somebody went').toBe(false)
+  expect(isElsewhere(() => { openEarly(thread); goByItself(aroundHref(thread, '$o')) }), 'and that still counts').toBe(true)
 })

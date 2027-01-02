@@ -6,8 +6,13 @@
 .extensions .where { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .extensions .asked > .chip { justify-self: start; display: grid; place-items: center; min-height: 40px; }
 .extensions .in-rooms { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
-.extensions .where .chip { flex: none; min-height: 40px; }
+.extensions .where .chip { flex: none; display: grid; place-items: center; min-height: 40px; }
 .extensions section { padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
+.extensions .extension-line { display: grid; gap: .2rem; width: 100%; min-height: 44px; padding: 0 1.6rem 0 0; border: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.500' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right center / 1.1rem; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
+.extensions .extension-line small { color: var(--quiet); font-weight: 400; font-size: .85rem; }
+.extensions .extension-places { display: grid; gap: 1.2rem; min-width: 0; }
+.extensions .extension-places section { padding: 0 0 0 .8rem; border: 0; border-left: 3px solid var(--line); }
+.extensions h4 { margin: 0; }
 .extensions .danger { display: grid; gap: .6rem; padding: .8rem 1rem; border: 2px solid var(--error); border-radius: 10px; }
 .extensions .danger p { margin: 0; }
 .extensions .quiet, .extensions figcaption { font-size: .85rem; }
@@ -24,12 +29,11 @@
 .shell > main > .screen > .extensions { align-content: start; max-width: none; padding-inline: max(1rem, 50% - 23rem); }
 .extensions h3:focus, .extensions .decision:focus { outline: none; }
 .extensions .decision { display: grid; gap: .75rem; min-width: 0; }
-/* However long the page is, what says that there's something to decide stays in sight, at the lower edge until it's reached. In a grid of its
+/* However long the code is, the way to where one decides stays in sight, at the lower edge until it's reached. In a grid of its
    own it would only have its own row to move in. `--under` is what the page has below its content (`styles.css`). */
 .extensions .to-read { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
 .screen > .extensions:has(.then-decide) { scroll-padding-bottom: calc(4rem + env(safe-area-inset-bottom)); } /* or what has the focus could be under it */
-.extensions .then-decide { --under: calc(1.5rem + env(safe-area-inset-bottom)); position: sticky; bottom: calc(-1 * var(--under)); display: flex; align-items: center; gap: .5rem; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); background: var(--bg); }
-.extensions .then-decide span { flex: 1; font-size: .9rem; }
+.extensions .then-decide { --under: calc(1.5rem + env(safe-area-inset-bottom)); position: sticky; bottom: calc(-1 * var(--under)); display: flex; justify-content: flex-end; padding: .5rem 0 calc(.5rem + env(safe-area-inset-bottom)); background: var(--bg); }
 .extensions .then-decide .chip { min-height: 40px; }
 .extensions textarea { field-sizing: content; min-height: 12lh; max-height: 60dvh; color: var(--ink); }
 .extensions textarea, .extensions pre { font: .8rem/1.5 ui-monospace, monospace; }
@@ -76,5 +80,33 @@
 .changes del { background: light-dark(#f8dcd6, #54291f); }
 .changes ins::before { content: '+'; }
 .changes del::before { content: '−'; }
+.code-id p { margin: 0; }
+.code-id code, .versions code { overflow-wrap: anywhere; }
+.versions, .version { display: grid; gap: .75rem; min-width: 0; margin: 0; }
+.versions { padding: 0; list-style: none; }
+.versions > li { display: grid; gap: .3rem; min-width: 0; }
+.versions > li + li { padding-top: .75rem; border-top: 1px solid var(--line); }
+.versions p { margin: 0; }
+.versions p > small:last-child { display: block; margin-top: .2rem; }
+.version { padding-left: .8rem; border-left: 3px solid var(--line); }
 .taking { display: grid; gap: .3rem; }
+.who-uses { display: grid; gap: .5rem; }
+.who-uses p { margin: 0; }
+.uses-which { display: grid; gap: .5rem; min-width: 0; margin: 0; padding: 0 0 0 .8rem; border-left: 3px solid var(--line); list-style: none; }
+.uses-which .names { display: flex; flex-wrap: wrap; gap: .3rem; margin: .25rem 0 0; padding: 0; list-style: none; }
+.uses-which .names li { min-width: 0; padding: .1rem .55rem; border: 1px solid var(--line); border-radius: 999px; overflow-wrap: anywhere; }
+.uses-which .names .more { padding-inline: 0; border: none; }
+.uses-which small { display: block; margin-top: .25rem; color: var(--quiet); font-size: .85rem; }
+.extensions a.primary { display: grid; place-content: center; text-decoration: none; }
 .people-told { margin: 0; padding-left: 1.2rem; }
+/* What the author wrote has quotation marks or a line of its own, so it can't pass for what achat says below it. */
+.extension-card { display: grid; gap: .3rem; justify-items: start; min-width: 0; margin-top: .3rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); overflow-wrap: anywhere; }
+.extension-card .extension-version { margin: 0; }
+.extensions .chats-too > div { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.extensions .chats-too label { flex: 1; min-width: 0; }
+.extensions .chats-too input { flex: none; width: 1.2rem; height: 1.2rem; margin: 0; translate: 0 .2rem; accent-color: var(--accent); }
+.extensions .chats-too .chip { flex: none; display: grid; place-items: center; min-height: 40px; }
+/* Names can be long, and the ways out stay below them on a phone. */
+.extensions .just-for-you .where { flex-wrap: wrap; }
+.extensions .just-for-you .where p { flex: 1 1 10rem; min-width: 0; }
+.extensions .just-for-you small { display: block; color: var(--quiet); font-size: .85rem; }

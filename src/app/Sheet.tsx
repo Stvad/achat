@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
-import {SECOND_TAP_MS} from './settled'
+import {dropSecondTap, SECOND_TAP_MS} from './settled'
 import {isEnterFromBefore} from './shortcuts/typing'
 
 let nthOpened = 0
@@ -33,8 +33,9 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
   }, [])
   const close = () => dialog.current?.close()
   return (
-    <dialog className="sheet" ref={dialog} onClose={onClose} aria-label={label} aria-describedby={describedBy} data-above={above && ''} data-wide={wide || undefined}
+    <dialog className="sheet" ref={dialog} aria-label={label} aria-describedby={describedBy} data-above={above && ''} data-wide={wide || undefined}
       style={above && {'--sheet-left': `${above.left}px`, '--sheet-bottom': `${innerHeight - above.top}px`} as CSSProperties}
+      onClose={e => { if (e.target === e.currentTarget) onClose() }} // React tells this one of a sheet that was opened in it, too
       onKeyDownCapture={e => { // the second Enter of two was for what the first one was for, unless somebody went to something else in here
         const {at, focus} = opened.current
         if (e.target !== focus || !isEnterFromBefore(at, e.nativeEvent)) return
@@ -51,7 +52,9 @@ export const Sheet = ({label, describedBy, above, wide, onClose, children}: {lab
       }}
       onClick={e => { // nor does the second half of the double tap that opened it close it
         const isOutside = pressed.current === e.currentTarget && e.target === e.currentTarget
-        if (isOutside && e.timeStamp - opened.current.at >= SECOND_TAP_MS) close()
+        if (!isOutside || e.timeStamp - opened.current.at < SECOND_TAP_MS) return
+        dropSecondTap(e) // that of one which closes it isn't for what lies there
+        close()
       }}>
       {children(close)}
     </dialog>
@@ -76,4 +79,4 @@ export const OverSheets = ({children}: {children: ReactNode}) => {
   }, [])
   return top ? createPortal(children, top) : children
 }
-export const closeSheets = () => document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach(sheet => sheet.close())
+export const closeSheets = (within = '') => document.querySelectorAll<HTMLDialogElement>(`${within} dialog[open]`).forEach(sheet => sheet.close())

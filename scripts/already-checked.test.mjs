@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {spawn} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
@@ -14,7 +14,7 @@ beforeEach(() => {
   github = {
     [`compare/${LIVE}...merged`]: {status: 'ahead', files: [{filename: 'src/features/emoji.css', status: 'modified'}, {filename: 'scripts/browser/emoji.scenario.mjs', status: 'added'}]},
     'actions/workflows/check.yml/runs?head_sha=merged&per_page=100': list(),
-    'git/commits/merged': {message: 'Bigger emoji (#7)\n\nAsked for in the group chat.', tree: {sha: 'tree'}, parents: [{sha: 'before'}]},
+    'git/commits/merged': {message: 'Merge Bigger emoji (#7)\n\nAsked for in the group chat.', tree: {sha: 'tree'}, parents: [{sha: 'before'}, {sha: 'head'}]},
     'pulls/7': {number: 7, merge_commit_sha: 'merged', head: {sha: 'head', ref: 'claude/emoji', repo: {full_name: 'Stvad/achat'}}, base: {ref: 'main'}},
     'git/commits/head': {tree: {sha: 'tree'}},
     'compare/before...head': {status: 'ahead'},
@@ -41,8 +41,8 @@ describe('a deploy checks again', () => {
     expect(await why()).toBeNull()
   })
 
-  it('nor when it was merged from the Mac, with a commit that keeps its history', async () => {
-    github['git/commits/merged'].parents.push({sha: 'head'})
+  it('nor when it was merged as one commit', async () => {
+    github['git/commits/merged'].parents.pop()
     expect(await why()).toBeNull()
   })
 
@@ -72,7 +72,7 @@ describe('a deploy checks again', () => {
     ['it was only ever a draft', () => (github[RUNS] = list(run({conclusion: 'skipped'})))],
     ['something else was merged since the branch took main in', () => (github['compare/before...head'].status = 'diverged')],
     ['merging gave other code than the branch had', () => (github['git/commits/merged'].tree = {sha: 'other'})],
-    ['the commit doesn’t follow what was there before', () => (github['git/commits/merged'].parents = [{sha: 'older'}])],
+    ['the commit doesn’t follow what was there before', () => (github['git/commits/merged'].parents = [{sha: 'older'}, {sha: 'head'}])],
     ['the commit names no pull request', () => (github['git/commits/merged'].message = 'Bigger emoji')],
     ['the commit names one that it didn’t come from', () => (github['pulls/7'].merge_commit_sha = 'another')],
     ['the pull request went elsewhere', () => (github['pulls/7'].base = {ref: 'other'})],
@@ -127,10 +127,21 @@ describe('a commit that was checked itself', () => {
 describe('a commit, however it was checked,', () => {
   beforeEach(() => checkedItself())
 
-  it.each(['.github/workflows/check.yml', '.github/actions/setup/action.yml', 'scripts/check.mjs', 'scripts/tasks.mjs', 'scripts/crowd.mjs', 'scripts/browser-test.mjs', 'scripts/browser/parts.mjs', 'scripts/browser/selection.mjs', 'scripts/browser/touched.json', 'scripts/already-checked.mjs',
-    'vite.config.ts', 'vitest.config.ts', 'engine-tests/vitest.config.ts', 'engine-tests/spread.ts', 'eslint.config.js', 'eslint-rules/layers.js', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs'])('is checked again if %s isn’t as it is live', async filename => {
+  it.each(['.github/workflows/deploy.yml', '.github/actions/new/run.sh', 'scripts/already-checked.mjs'])('is checked again if %s isn’t as it is live', async filename => {
     github[CHANGES].files.push({filename, status: 'modified'})
     expect(await why()).toContain(filename)
+  })
+
+  it('is checked again for each workflow and action of ours that a deploy or the checks start', async () => {
+    const actions = readdirSync('.github/actions').map(name => `.github/actions/${name}/action.yml`)
+    const started = ['.github/workflows/check.yml', '.github/workflows/deploy.yml', ...actions]
+      .flatMap(file => [...readFileSync(file, 'utf8').matchAll(/uses: *['"]?\.\/([^\s'"]+)/g)].map(([, path]) => path))
+    expect(started).toEqual(expect.arrayContaining(['.github/actions/setup', '.github/workflows/check.yml']))
+    for (const path of started) {
+      const filename = /\.ya?ml$/.test(path) ? path : `${path}/action.yml`
+      github[CHANGES].files = [{filename, status: 'modified'}]
+      expect(await why()).toContain(filename)
+    }
   })
 
   it.each([
@@ -146,8 +157,9 @@ describe('a commit, however it was checked,', () => {
     expect(await why()).toEqual(expect.any(String))
   })
 
-  it('isn’t for the tests that come with a feature', async () => {
-    for (const filename of ['src/app/x.test.ts', 'scripts/claude-test.mjs', 'scripts/browser/fixture.mjs', 'docs/package.json.md', 'src/check.mjs']) github[CHANGES].files.push({filename, status: 'modified'})
+  it.each(['src/app/x.test.ts', 'scripts/check.mjs', 'scripts/browser/selection.mjs', 'vitest.config.ts', 'package.json', '.github/workflows/draft.yml',
+    'docs/.github/workflows/check.yml', '.github/workflows/check.yml.md', 'scripts/already-checked.mjs.md', 'scripts/already-checked.test.mjs'])('isn’t checked again because of %s', async filename => {
+    github[CHANGES].files.push({filename, status: 'modified'}, {filename: 'docs/x', previous_filename: filename, status: 'renamed'})
     expect(await why()).toBeNull()
   })
 })

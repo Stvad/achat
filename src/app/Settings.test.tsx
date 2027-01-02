@@ -17,6 +17,7 @@ vi.mock('@/features/transcription/parakeet', () => ({
   whyNot: () => speech.whyNot.promise, downloaded: () => speech.downloaded.promise,
 }))
 
+const RECOVERY_IS_ON = 'Recovery is on.'
 let page: HTMLElement
 let root: Root
 beforeEach(() => {
@@ -87,7 +88,7 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     you = {id: '@me:x', name: 'Me', picture: null, me: true}
     profile.resolve()
     changed()
-  }, ['Recovery is on.', 'Your name', 'Your devices', '1 reminder', 'Voice messages as text'])
+  }, [RECOVERY_IS_ON, 'Your name', 'Your devices', '1 reminder', 'Voice messages as text'])
   await pressWhile(() => {
     engineListeners.forEach(listener => listener({type: 'encryption_status', status: {...encryption, account_data_key: false}}))
     speech.downloaded.resolve('all')
@@ -95,5 +96,5 @@ it('stays as it is while someone presses “Sign out”, whatever becomes known 
     changed()
   }, ['Saving…', 'For reminders, this device needs your recovery key once.', 'Remove the download'])
   await pressWhile(() => engineListeners.forEach(listener => listener({type: 'encryption_status', status: {...encryption, backup_unlocked: false}})), ['This device isn’t connected to the backup of your messages.'])
-  expect(page.textContent).not.toContain('Recovery is on.')
+  expect(page.textContent).not.toContain(RECOVERY_IS_ON)
 })
